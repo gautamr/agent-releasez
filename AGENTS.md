@@ -87,7 +87,9 @@ This repository is managed by `alz`. `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mcp
   `fixtures/`.
 
 ## Invariants
-- Same refs and configuration give byte-identical facts and notes.
+- Same refs and configuration give byte-identical facts and notes, on a terminal and on a GitHub
+  Actions runner alike. A command is done only when it works in both places (`docs/SPEC.md` §7):
+  never interactive, refs as flags, stable exit codes, a clear fix for a shallow clone.
 - Every line of every note cites a task, decision or commit in the facts; `arz check` enforces it
   for templates, models and people alike.
 - A note says deployed only when the owner or CI confirmed the deploy.

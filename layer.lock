@@ -89,7 +89,7 @@
     ".claude/skills/task-routing/SKILL.md": "sha256:4c3eecf77be75eadfe0b6b8614ff88e3b8333cd67760141d0cf0aab1d203c282",
     ".claude/skills/triage/SKILL.md": "sha256:d352f85e93023bd9e054f25f337377673fde3e826a06c95cf5fc56d9a556479b",
     ".mcp.json": "sha256:c9fa449c98d80e009db40b6011c37e8ccd2c6c92888bb60e4c7d3d76d45affda",
-    "AGENTS.md": "sha256:d5eb932c88cd092b18354ae143182a53e59700db2e6b2939725ade086310e880",
+    "AGENTS.md": "sha256:7cd34f07d1afe8a9530a327f5ee7999c0cb43366ff2993d95d102fa78a768d48",
     "CLAUDE.md": "sha256:855ed73fdde32a5df3751057672759c634fe8db08e347ea4a2072b60108e9c6b"
   },
   "layers": [
@@ -101,7 +101,7 @@
       "source": "github:gautamr/agent-layerz-personal@v0.7.0"
     },
     {
-      "contentHash": "sha256:43ed67d6b2b93a1acc8df189d9fbfaaf22a4510aa485e38a01717fffaedbb1a5",
+      "contentHash": "sha256:b9146ac82f656ca6f13275927a151842f9ccd82defcd54b463f2d5478f6b89ac",
       "name": "agent-releasez",
       "source": "path:./.layer"
     }
