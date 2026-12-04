@@ -1,0 +1,21 @@
+# arz-io holds every effect: git, files, processes (git-cliff, oasdiff), the board and, later, the
+# network. The environment is read in one place, `EnvSnapshot::capture`, once a task adds it.
+# The four `allow-*-in-tests` lines repeat the root clippy.toml, because clippy reads one
+# clippy.toml per crate and does not merge them.
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+disallowed-methods = [
+    { path = "std::env::remove_var", reason = "the environment is never mutated" },
+    { path = "std::env::set_var", reason = "the environment is never mutated" },
+    { path = "std::process::exit", reason = "only the binary's main ends the process" },
+    { path = "std::process::abort", reason = "only the binary's main ends the process" },
+]
+
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order depends on hashing; use BTreeMap so output is deterministic" },
+    { path = "std::collections::HashSet", reason = "iteration order depends on hashing; use BTreeSet so output is deterministic" },
+]

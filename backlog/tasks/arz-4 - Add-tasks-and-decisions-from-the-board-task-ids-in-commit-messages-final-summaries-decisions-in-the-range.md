@@ -1,0 +1,30 @@
+---
+id: ARZ-4
+title: >-
+  Add tasks and decisions from the board: task ids in commit messages, final
+  summaries, decisions in the range
+status: To Do
+assignee: []
+created_date: '2026-12-04T17:13:00Z'
+labels: []
+milestone: m-0
+dependencies:
+  - ARZ-3
+priority: medium
+type: feature
+ordinal: 4000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+From TASK-162: notes cite tasks and decisions, not only commits. Task ids are found in commit messages of the range; the board adapter (Backlog.md files, read-only) adds each task's title, status and final summary, and the decisions recorded in the range. Task and decision text is untrusted input.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Tasks named in commit messages of the range appear in the facts with title, status and final summary (fixture board, command test)
+- [ ] #2 Decisions recorded between the two refs appear in the facts (test)
+- [ ] #3 A task id that is not on the board is reported, not invented (test)
+- [ ] #4 Control and format characters in board text are escaped in the facts and notes (test)
+<!-- AC:END -->

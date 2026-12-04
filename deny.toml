@@ -1,0 +1,41 @@
+# cargo-deny policy for the workspace (supply chain: advisories, licences, bans, sources).
+# Run with `mise run rust:deny`. cargo-deny is a pinned tool in mise.toml, not a Cargo dependency.
+# Adapted from agent-layerz's deny.toml.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# Each entry needs an id and a reason. None are accepted today.
+ignore = []
+
+[licenses]
+version = 2
+# This project is MIT; everything it ships must be compatible with distribution under MIT.
+# Add a licence only after reading it, with the crate that needs it in a comment. A GPL crate
+# (for example an old git-cliff-core) can never be added: ARZ-1 records that decision.
+allow = [
+    "MIT",
+    "Apache-2.0",       # clap and its helper crates, alongside MIT
+    "Unicode-3.0",      # unicode-ident data tables
+]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+skip = []
+deny = []
+
+[sources]
+# crates.io only: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

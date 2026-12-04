@@ -1,0 +1,12 @@
+# agent-releasez builds its agent configuration with alz, as agent-layerz does.
+stack:
+  - source: github:gautamr/agent-layerz-personal@v0.7.0 # the public personal layer
+  - source: path:./.layer # this repository's layer, always last
+targets: [claude]
+mcp:
+  enable: [backlog]
+budgets:
+  instructions_max_lines: 200
+options:
+  commit_generated: true
+  strict_slots: true

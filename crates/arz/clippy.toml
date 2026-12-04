@@ -1,0 +1,89 @@
+# The binary: wiring, rendering and exit codes. It may write to standard output and error;
+# everything else that touches the world goes through arz-io. Twin of crates/arz-core/clippy.toml,
+# without its clock and standard output and error bans. Change the twins together.
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# Effects live in arz-io only. Each path is a function or method of the standard library.
+disallowed-methods = [
+    # std::fs
+    { path = "std::fs::canonicalize", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::copy", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::create_dir", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::create_dir_all", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::exists", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::hard_link", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::soft_link", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::metadata", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::read", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::read_dir", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::read_link", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::read_to_string", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::remove_dir", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::remove_dir_all", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::remove_file", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::rename", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::set_permissions", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::symlink_metadata", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::write", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::File::create", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::File::create_new", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::File::open", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::File::options", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::DirBuilder::new", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::OpenOptions::new", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::canonicalize", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::exists", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::is_dir", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::is_file", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::is_symlink", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::metadata", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::read_dir", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::read_link", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::symlink_metadata", reason = "file system access belongs to arz-io" },
+    { path = "std::path::Path::try_exists", reason = "file system access belongs to arz-io" },
+    # std::os::unix::fs
+    { path = "std::os::unix::fs::chown", reason = "file system access belongs to arz-io" },
+    { path = "std::os::unix::fs::chroot", reason = "file system access belongs to arz-io" },
+    { path = "std::os::unix::fs::fchown", reason = "file system access belongs to arz-io" },
+    { path = "std::os::unix::fs::lchown", reason = "file system access belongs to arz-io" },
+    { path = "std::os::unix::fs::symlink", reason = "file system access belongs to arz-io" },
+    # std::process
+    { path = "std::process::Command::new", reason = "running processes belongs to arz-io" },
+    { path = "std::process::abort", reason = "only the binary's main ends the process" },
+    { path = "std::process::exit", reason = "only the binary's main ends the process" },
+    { path = "std::process::id", reason = "process state belongs to arz-io" },
+    # std::env
+    { path = "std::env::args", reason = "arguments arrive through clap in the binary" },
+    { path = "std::env::args_os", reason = "arguments arrive through clap in the binary" },
+    { path = "std::env::current_dir", reason = "the environment belongs to arz-io" },
+    { path = "std::env::current_exe", reason = "the environment belongs to arz-io" },
+    { path = "std::env::home_dir", reason = "the environment belongs to arz-io" },
+    { path = "std::env::remove_var", reason = "the environment is never mutated" },
+    { path = "std::env::set_current_dir", reason = "the environment belongs to arz-io" },
+    { path = "std::env::set_var", reason = "the environment is never mutated" },
+    { path = "std::env::temp_dir", reason = "the environment belongs to arz-io" },
+    { path = "std::env::var", reason = "the environment belongs to arz-io" },
+    { path = "std::env::var_os", reason = "the environment belongs to arz-io" },
+    { path = "std::env::vars", reason = "the environment belongs to arz-io" },
+    { path = "std::env::vars_os", reason = "the environment belongs to arz-io" },
+    # standard input: arz-io's terminal module is the only reader
+    { path = "std::io::stdin", reason = "standard input is read by arz-io's terminal module only" },
+]
+
+# Types that open or hold an effect handle. Banning the type also stops a value from being named in a
+# signature or a field, which a banned constructor alone would not.
+disallowed-types = [
+    { path = "std::fs::File", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::OpenOptions", reason = "file system access belongs to arz-io" },
+    { path = "std::fs::DirBuilder", reason = "file system access belongs to arz-io" },
+    { path = "std::process::Command", reason = "running processes belongs to arz-io" },
+    { path = "std::net::TcpStream", reason = "networking belongs to arz-io" },
+    { path = "std::net::TcpListener", reason = "networking belongs to arz-io" },
+    { path = "std::net::UdpSocket", reason = "networking belongs to arz-io" },
+    { path = "std::collections::HashMap", reason = "iteration order depends on hashing; use BTreeMap so output is deterministic" },
+    { path = "std::collections::HashSet", reason = "iteration order depends on hashing; use BTreeSet so output is deterministic" },
+]

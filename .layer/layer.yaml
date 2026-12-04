@@ -1,0 +1,4 @@
+name: agent-releasez
+kind: repo
+visibility: public
+version: 0.1.0

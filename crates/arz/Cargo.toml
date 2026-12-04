@@ -1,0 +1,21 @@
+[package]
+name = "arz"
+version = "0.0.0"
+description = "Release deltas from a ref range, for a repository or a path inside a monorepo"
+readme = "../../README.md"
+keywords = ["release-notes", "changelog", "monorepo", "git", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+clap.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+
+[lints]
+workspace = true

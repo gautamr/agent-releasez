@@ -1,0 +1,13 @@
+[package]
+name = "arz-core"
+version = "0.0.0"
+description = "The pure core of agent-releasez: ref ranges, release facts, rendering and the citation check, with no file system, process, network or model access"
+categories = ["development-tools"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
