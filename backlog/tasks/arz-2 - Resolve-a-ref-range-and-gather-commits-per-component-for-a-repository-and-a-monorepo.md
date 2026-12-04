@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
+updated_date: '2026-12-04T17:24:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -29,4 +30,7 @@ The core of arz: from --from-ref and --to-ref, the commits in the range for one 
 - [ ] #4 A range whose from-ref is not an ancestor of its to-ref is reported as such, never silently resolved (test)
 - [ ] #5 Filtering by path prefix distributes over the merge and the empty prefix changes nothing (property test)
 - [ ] #6 docs/algebra.md moves the range and component laws to the tested table
+- [ ] #7 On a shallow or tagless clone that lacks the history the range needs, arz fails with an exit code for the surroundings and names the fix (fetch-depth: 0 or fetching tags); it never reports a shorter range (fixture test with a shallow clone)
+- [ ] #8 Resolution works on a detached HEAD, as a runner checks out (fixture test)
+- [ ] #9 Commits come out identical with TZ and LC_ALL set differently and with the git config a runner has (test)
 <!-- AC:END -->

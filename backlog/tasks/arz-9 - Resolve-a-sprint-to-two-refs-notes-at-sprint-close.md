@@ -4,6 +4,7 @@ title: 'Resolve a sprint to two refs: notes at sprint close'
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
+updated_date: '2026-12-04T17:24:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -23,4 +24,5 @@ From TASK-162: the owner runs two-week sprints on a Backlog.md board and wants n
 <!-- AC:BEGIN -->
 - [ ] #1 arz facts --sprint <n> resolves the sprint to two refs and records them in the facts (fixture test)
 - [ ] #2 A commit made before midnight and deployed after lands in exactly one sprint's note (test)
+- [ ] #3 A scheduled workflow example produces the sprint note at sprint close through the Action (docs/, actionlint and zizmor clean)
 <!-- AC:END -->

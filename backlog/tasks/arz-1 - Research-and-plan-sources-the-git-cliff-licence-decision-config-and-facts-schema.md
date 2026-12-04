@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
+updated_date: '2026-12-04T17:24:00Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -27,7 +28,10 @@ agent-releasez merges two earlier plans: PL-11 on the personal layer's board (re
 <!-- AC:BEGIN -->
 - [ ] #1 docs/research.md cites each source above with link and access date and records what arz takes from it and the open problems
 - [ ] #2 A decision records git-cliff-core crate versus the pinned git-cliff binary, with the licence of the chosen version read and quoted (an old crate release was GPL-3.0; newer ones list MIT OR Apache-2.0)
-- [ ] #3 docs/SPEC.md settles the configuration file's name and shape, path hints, anchor sources per component, and how a rebased range is reported; section 9 is empty or lists only questions deferred to a named task
-- [ ] #4 The facts file's first schema version is written down (fields, ordering, versioning rule) in docs/SPEC.md
-- [ ] #5 The remaining tasks on this board are updated to match the plan, and the plan is reviewed in a fresh context
+- [ ] #3 The facts file's first schema version is written down (fields, ordering, versioning rule) in docs/SPEC.md
+- [ ] #4 The remaining tasks on this board are updated to match the plan, and the plan is reviewed in a fresh context
+- [ ] #5 docs/SPEC.md settles the configuration file's name and shape, path hints, anchor sources per component, and how a rebased range is reported; section 10 is empty or lists only questions deferred to a named task
+- [ ] #6 docs/research.md also cites, with access dates, the GitHub Actions documentation on workflow commands (annotations, masking), step outputs and job summaries, actions/checkout fetch-depth and fetch-tags, the kinds of actions, and artifact attestations
+- [ ] #7 The exit code table of docs/SPEC.md section 7 rule 7 and the shapes of --format json and --format github are written in docs/SPEC.md
+- [ ] #8 The git-cliff decision weighs what each option means on a runner (one static binary versus one more pinned download)
 <!-- AC:END -->

@@ -47,13 +47,35 @@ reports the running commit, or the build number of an uploaded store or beta bui
 Both run as pinned binaries through mise (`mise.toml`). ARZ-1 decides whether arz later links
 the git-cliff-core crate instead, after checking the licence of the chosen version.
 
+## On a terminal and in GitHub Actions
+
+arz behaves the same in both places: one binary, the same commands and flags, and byte-identical
+files for the same refs. It never asks a question, its exit codes are stable, and it fails with
+the fix when a CI checkout is too shallow for the range. The GitHub Action (planned, ARZ-14) only
+installs a pinned, verified arz, fetches the history the range needs, and passes the results to
+the workflow. A sketch of the intended use:
+
+```yaml
+- uses: actions/checkout@<pinned sha>
+  with:
+    fetch-depth: 0
+- uses: gautamr/agent-releasez@<pinned sha>   # the arz Action
+  with:
+    command: facts
+    component: web
+    from-ref: ${{ steps.previous-deploy.outputs.tag }}   # the last deploy/web/production/... tag
+    to-ref: ${{ github.sha }}
+```
+
+[docs/SPEC.md §7](docs/SPEC.md#7-on-a-terminal-and-in-github-actions) holds the rules.
+
 ## The writing step: three ways, built in this order
 
 | Mode | Who writes | Credentials |
 | --- | --- | --- |
 | 1. Skill-driven | A coding agent (Claude Code or the desktop app) runs `arz facts`, follows `arz prompt`, writes, and runs `arz check` | The agent's own login; arz holds none |
 | 2. `arz write --engine claude-cli` | arz pipes the facts to headless `claude -p` | Whatever Claude Code is signed in with |
-| 3. `arz write --engine api` | arz calls the Anthropic Messages API | `ANTHROPIC_API_KEY`, for CI and other machines |
+| 3. `arz write --engine api` | arz calls the Anthropic Messages API | `ANTHROPIC_API_KEY`, from a secret on a runner |
 
 arz never reads another tool's stored login. All three modes use the same facts file, the same
 writer prompt (`arz prompt`) and the same check, so changing the engine changes cost and

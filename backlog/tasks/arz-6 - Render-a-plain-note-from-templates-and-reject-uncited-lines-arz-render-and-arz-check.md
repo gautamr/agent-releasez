@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
+updated_date: '2026-12-04T17:24:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -28,4 +29,6 @@ With no model available, one command still produces a note that passes the citat
 - [ ] #3 arz check rejects a note that calls a change deployed when its delivery state is not deployed (test)
 - [ ] #4 check(facts, render(facts)) is accepted for generated facts (property test)
 - [ ] #5 Rendering the same facts twice gives byte-identical notes (test)
+- [ ] #6 arz check --format github prints each uncited line as a workflow annotation (::error file=...,line=...::) and keeps the documented exit code (command test)
+- [ ] #7 Output has colour only on a terminal and none with NO_COLOR or when piped; no command ever prompts (command tests with no TTY)
 <!-- AC:END -->

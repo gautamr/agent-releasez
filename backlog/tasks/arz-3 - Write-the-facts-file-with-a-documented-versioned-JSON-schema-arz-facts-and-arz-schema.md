@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
+updated_date: '2026-12-04T17:24:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -28,4 +29,6 @@ The facts file is the only input every writer sees, so it carries its own schema
 - [ ] #3 Fact sets merge as a join-semilattice keyed by commit, task and decision id, with entries for one key merged by their own structure (law tests)
 - [ ] #4 The workspace has no dependency on a model provider (cargo tree check recorded in the notes)
 - [ ] #5 A delta kind that could not be produced appears in the facts with the reason, never omitted (test)
+- [ ] #6 The facts file holds no time read from the clock, no absolute path, no local time zone or locale (test); every time in it comes from git and is written in UTC
+- [ ] #7 --format json prints a machine-readable result of the run (paths written, counts, kinds not produced) that a workflow can read (command test)
 <!-- AC:END -->
