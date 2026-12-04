@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:24:00Z'
+updated_date: '2026-12-04T17:49:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -30,3 +30,11 @@ From TASK-162: notes cite tasks and decisions, not only commits. Task ids are fo
 - [ ] #4 Control and format characters in board text are escaped in the facts and notes (test)
 - [ ] #5 The board is read from the checked-out repository only, so a runner needs no extra access (fixture test with no network)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): the board is read from the to-commit with git show, never from the working tree (SPEC §4.1), so AC #5 holds on a runner and the facts depend only on the refs. Decisions are decision files the board gained between the two refs. Task ids not on the board appear with on_board = false (SPEC §4.2, AC #3). A board in another repository makes the tasks and decisions kinds unavailable with reason board-not-in-repository in schema version 1. Author names and emails are never recorded.
+
+ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): task ids use the board's task_prefix at the to-commit, matched case-insensitively as <prefix>-<number> on word boundaries; without a board the tasks and decisions kinds are not-configured. 'Added' decisions are files present at the to-commit and absent at the base (from, or merge base when diverged) (SPEC §4.1).
+<!-- SECTION:NOTES:END -->

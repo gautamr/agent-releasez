@@ -4,7 +4,7 @@ title: 'Mode 3: arz write --engine api calls the Anthropic Messages API'
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:24:00Z'
+updated_date: '2026-12-04T17:49:00Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -28,3 +28,11 @@ For CI and other machines. The engine sits behind the same writer trait as mode 
 - [ ] #4 On a runner, the Action's engine: api input takes the key from a secret, masks it, and never echoes it in logs (workflow test with a dummy secret and a stub server)
 - [ ] #5 With no key (a pull request from a fork), the Action falls back to arz render when asked and says so in the job summary (workflow test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): the default model is claude-sonnet-5-5, changed with --model or model in .arz.toml (SPEC §5).
+
+ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): HTTPS to the Messages API: same TLS choice as ARZ-7 (ring and aws-lc-rs compile C); make it once for both.
+<!-- SECTION:NOTES:END -->

@@ -64,6 +64,15 @@ check(facts, render(facts)) = accepted           for all facts
 Test: a property test over generated facts. A written note from mode 1, 2 or 3 meets the same
 check, with no exception for the model.
 
+### Delivery of a task
+
+A task is deployed only when every one of its commits is, so a task's delivery is the meet (the
+least) of its commits' `Delivery`, not the join used when two entries for one commit merge.
+`Delivery` is a finite chain, so it is a bounded lattice: the meet is associative, commutative and
+idempotent with `Deployed` as its identity, and absorption links it to the join
+(`a ∨ (a ∧ b) = a`). The deployed-claim check of SPEC §6.1 uses the meet. Test: exhaustive, like
+the join laws, in ARZ-6.
+
 ### Determinism and the schema
 
 ```text
@@ -76,7 +85,8 @@ Ordered collections (`BTreeMap`, `BTreeSet`) everywhere in output, never `HashMa
 
 ### Deploy tags
 
-Tags are `deploy/<component>/<environment>/<UTC timestamp>`, annotated, on the deployed commit.
+Tags are `deploy/<component>/<environment>/<YYYYMMDDTHHMMSSZ>`, annotated, on the deployed commit
+(SPEC §3.3).
 Tagging is append-only: the tag script refuses to move or delete a tag and refuses to tag before
 the deploy is confirmed. For one component and environment, the tags ordered by timestamp form a
 chain of ranges, so the range law above applies to consecutive deploys.

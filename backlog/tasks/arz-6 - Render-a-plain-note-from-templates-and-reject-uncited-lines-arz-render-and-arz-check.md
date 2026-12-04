@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:24:00Z'
+updated_date: '2026-12-04T17:51:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -32,3 +32,13 @@ With no model available, one command still produces a note that passes the citat
 - [ ] #6 arz check --format github prints each uncited line as a workflow annotation (::error file=...,line=...::) and keeps the documented exit code (command test)
 - [ ] #7 Output has colour only on a terminal and none with NO_COLOR or when piped; no command ever prompts (command tests with no TTY)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): citations are SPEC §6.1: [ARZ-2], [decision-3], or a unique commit prefix of at least seven hex digits; blank lines and headings are exempt. --format github shape and escaping are SPEC §7.2; check rejects with exit 1 (SPEC §7.1). Default note sections follow Keep a Changelog 1.1.0 (Added, Changed, Deprecated, Removed, Fixed, Security), breaking changes and removals first; a diverged range is stated in the first content line, citing the from-commit (SPEC §2.2).
+
+ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): SPEC §6.1 now defines the citable set (commit items, range.from/to commits, merge_base, tasks, decisions), escaping of repository text in notes, and the deployed claim (word list on every line including headings; a task's delivery is the meet of its commits', docs/algebra.md 'Delivery of a task'). Open for this task (SPEC §10): how a renderer marks quoted repository text so a summary containing 'deployed' is not a claim, keeping check(render) accepted. Property test with hostile text ([deadbeef], leading #, HTML, newlines).
+
+ARZ-1 re-review: a marked quoted span may count as quoted only if it equals the escaped text of an item cited on the same line, so the marking is not a way around the deployed-claim check (SPEC §10).
+<!-- SECTION:NOTES:END -->

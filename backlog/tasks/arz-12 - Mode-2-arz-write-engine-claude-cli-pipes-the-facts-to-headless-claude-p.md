@@ -4,7 +4,7 @@ title: 'Mode 2: arz write --engine claude-cli pipes the facts to headless claude
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:24:00Z'
+updated_date: '2026-12-04T17:49:00Z'
 labels: []
 milestone: m-1
 dependencies:
@@ -29,3 +29,11 @@ Starts after mode 1 (the personal layer's gr-release-notes skill, PL-11) works a
 - [ ] #4 On a runner, mode 2 runs through the Action's engine input when Claude Code is installed and a credential the terms allow is passed from a secret; which credentials qualify is recorded in docs/SPEC.md (workflow test or recorded manual run)
 - [ ] #5 With no credential (a pull request from a fork), the Action falls back to arz render when asked and says so in the job summary (workflow test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): evidence in docs/research.md#claude-code-on-a-runner. Two points for this task: (1) 'claude -p' without --bare loads the project's hooks and .mcp.json even in an untrusted folder, and the repository arz reads is untrusted (SPEC §6 rule 8), so run claude outside the repository or with --bare; but --bare never reads OAuth or the keychain, so it works only with ANTHROPIC_API_KEY or a cloud provider. (2) On a runner an API key or cloud-provider credential is plainly allowed; a subscription token (CLAUDE_CODE_OAUTH_TOKEN) is ambiguous under Consumer Terms section 3. AC #4 records the answer in SPEC §10; it needs the owner's decision.
+
+ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): SPEC §6 rule 9 (cleared environment) covers fact producers only; this task states the environment of the claude-cli engine.
+<!-- SECTION:NOTES:END -->

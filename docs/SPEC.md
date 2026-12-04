@@ -1,8 +1,9 @@
-# agent-releasez specification (draft)
+# agent-releasez specification
 
-This page states what arz is meant to do. It is a draft: ARZ-1 (research and plan) settles the
-open questions in §10 and turns this page into the contract that tests are written from. Each
-task that builds behaviour changes this page in the same pull request.
+This page states what arz does. ARZ-1 (research and plan) turned the draft into the contract that
+tests are written from; the evidence behind each choice is in [research.md](research.md). Each
+task that builds behaviour changes this page in the same pull request. Where this page and the
+code disagree, the code and its tests are checked first, and one of the two is then fixed.
 
 ## 1. Terms
 
@@ -10,71 +11,338 @@ task that builds behaviour changes this page in the same pull request.
   with one component and an empty prefix.
 - **Environment**: a place a component runs, such as staging or production.
 - **Anchor**: the commit an environment runs. Found from a deploy tag, an endpoint that reports
-  the running commit, or the commit of an uploaded store or beta build.
+  the running commit, or the commit of an uploaded store or beta build (§3.3).
 - **Range**: from-ref to to-ref, as git's `from..to`: the commits reachable from `to` and not
   from `from`.
 - **Delta kind**: one kind of change gathered for a range, through a plug-in (§4).
 - **Facts file**: the JSON document the core produces for one range and component, with a
-  documented, versioned schema.
+  documented, versioned schema (§4.2).
 - **Note**: text for a reader, rendered from templates or written by a model or a person from the
   facts file alone.
+- **Citation**: a reference in a note to a commit, task or decision in the facts (§6.1).
 - **Delivery state**: committed, pushed or deployed (`Delivery` in `arz-core`).
 - **Runner**: where arz runs: a person's terminal, or a GitHub Actions runner through the arz
   GitHub Action.
 
-## 2. Inputs
+## 2. Inputs and ranges
 
-- `--from-ref` and `--to-ref`, any git revision. Dates only as a fallback, and the facts say so.
-- `--component` names a component from the configuration; it defaults to the only one.
-- A sprint mode resolves a sprint on the Backlog.md board to two refs, never to dates.
+### 2.1 Flags
+
+- `--from-ref` and `--to-ref`: any git revision (a tag, a branch, a commit id, `HEAD~3`). Both
+  are required for `arz facts` unless an anchor flag (ARZ-7) or `--sprint` (ARZ-9) supplies them.
+  arz never guesses a ref from the environment or the clock.
+- `--component <name>`: a component from the configuration. It may be omitted only when the
+  configuration has exactly one component; otherwise its absence is a usage error that lists the
+  names.
+- `--config <path>`: the configuration file (§3); default `.arz.toml` at the repository root.
+- `--format text|json|github` and `--result <path>`: presentation only (§7.2).
+- A sprint mode (`--sprint <n>`, ARZ-9) resolves a sprint on the Backlog.md board to two refs,
+  never to a date window.
+- Dates are not an input in schema version 1. A range is always two commits; the facts record how
+  each end was found (`source`, §4.2), so a later date fallback can be added and said plainly.
+
+### 2.2 Resolving a range
+
+Both refs are resolved to full commit ids first (`git rev-parse --verify <ref>^{commit}`). Then
+the range has one of three shapes, recorded as `range.shape` in the facts:
+
+| Shape | When | What arz does |
+| --- | --- | --- |
+| `linear` | `from` is an ancestor of `to` (or equal to it) | The commits of `from..to`. Equal refs give an empty, valid range. |
+| `rollback` | `to` is a proper ancestor of `from`: an environment moved back | No commits; `range.dropped` counts the commits of `to..from` that the environment no longer runs. A `rollback-range` warning names both ends. Exit code 0. |
+| `diverged` | neither is an ancestor of the other: a rebase, a force-push, or an anchor on another branch | The commits of `from..to` as git defines them, plus `range.merge_base` and `range.dropped` (the number of commits in `to..from`: commits the old anchor ran that the new end no longer contains). A `diverged-range` warning names both ends. Exit code 0. |
+| — | a ref does not resolve | A usage error (exit 2), unless the clone is shallow or lacks tags, which is a problem with the surroundings (exit 3) that names the fix (§7 rule 6). |
+
+`merge_base` is the smallest id that `git merge-base --all <from> <to>` prints, or `null` when the
+histories share no commit.
+
+A diverged range is never silently turned into a linear one: arz does not pick the merge base as
+a new from-ref. The range law of [algebra.md](algebra.md) holds only for linear ranges, which is
+why the shape is part of the facts. A renderer states a diverged range in the note's first
+content line, citing the from-commit.
+
+Shallow history is checked with resolution: when `git rev-parse --is-shallow-repository` prints
+`true`, and a ref does not resolve or any walk the range needs (`from..to`, `to..from`, the merge
+base) reaches a commit listed in the shallow file (`git rev-parse --git-path shallow`), arz exits
+3 with `shallow-history` and the fix (`actions/checkout` with `fetch-depth: 0`, or
+`git fetch --unshallow --tags`). Both ends being present is not enough: a walk that crosses the
+shallow boundary would give a longer range or a false `diverged`. arz never reports a range
+computed across that boundary.
 
 ## 3. Configuration
 
-One thin file per repository (name settled in ARZ-1, for example `.arz.toml`): the components
-with their path prefixes and tag patterns, the anchor source per component and environment, the
-audiences, the output folder, and path hints (a contract file, a migrations folder) that mark
-the affected items as action required.
+### 3.1 The file
 
-## 4. Delta kinds
+One thin TOML file per repository, `.arz.toml` at the repository root (the directory
+`git rev-parse --show-toplevel` prints), or the path given by `--config`. arz never searches
+parent directories or the home directory, so the same checkout gives the same configuration on a
+terminal and on a runner. It is read from the working tree; the facts record its path and git
+blob id.
+
+Without a file, arz runs with one component named `default`, an empty path prefix, no tag
+pattern, no environments, no board, no hints and one audience, `engineering`. Unknown keys are a
+usage error naming the key, so a typo never passes silently.
+
+```toml
+version = 1                                  # the configuration format; required in a file
+
+output = "release-notes"                     # folder for facts and notes, relative to the root
+audiences = ["engineering", "customers"]     # one note per audience from `arz render`
+board = "backlog"                            # a Backlog.md board inside this repository; optional
+cliff = "cliff.toml"                         # a git-cliff configuration in this repository; optional
+pushed = "refs/remotes/origin/main"          # the ref whose commits count as pushed; optional
+model = "claude-sonnet-5-5"                  # the model of `arz write --engine api`; optional
+
+[components.api]
+path = "services/api"                        # path prefix; "" (the default) is the whole repository
+tags = "api-v*"                              # glob for this component's version tags; optional
+openapi = "services/api/openapi.yaml"        # contract that oasdiff compares at the two refs; optional
+migrations = ["services/api/migrations/**"]  # a file added under these is a migration; optional
+
+[components.api.environments.production]
+anchor = "deploy-tag"                        # the default; see §3.3
+
+[components.api.environments.staging]
+anchor = "endpoint"
+url = "https://staging.example.test/version" # returns JSON with the running commit
+field = "commit"                             # the JSON field that holds the full commit id
+
+[[components.api.hints]]
+name = "config-keys"
+paths = ["services/api/config/*.toml"]
+action = "Add the new configuration keys before deploying."
+audiences = ["operations"]                   # optional; default every audience
+
+[components.mobile]
+path = "apps/mobile"
+
+[components.mobile.environments.beta]
+anchor = "build"                             # a deploy tag written at upload, with the build number
+```
+
+Rules for values:
+
+- Component, environment, audience and hint names match `[a-z0-9][a-z0-9-]*`, because they appear
+  in tag names and file paths.
+- Every path is relative to the repository root and uses `/`. A path that is absolute or leaves
+  the root (`..`) is a usage error.
+- Globs follow gitignore-style matching on repository-relative paths: `*` stops at `/`, `**`
+  crosses directories. They are matched by arz-core, never by a shell.
+- `cliff` names a git-cliff configuration whose commit parsers and preprocessors classify
+  commits (`[git]`); its templates are never used. arz always passes git-cliff a configuration
+  with `--config`: this file, or, without one, a default embedded in arz with every filter off.
+  git-cliff never searches for a configuration of its own (its environment variables, the working
+  directory, the user's configuration folder), because arz runs it with a cleared environment
+  (§6 rule 9). git-cliff only classifies: the set of commits comes from git (§4.1), so a parser
+  that skips, filters, splits or limits commits cannot drop one from the facts.
+- `pushed` names the one ref whose commits are `pushed` (§4.2). Its resolved commit is recorded in
+  the facts. Without it, no commit is `pushed`: arz never infers it from whatever remote refs a
+  clone happens to have. A configured `pushed` ref that does not resolve, the usual case after a
+  default `actions/checkout`, exits 3 with the fetch to run, and its walk is part of the shallow
+  check (§2.2); it is never treated as unset.
+- `output` is created if missing. Facts go to
+  `<output>/<component>/<from12>..<to12>/facts.json` and notes to `<audience>.md` beside it, where
+  `<from12>` and `<to12>` are the first twelve hex digits of the resolved commits. Ref names are
+  never used in paths, since they may contain `/`.
+
+### 3.2 Path hints
+
+A hint marks the commits of the range that touch its `paths` as action required and attaches its
+`action` text for its audiences. Hints are matched by the core on the paths each commit changes,
+with no model. Two hints are implicit for every component, with no configuration beyond `openapi`
+and `migrations`: a breaking contract change and an added migration are always action required.
+Hint text comes from the configuration, which the owner controls; commit text never becomes an
+action.
+
+### 3.3 Anchor sources
+
+Each environment of a component names one anchor source. An anchor resolves a ref to a commit;
+it never resolves to a date.
+
+| `anchor` | The environment runs | Confirms a deploy | Effects |
+| --- | --- | --- | --- |
+| `deploy-tag` (default) | the commit of the newest tag `deploy/<component>/<environment>/<timestamp>` | yes: `arz tag` writes the tag only after the confirmation (§6 rule 5) | git only |
+| `endpoint` | the commit in `field` of the JSON that `url` returns | no: it shows what runs, not who confirmed it | one HTTPS GET through arz-io |
+| `build` | the commit of the deploy tag whose annotation carries the given store or beta build number | yes, as `deploy-tag` | git only |
+
+The `<timestamp>` of a deploy tag is the UTC time of the confirmation as `YYYYMMDDTHHMMSSZ`
+(`20261204T101500Z`): fixed width and free of `:`, which git forbids in ref names. Because tags
+are never moved or deleted, this format is permanent. The newest tag of a component and
+environment is the one whose name is greatest in byte order, which for a fixed-width timestamp is
+also the latest.
+
+A store or beta build is mapped to a commit when it is uploaded, not afterwards: the upload job
+runs `arz tag` with the build number, and the tag annotation records it. arz never queries an app
+store and needs no store credential. An endpoint's answer is untrusted: it must be a full commit
+id present in the clone, or arz exits 3 naming the URL and the value. The flag names that select
+an anchor (for example the previous deploy of an environment as the from-ref) are settled in
+ARZ-7.
+
+## 4. Delta kinds and the facts file
+
+### 4.1 Delta kinds
 
 | Kind | Source | Notes |
 | --- | --- | --- |
-| Commits | git-cliff, by Conventional Commit type | per path prefix and tag pattern |
-| Tasks | task ids in commit messages, then the board | the final summary of a task that reached Done |
-| Decisions | the board's decisions recorded in the range | |
-| Migrations | files added under a configured migrations folder | |
-| API contract | oasdiff between the OpenAPI files at the two refs | each change marked breaking or compatible (`Impact`) |
-| Consumers | path hints and contract changes | what a consumer must do |
+| Commits | the set from git (`git rev-list` over the range with no path, then each commit kept or not by the component rule of §4.2, since a path given to `rev-list` simplifies history and can hide commits on side branches); the classification from git-cliff, joined by commit id | a commit git-cliff skips stays in the facts with `type` and `group` null |
+| Tasks | task ids in commit messages, then the board at the to-commit | title, status and the final summary of a task that reached Done |
+| Decisions | decision files added between the base and the to-commit | |
+| Migrations | files added between the base and the to-commit under a configured migrations folder | |
+| Contract | oasdiff between the OpenAPI files at the two refs | each change marked breaking or compatible (`Impact`) |
+| Consumers | path hints and contract changes (§3.2) | what a consumer must do |
 
-When a kind cannot be produced (no OpenAPI file, a tool missing), the facts say so plainly; they
-never omit the kind silently.
+The board and the OpenAPI files are read from the commits of the range (`git show <commit>:<path>`),
+never from the working tree, so the facts depend only on the refs and the configuration, and a
+runner needs no access beyond the checkout. A board in another repository is not read in schema
+version 1: the tasks and decisions kinds then report `board-not-in-repository`.
+
+"Added" means present at the to-commit and absent at the base (`git diff --no-renames
+--diff-filter=A <base> <to>`, so a file renamed into a migrations folder counts as added), where the base is the from-commit of a linear range and the merge base of a
+diverged one (the empty tree when there is none); a rollback adds nothing. Each added file names
+the first commit of the range, in the order of §4.2, that added it, or `null` in a diverged range
+where no commit of the range did (it arrived through another merge base).
+
+Task ids are found in commit messages with the board's own prefix, read from the board's
+configuration at the to-commit (`task_prefix` in `backlog/config.yml` for Backlog.md), matched
+case-insensitively as `<prefix>-<number>` on word boundaries and written in the board's case.
+Without a board no message is searched, and the tasks and decisions kinds are `not-configured`.
+
+Every kind appears in every facts file with a `status`:
+
+- `produced`: the items, possibly none.
+- `unavailable`, with a `reason`, when the repository content does not allow it: `not-configured`
+  (no `openapi`, `migrations` or `board`), `no-openapi-file` (the file is missing at one of the two
+  refs), `board-not-in-repository`.
+
+A kind is never omitted. A missing tool or a tool at another version than the pin is not an
+`unavailable` kind but a problem with the surroundings (exit 3, §7 rule 8): otherwise a terminal
+with oasdiff and a runner without it would write different facts for the same refs.
+
+### 4.2 The facts file, schema version 1
+
+The file is UTF-8 JSON without a byte order mark, indented by two spaces, with `\n` line endings
+and a final newline. Object keys appear in the order this section lists them. `arz schema` prints
+the JSON Schema (draft 2020-12) of the current version; `arz facts` writes and `arz render`,
+`arz check` and `arz write` read only that version.
+
+```json
+{
+  "schema_version": 1,
+  "component": { "name": "api", "path": "services/api" },
+  "range": {
+    "from": { "ref": "v1.2.0", "commit": "<object id>", "source": "ref" },
+    "to":   { "ref": "v1.3.0", "commit": "<object id>", "source": "ref" },
+    "shape": "linear",
+    "merge_base": null,
+    "dropped": 0,
+    "environment": null,
+    "pushed": { "ref": "refs/remotes/origin/main", "commit": "<object id>" }
+  },
+  "config": { "path": ".arz.toml", "blob": "<object id>" },
+  "cliff": { "path": null, "blob": "<object id>" },
+  "tools": { "git-cliff": "2.14.2", "oasdiff": "1.38.0" },
+  "kinds": {
+    "commits":    { "status": "produced", "items": [] },
+    "tasks":      { "status": "produced", "items": [] },
+    "decisions":  { "status": "produced", "items": [] },
+    "migrations": { "status": "produced", "items": [] },
+    "contract":   { "status": "unavailable", "reason": "no-openapi-file", "items": [] },
+    "consumers":  { "status": "produced", "items": [] }
+  }
+}
+```
+
+Fields:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | `1` |
+| `component.name`, `component.path` | string | from the configuration; `path` is `""` for the whole repository |
+| `range.from`, `range.to` | object | `commit` resolved; `source` one of `ref`, `deploy-tag`, `endpoint`, `build`, `sprint`; `ref` the flag value for `ref`, the tag name for `deploy-tag` and `build`, the URL for `endpoint`, `sprint:<n>` for `sprint` |
+| `range.shape` | string | `linear`, `rollback` or `diverged` (§2.2) |
+| `range.merge_base` | string or null | set only when `diverged` and the histories share a commit |
+| `range.dropped` | integer | commits in `to..from`; `0` when `linear` |
+| `range.environment` | string or null | the environment whose anchor gave `to`, if any |
+| `range.pushed` | object or null | the configured `pushed` ref and its resolved commit; `null` when none is configured |
+| `config`, `cliff` | object or null | the path and git blob id of `.arz.toml` and of the git-cliff configuration. `config` is `null` when no file was read; `cliff` is always set, with `path` null and the blob id of arz's embedded default when no file is named, so the facts show which classification ran |
+| `tools` | object | the pinned versions of the tools that ran; a tool that did not run is absent |
+| `kinds.<kind>` | object | `status`, `reason` (only when `unavailable`), `items` |
+
+Items, by kind:
+
+| Kind | Item fields |
+| --- | --- |
+| commits | `id`, `committed_at` (committer time), `type` (Conventional Commit type, lowercase, or null), `scope` (string or null), `breaking` (bool), `summary`, `breaking_note` (string or null), `group` (the git-cliff group, or null), `tasks` (task ids found in the message), `delivery` (`committed`, `pushed` or `deployed`) |
+| tasks | `id`, `title`, `status`, `final_summary` (string or null), `commits` (ids), `on_board` (bool; `false` for an id found in a message but not on the board, whose title and status are then null) |
+| decisions | `id`, `title`, `status`, `commit` (the commit that added it, or null, §4.1) |
+| migrations | `path`, `commit` (or null, §4.1) |
+| contract | `id` (the oasdiff rule id), `impact` (`breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`), `level` (`error`, `warning` or `info`, as oasdiff reports it), `operation` (for example `GET /v1/items`, or null), `text`, `commits` (commits in the range that changed the file) |
+| consumers | `hint` (name; `contract` and `migrations` for the implicit hints), `action`, `audiences`, `paths`, `commits` |
+
+Determinism rules:
+
+- Every time comes from git, is written in UTC as RFC 3339 with seconds and `Z`
+  (`2026-12-04T10:15:00Z`), and is never read from the clock.
+- Every path is repository-relative with `/`; no absolute path appears.
+- Every object id is written in full, lowercase: 40 hex digits, or 64 in a SHA-256 repository.
+- Order: commits by `committed_at`, then `id`; tasks and decisions by id, comparing the number
+  after the prefix numerically (`ARZ-2` before `ARZ-10`); migrations and consumers' `paths` by
+  byte order; contract changes by `operation`, then `id`, then `text`; every id list by byte
+  order. A canonical order, not git's traversal order, is what lets fact sets merge (§8).
+- Commits belong to a component by the files they change under its path prefix, as
+  release-please and the semantic-release monorepo plugins attribute them: a commit belongs when
+  its diff against its first parent (the empty tree for a root commit) changes a file under the
+  prefix, and a commit that changes two components appears in the facts of each. The
+  whole-repository component takes every commit of the range. A commit whose message is not a
+  Conventional Commit, a merge commit, and a commit git-cliff skips are all kept, with `type` null
+  where git-cliff gave none and the subject as `summary`; a template may leave them out of a
+  note, the facts never do.
+- Text from the repository (commit messages, board files, oasdiff output) is untrusted. Before it
+  enters the facts, invalid UTF-8 is replaced with U+FFFD, and so is every control character
+  other than `\n` (Unicode category Cc, including tab and `\r`) and every format character
+  (category Cf, including bidirectional overrides and zero-width characters). The JSON encoder
+  then escapes only `"`, `\` and `\n`, so the bytes are fixed and no value can carry a terminal
+  or workflow command. Author names and emails are not recorded.
+- Delivery: `deployed` for the commits of a range whose `to` a confirming anchor (`deploy-tag` or
+  `build`) resolved, since the environment runs `to`; otherwise `pushed` for commits reachable from
+  `range.pushed.commit`, and `committed` for the rest. Every input to delivery is recorded in
+  `range`, so it never depends on which remote refs a clone has fetched.
+
+Versioning rule: within one `schema_version` the only allowed change is a new optional field,
+and readers ignore fields they do not know. Removing or renaming a field, changing its type,
+meaning or order, or adding a value to a closed set (`status`, `reason`, `source`, `shape`,
+`delivery`, `impact`) raises `schema_version` by one, and arz then reads the new version only. A
+facts file of another version is a usage error (exit 2) that names both versions. The schema
+version is independent of arz's own version.
 
 ## 5. Commands
 
-Planned, in build order. None exists yet.
+In build order. None exists yet.
 
-| Command | Does | Model |
-| --- | --- | --- |
-| `arz facts` | resolve the range and write the facts file | none |
-| `arz render` | write a plain note per audience from templates | none |
-| `arz check` | reject a note with any line that cites nothing in the facts | none |
-| `arz schema` | print the facts file's JSON schema | none |
-| `arz prompt --audience <a>` | print the writer prompt every writing mode follows | none |
-| `arz tag` | create a deploy tag once the deploy is confirmed | none |
-| `arz write --engine claude-cli` | mode 2: pipe the facts to headless `claude -p` | the agent's login |
-| `arz write --engine api` | mode 3: call the Anthropic Messages API | `ANTHROPIC_API_KEY` |
+| Command | Does | Model | Task |
+| --- | --- | --- | --- |
+| `arz facts` | resolve the range and write the facts file | none | ARZ-2, ARZ-3 |
+| `arz schema` | print the facts file's JSON schema | none | ARZ-3 |
+| `arz render` | write a plain note per audience from templates | none | ARZ-6 |
+| `arz check` | reject a note with any line that cites nothing in the facts | none | ARZ-6 |
+| `arz prompt --audience <a>` | print the writer prompt every writing mode follows | none | ARZ-8 |
+| `arz tag` | create a deploy tag once the deploy is confirmed | none | ARZ-7 |
+| `arz write --engine claude-cli` | mode 2: pipe the facts to headless `claude -p` | the agent's login | ARZ-12 |
+| `arz write --engine api` | mode 3: call the Anthropic Messages API | `ANTHROPIC_API_KEY` | ARZ-13 |
 
 Mode 1 needs no command: a skill in the personal agent layer drives `facts`, `prompt` and
-`check` from a coding agent.
+`check` from a coding agent. The default model of `arz write --engine api` is
+`claude-sonnet-5-5`, changed with `--model` or `model` in the configuration; the facts and the
+check, not the model, decide what a note may say.
 
 ## 6. Rules
 
 1. Same refs and configuration give byte-identical facts and notes.
-2. Every line of every note cites a task, a decision or a commit in the facts.
+2. Every line of every note cites a task, a decision or a commit in the facts (§6.1).
 3. A note says deployed only for a change whose delivery state is deployed, which needs the
    owner's or CI's confirmation.
 4. A writer, model or person, sees only the facts file, and its note passes `arz check`.
-5. Deploy tags are `deploy/<component>/<environment>/<UTC timestamp>`, annotated, on the
+5. Deploy tags are `deploy/<component>/<environment>/<YYYYMMDDTHHMMSSZ>` (§3.3), annotated, on the
    deployed commit. `arz tag` refuses before the deploy is confirmed and never moves or deletes a
    tag.
 6. Nothing is published, pushed or tagged without the owner's approval. In CI, the approval is a
@@ -83,6 +351,38 @@ Mode 1 needs no command: a skill in the personal agent layer drives `facts`, `pr
    arz never reads another tool's stored credentials.
 8. Content of the repository being read (commit messages, task files, OpenAPI files) is
    untrusted: it is parsed into typed values at the boundary and escaped in output.
+9. The tools that produce facts (git, git-cliff, oasdiff) run as child processes with an
+   argument array, never a shell string, and with a cleared environment plus only what arz sets
+   (`LC_ALL=C`, `TZ=UTC`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `PATH`), so a
+   terminal and a runner give the same output. The `write` engines are not fact producers; ARZ-12
+   and ARZ-13 state their environments.
+
+### 6.1 Citations
+
+A note is Markdown. A citation is an id in square brackets not preceded by `\`: a task id
+(`[ARZ-2]`), a decision id (`[decision-3]`), or a commit id of at least seven hex digits
+(`[3f2a9c1]`). The citable set of a facts file is its commit items, `range.from.commit`,
+`range.to.commit`, `range.merge_base`, its task items and its decision items; a commit prefix must
+match exactly one commit in that set. Every line except blank lines and headings (`#`) carries at
+least one citation, and every citation names something in the citable set; `arz check` reports
+each line that fails, with its number.
+
+A deployed claim is a line, headings included, that contains one of the words `deployed`,
+`live`, `shipped`, `released` or `rolled out`, matched case-insensitively on word
+boundaries. Every citation on such a line must name something deployed: a commit whose
+`delivery` is `deployed`, or a task or decision all of whose commits in the facts are deployed.
+Otherwise `arz check` rejects the line with `unsupported-deployed`. A task's delivery is the meet
+(the least) of its commits' delivery, not the join: one undeployed commit makes the task
+undeployed. A heading that makes a deployed claim therefore needs a citation too. Repository
+text quoted in a note (a commit summary that says "deployed") must not count as a claim, or a
+rendered note would fail its own check; ARZ-6 settles how a renderer marks quoted text so the
+check can tell it apart, keeping `check(facts, render(facts)) = accepted`.
+
+Text from the facts is escaped when a renderer writes it into a note: `\`, `[`, `]`, `<`, `>`,
+`` ` ``, `*`, `_` and `!` are preceded by `\`, a `#` that would start a line is preceded by `\`,
+and a newline becomes a space, so each item stays on its own line and repository text can neither
+forge a citation, nor become a heading that escapes the check, nor inject a link, an image or
+HTML. The exact templates are settled in ARZ-6.
 
 ## 7. On a terminal and in GitHub Actions
 
@@ -102,7 +402,7 @@ arz must run the same way on a terminal and in a GitHub Actions workflow (owner 
 4. **Only presentation adapts.** Colour appears only on a terminal and never with `NO_COLOR`.
    `--format github` prints problems as workflow annotations (`::error file=…,line=…::`);
    `--format json` prints a machine-readable result (paths written, counts, kinds not produced).
-   The Action passes these flags explicitly.
+   The Action passes these flags explicitly. Their shapes are in §7.2.
 5. **Refs are given, not guessed.** The from-ref and to-ref arrive as flags. arz reads no
    `GITHUB_*` variable to choose them; the Action maps the event (a deploy tag, a pull request's
    base and head, a pushed commit) to flags, and its inputs can override them.
@@ -110,12 +410,12 @@ arz must run the same way on a terminal and in a GitHub Actions workflow (owner 
    commit and no tags). When the range needs more history or tags than the clone has, arz fails
    with the exact fix (`fetch-depth: 0`, or fetch the tags); it never reports a shorter range.
    The Action fetches what the range needs.
-7. **Stable exit codes.** A documented table distinguishes at least: success, a note rejected by
-   the check, a usage error, a problem with the surroundings (missing history, tool or
-   credential), and an internal failure. Workflows branch on them.
-8. **Tools are checked.** git-cliff and oasdiff must be available in both places; arz checks
-   their versions against its pins and reports a missing or wrong one plainly. ARZ-1 weighs
-   linking git-cliff-core so a runner needs fewer binaries.
+7. **Stable exit codes.** The table in §7.1 distinguishes success, a note rejected by the check, a
+   usage error, a problem with the surroundings (missing history, tool or credential), a refused
+   action and an internal failure. Workflows branch on them.
+8. **Tools are checked.** git-cliff and oasdiff must be available in both places as pinned
+   binaries (decision in [research.md](research.md#git-cliff)); arz checks their versions against
+   the pins compiled into it and reports a missing or wrong one plainly, with exit 3.
 9. **Credentials come from the workflow.** A writing mode on a runner takes its credential only
    from a secret the workflow passes in, and arz never prints it; the Action masks it. Where no
    secret is available (a pull request from a fork), `arz write` fails with a clear error and the
@@ -125,6 +425,76 @@ arz must run the same way on a terminal and in a GitHub Actions workflow (owner 
     creates the tag; pushing it is a separate, explicit step that needs `contents: write`.
 11. **Platforms.** Release binaries cover the GitHub-hosted runners and the owner's machines:
     Linux x86_64 and arm64 (statically linked) and macOS arm64. Windows follows separately.
+12. **The Action is a composite action** in `action.yml` at the repository root: shell steps that
+    run on Linux and macOS runners alike, with no JavaScript runtime to keep current and no
+    container, which would not run on macOS. It verifies every binary before running it: arz by
+    its SHA-256 checksum and its build provenance attestation (`gh attestation verify`), git-cliff
+    and oasdiff by SHA-256 checksums pinned in the Action beside their versions.
+
+### 7.1 Exit codes
+
+Only the `arz` binary chooses the code.
+
+| Code | Outcome | Examples |
+| --- | --- | --- |
+| 0 | `success` | facts written; a note accepted; a diverged range reported as a warning |
+| 1 | `rejected` | `arz check` found an uncited line, an unknown citation, or a deployed claim the facts do not support; `arz write` produced a draft that failed the check |
+| 2 | `usage` | an unknown flag or ref, an invalid configuration, a facts file that is malformed or of another schema version (clap uses 2 for its own usage errors) |
+| 3 | `surroundings` | shallow history or missing tags, git missing or older than 2.34, git-cliff or oasdiff missing or at another version than the pin, a missing credential, an endpoint that fails or answers with an unknown commit, a path that cannot be read or written |
+| 4 | `refused` | `arz tag` before the deploy is confirmed, or on a tag that exists; any action a rule of §6 forbids |
+| 5 | `internal` | a bug in arz, including a panic, which the binary catches and maps to 5 |
+
+When one run meets several outcomes, the code is the first of these that applies: 5, 2, 3, 4, 1,
+0. An internal failure hides everything else; a usage error is found before anything is read; a
+surroundings problem means the result cannot be trusted; a refusal and a rejection are verdicts
+on input that was read in full. Every problem still appears in the output.
+
+A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-citation`,
+`unsupported-deployed`, `diverged-range`, `rollback-range`, `shallow-history`, `facts-invalid`, `ref-not-found`, `config-invalid`,
+`tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
+severity (`error`, `warning` or `info`). New codes may be added without a schema change; the exit
+code of an outcome never changes.
+
+### 7.2 Output formats
+
+Files written are the same in every format; only what arz prints changes. Standard output
+carries the result; standard error carries nothing in `json` and `github` modes except a message
+from an internal failure.
+
+- `--format text` (default): written paths on standard output; problems on standard error as
+  `error[uncited-line]: release-notes/api/…/customers.md:4: <message>`. Colour only when standard
+  error is a terminal and `NO_COLOR` is unset.
+- `--format json`: one JSON document on standard output, keys in this order, problems sorted by
+  file, line, then code:
+
+  ```json
+  {
+    "result_version": 1,
+    "command": "facts",
+    "outcome": "success",
+    "exit_code": 0,
+    "written": ["release-notes/api/1a2b3c4d5e6f..7a8b9c0d1e2f/facts.json"],
+    "counts": { "commits": 12, "tasks": 3, "decisions": 1, "migrations": 0, "contract": 2, "consumers": 1 },
+    "unavailable": [{ "kind": "contract", "reason": "no-openapi-file" }],
+    "problems": [
+      { "severity": "warning", "code": "diverged-range", "file": null, "line": null, "message": "…" }
+    ]
+  }
+  ```
+
+  `result_version` follows the versioning rule of §4.2 on its own counter. `counts` and
+  `unavailable` appear for commands that read facts and are empty objects or lists otherwise.
+- `--format github`: one workflow command per problem on standard output,
+  `::error file=<path>,line=<n>,title=arz <code>::<message>` (`::warning` and `::notice` for the
+  other severities; `file` and `line` left out when unknown), then one plain line
+  `arz <command>: <outcome> (exit <code>)`. In the message `%`, `\r` and `\n` become `%25`, `%0D`
+  and `%0A`; in property values `:` and `,` also become `%3A` and `%2C`. A value from the
+  repository therefore cannot start a line of its own and cannot issue a workflow command. arz
+  prints every problem; GitHub shows only the first ten of each severity per step, so the full
+  list is always in the result file, and the Action copies it into the job summary.
+- `--result <path>` writes the JSON result to a file as well, whatever `--format` is, so one run
+  can print annotations and hand the Action its outputs. The path is relative to the working
+  directory and is not part of the facts.
 
 ## 8. Laws
 
@@ -135,16 +505,20 @@ See [algebra.md](algebra.md).
 - Publishing releases, changelogs or notes anywhere. arz writes files; the owner publishes.
 - Deciding what to deploy, or deploying.
 - Replacing git-cliff or oasdiff. arz composes them.
+- Querying app stores, issue trackers or chat tools. A store build reaches arz through a deploy
+  tag written at upload.
 
-## 10. Open questions for ARZ-1
+## 10. Open questions
 
-- git-cliff-core crate or the pinned git-cliff binary, and the licence of the chosen version.
-- The configuration file's name and shape, and how path hints are written.
-- The facts schema: its first version and how it evolves.
-- How a rebased or force-pushed range is detected and reported.
-- How a store or beta build number maps to a commit for a component with no health endpoint.
-- The Action's shape (composite or another kind), its inputs and outputs, and how it verifies
-  the binaries it downloads (checksums, build attestations).
-- Whether mode 2 can run on a runner, and with which Claude Code credential the terms allow.
-- Lessons from release-please, Changesets, semantic-release monorepo plugins, GitHub's generated
-  release notes, Conventional Commits and Keep a Changelog, each cited with link and access date.
+Each is deferred to the task that needs it; none blocks ARZ-2.
+
+- The flag names that resolve a range end from an anchor, and the confirmation input of
+  `arz tag`: ARZ-7.
+- The note templates per audience and their exact wording, and how quoted repository text is
+  marked so the deployed-claim check skips it (§6.1), without opening a way around the check (a
+  marked span counts as quoted only if it equals the escaped text of an item cited on the same
+  line): ARZ-6.
+- Whether the facts say that oasdiff's default stability threshold left out `draft` and `alpha`
+  endpoints: ARZ-5.
+- Which Claude Code credential a runner may use for mode 2: ARZ-12 records it here, from the
+  evidence in [research.md](research.md#claude-code-on-a-runner).

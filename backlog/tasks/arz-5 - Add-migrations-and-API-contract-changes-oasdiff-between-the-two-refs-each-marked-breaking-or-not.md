@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:24:00Z'
+updated_date: '2026-12-04T17:49:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -30,3 +30,11 @@ Two delta kinds that matter most to consumers. Migrations added under a configur
 - [ ] #4 oasdiff runs through arz-io as a pinned binary with an argument array, never a shell string (code review)
 - [ ] #5 A missing oasdiff or one at another version than the pin is reported with an exit code for the surroundings, never skipped silently (command test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): run 'oasdiff changelog --format json <from-commit>:<path> <to-commit>:<path>' with full commit ids so relative $refs resolve; never --fetch, never --fail-on (docs/research.md#oasdiff). ERR and WARN map to Impact::Breaking, INFO to Compatible; the facts keep the level. A file absent at one ref is the unavailable reason no-openapi-file; another load failure (exit 102) exits 3. The pin stays 1.38.0 (gr-api-design) although 1.41.0 is newest. Open for this task: oasdiff's default beta stability threshold silently excludes draft and alpha endpoints; decide whether the facts say so. Migrations and the implicit contract and migrations hints are SPEC §3.2.
+
+ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): refuse external $refs (--allow-external-refs=false, documented in oasdiff v1.41.0; check it exists in the 1.38.0 pin) so an untrusted contract cannot make oasdiff fetch a URL. The stability-threshold question is listed in SPEC §10 for this task.
+<!-- SECTION:NOTES:END -->

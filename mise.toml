@@ -2,8 +2,8 @@
 rust = { version = "1.100.0", profile = "minimal", components = "rustfmt,clippy" }
 "aqua:EmbarkStudios/cargo-deny" = "0.22.0"
 "aqua:rustsec/rustsec/cargo-audit" = "0.23.0"
-# The two open source tools arz builds on. Both run as pinned binaries until ARZ-1 decides
-# between the git-cliff binary and the git-cliff-core crate (licence of the chosen version first).
+# The two open source tools arz builds on, run as pinned binaries (ARZ-1, decision-1: git-cliff
+# 2.14.2 is MIT OR Apache-2.0; linking git-cliff-core was rejected, see docs/research.md).
 "git-cliff" = "2.14.2"
 # The version the gr-api-design skill pins (GR_OASDIFF_VERSION in scripts/api-diff.sh).
 "github:oasdiff/oasdiff" = "1.38.0"

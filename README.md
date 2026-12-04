@@ -6,8 +6,8 @@ inside a monorepo. It gathers the facts deterministically, renders a plain note 
 and checks that every line of every note cites a task, a decision or a commit. A language model
 may write friendlier prose from the facts, but is never required.
 
-Status: scaffold. No command works yet; the board in `backlog/` holds the plan, starting with
-ARZ-1 (research and plan).
+Status: planned. No command works yet. [docs/SPEC.md](docs/SPEC.md) is the contract and the
+board in `backlog/` holds the tasks, starting with ARZ-2.
 
 ## Why a ref range, not a date window
 
@@ -41,11 +41,12 @@ reports the running commit, or the build number of an uploaded store or beta bui
 
 | Tool | Used for |
 | --- | --- |
-| [git-cliff](https://git-cliff.org) | Commits grouped by Conventional Commit type, per path (`--include-path`) and tag pattern |
+| [git-cliff](https://git-cliff.org) | Classifying commits by Conventional Commit type, with the repository's own commit parsers; git decides which commits are in the range |
 | [oasdiff](https://github.com/oasdiff/oasdiff) | API contract changes between two refs, each marked breaking or not |
 
-Both run as pinned binaries through mise (`mise.toml`). ARZ-1 decides whether arz later links
-the git-cliff-core crate instead, after checking the licence of the chosen version.
+Both run as pinned binaries through mise (`mise.toml`) on a terminal and through the Action on a
+runner. arz does not link the git-cliff-core crate: ARZ-1 compared the two (proposed decision-1,
+evidence in [docs/research.md](docs/research.md#git-cliff)).
 
 ## On a terminal and in GitHub Actions
 

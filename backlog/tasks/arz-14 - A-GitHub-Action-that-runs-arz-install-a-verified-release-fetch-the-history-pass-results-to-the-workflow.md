@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:24:00Z'
+updated_date: '2026-12-04T17:51:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -32,3 +33,22 @@ Owner requirement (2026-12-04): arz runs the same on a terminal and in GitHub Ac
 - [ ] #6 The Action's own steps pass actionlint and zizmor --pedantic, pin every action it uses by commit SHA, and ask for no permission beyond contents: read unless the tag step is used
 - [ ] #7 README documents the inputs, outputs and two example workflows: a release delta on a pull request, and notes plus a deploy tag after a deploy
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): the Action is composite (SPEC §7 rule 12): Docker actions run only on Linux, and a JavaScript action would only wrap a download. It verifies arz with its SHA-256 checksum and 'gh attestation verify --repo <owner>/agent-releasez --signer-workflow <release workflow>'; git-cliff (which publishes .sha512 and GPG signatures, no attestation) and oasdiff (unsigned checksums.txt, universal darwin_all archive on macOS) by SHA-256 checksums pinned in the Action beside their versions, checked by a test against the pins compiled into arz. It runs arz with --format github --result <file> (SPEC §7.2) and maps the result file to step outputs (paths and counts, random heredoc delimiter) and one job summary (1 MiB per step; GitHub shows only ten annotations per severity per step, so the summary lists every problem).
+<!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @architect
+created: 2026-12-04T17:51:00Z
+
+---
+
+Affected by decision-1 (proposed): arz runs the pinned git-cliff 2.14.2 binary and does not link git-cliff-core; rationale in docs/research.md#git-cliff.
+
+---
+<!-- COMMENTS:END -->
