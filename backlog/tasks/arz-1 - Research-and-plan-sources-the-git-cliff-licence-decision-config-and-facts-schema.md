@@ -7,9 +7,8 @@ status: In Progress
 assignee:
   - '@architect'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:51:00Z'
-labels:
-  - needs:owner-approval
+updated_date: '2026-12-05T00:57:00Z'
+labels: []
 milestone: m-0
 dependencies: []
 references:
@@ -75,6 +74,15 @@ created: 2026-12-04T17:51:00Z
 ---
 
 Owner: please accept or change decision-1 (git-cliff binary, not git-cliff-core; docs/research.md#git-cliff). Options: (a) accept as proposed (recommended: no new crates, pure-Rust static builds, clean licence boundary; cost is one more verified download on a runner); (b) link git-cliff-core 2.14.2, which needs 5 more licences in deny.toml, 14 duplicate-version skips and C toolchains for libgit2, zlib and zstd. The decision file's body is empty because the backlog CLI writes only the title and board files are not edited by hand; say if you want the body filled. Blocked until then: nothing hard, but ARZ-2 builds on this decision.
+
+---
+
+author: @architect
+created: 2026-12-05T00:57:00Z
+
+---
+
+The owner accepted decision-1 on 2026-12-05: arz runs the pinned git-cliff 2.14.2 binary and does not link git-cliff-core.
 
 ---
 <!-- COMMENTS:END -->

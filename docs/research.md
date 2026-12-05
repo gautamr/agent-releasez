@@ -75,9 +75,9 @@ against a copy of this repository's `deny.toml`:
 - The published `.crate` holds no licence file (`Cargo.toml`, `README.md`, `src`, `tests`,
   `config`, `examples` only), so a binary linking it would have to carry the MIT notice itself.
 
-### Decision (proposed): run the pinned git-cliff binary; do not link git-cliff-core
+### Decision (accepted): run the pinned git-cliff binary; do not link git-cliff-core
 
-Recorded on the board as decision-1, status proposed; the owner accepts or changes it.
+Recorded on the board as decision-1; the owner accepted it on 2026-12-05.
 
 | | Link git-cliff-core 2.14.2 | Run the pinned git-cliff 2.14.2 binary |
 | --- | --- | --- |

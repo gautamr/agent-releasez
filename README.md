@@ -45,7 +45,7 @@ reports the running commit, or the build number of an uploaded store or beta bui
 | [oasdiff](https://github.com/oasdiff/oasdiff) | API contract changes between two refs, each marked breaking or not |
 
 Both run as pinned binaries through mise (`mise.toml`) on a terminal and through the Action on a
-runner. arz does not link the git-cliff-core crate: ARZ-1 compared the two (proposed decision-1,
+runner. arz does not link the git-cliff-core crate: ARZ-1 compared the two (decision-1, accepted,
 evidence in [docs/research.md](docs/research.md#git-cliff)).
 
 ## On a terminal and in GitHub Actions

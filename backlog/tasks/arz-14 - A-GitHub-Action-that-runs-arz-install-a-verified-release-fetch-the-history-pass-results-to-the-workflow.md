@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:24:00Z'
-updated_date: '2026-12-04T17:51:00Z'
+updated_date: '2026-12-05T00:57:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -49,6 +49,15 @@ created: 2026-12-04T17:51:00Z
 ---
 
 Affected by decision-1 (proposed): arz runs the pinned git-cliff 2.14.2 binary and does not link git-cliff-core; rationale in docs/research.md#git-cliff.
+
+---
+
+author: @architect
+created: 2026-12-05T00:57:00Z
+
+---
+
+decision-1 is now accepted (owner, 2026-12-05).
 
 ---
 <!-- COMMENTS:END -->
