@@ -4,7 +4,7 @@ title: 'Print the writer prompt every writing mode follows: arz prompt'
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:39:00Z'
+updated_date: '2026-12-05T01:36:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -33,3 +33,16 @@ One writer prompt, owned by arz, so modes 1, 2 and 3 never keep copies that drif
 <!-- SECTION:NOTES:BEGIN -->
 ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): the prompt must state the citation syntax of SPEC §6.1 and the delivery rule of SPEC §4.2 (deployed only from a confirming anchor).
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @architect
+created: 2026-12-05T01:36:00Z
+
+---
+
+After the first version's check-in (decision-2, owner 2026-12-05): not built until the owner has used ARZ-2, 3, 4, 6 and 9 on real sprints.
+
+---
+<!-- COMMENTS:END -->

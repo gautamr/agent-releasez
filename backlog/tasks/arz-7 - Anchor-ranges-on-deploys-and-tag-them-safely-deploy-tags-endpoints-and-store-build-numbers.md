@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:49:00Z'
+updated_date: '2026-12-05T01:36:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -40,3 +40,16 @@ ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): anchor sources
 
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): deploy tag timestamp is YYYYMMDDTHHMMSSZ (fixed width, no ':'), and the newest tag is the greatest name in byte order (SPEC §3.3). The endpoint anchor needs HTTPS: choose between a TLS crate (ring and aws-lc-rs compile C, which affects static musl builds, ARZ-10) and a child process, and record it.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @architect
+created: 2026-12-05T01:36:00Z
+
+---
+
+After the first version's check-in (decision-2, owner 2026-12-05): not built until the owner has used ARZ-2, 3, 4, 6 and 9 on real sprints.
+
+---
+<!-- COMMENTS:END -->

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:24:00Z'
-updated_date: '2026-12-05T00:57:00Z'
+updated_date: '2026-12-05T01:36:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -58,6 +58,15 @@ created: 2026-12-05T00:57:00Z
 ---
 
 decision-1 is now accepted (owner, 2026-12-05).
+
+---
+
+author: @architect
+created: 2026-12-05T01:36:00Z
+
+---
+
+After the first version's check-in (decision-2, owner 2026-12-05): not built until the owner has used ARZ-2, 3, 4, 6 and 9 on real sprints.
 
 ---
 <!-- COMMENTS:END -->

@@ -4,7 +4,7 @@ title: 'Mode 2: arz write --engine claude-cli pipes the facts to headless claude
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:49:00Z'
+updated_date: '2026-12-05T01:36:00Z'
 labels: []
 milestone: m-1
 dependencies:
@@ -37,3 +37,16 @@ ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): evidence in do
 
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): SPEC §6 rule 9 (cleared environment) covers fact producers only; this task states the environment of the claude-cli engine.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @architect
+created: 2026-12-05T01:36:00Z
+
+---
+
+After the first version's check-in (decision-2, owner 2026-12-05): not built until the owner has used ARZ-2, 3, 4, 6 and 9 on real sprints.
+
+---
+<!-- COMMENTS:END -->

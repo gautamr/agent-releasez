@@ -38,7 +38,9 @@ facts(a..c) = facts(a..b) ⊕ facts(b..c)        for a ancestor of b, b ancestor
 ```
 
 This is what makes notes incremental: two consecutive deltas add up to the delta across both, so
-no change is lost or counted twice between deploys. It does not hold when `a` is not an ancestor
+no change is lost or counted twice between releases or deploys. A sprint note is the case that
+uses it most: the release ranges of a sprint follow one another from the previous sprint's tag to
+this sprint's tag (SPEC §2.3), so the sprint's facts are the merge of its releases' facts. It does not hold when `a` is not an ancestor
 of `c` (a rebased or force-pushed branch); the core must detect that case and say so, not guess.
 Test: property tests on generated commit graphs.
 

@@ -6,8 +6,9 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:51:00Z'
-labels: []
+updated_date: '2026-12-05T01:36:00Z'
+labels:
+  - needs:owner-approval
 milestone: m-0
 dependencies:
   - ARZ-3
@@ -42,3 +43,16 @@ ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): SP
 
 ARZ-1 re-review: a marked quoted span may count as quoted only if it equals the escaped text of an item cited on the same line, so the marking is not a way around the deployed-claim check (SPEC §10).
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @architect
+created: 2026-12-05T01:36:00Z
+
+---
+
+Owner requirement 2026-12-05: audiences are chosen per component from engineering, stakeholders (plain language for the people the team delivers to), operations (what to do around a deploy) and integrators (API consumers; a mobile app leaves it out) (SPEC §3.1). Proposed criterion to add (owner to approve): arz render writes one note per audience of the component, and a component's audiences override the top-level list (command test). Open with ARZ-9 (SPEC §10): one note for a release or sprint across several repositories sharing a hub board.
+
+---
+<!-- COMMENTS:END -->

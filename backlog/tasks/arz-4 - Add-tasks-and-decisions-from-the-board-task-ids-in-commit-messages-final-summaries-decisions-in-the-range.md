@@ -6,8 +6,9 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:49:00Z'
-labels: []
+updated_date: '2026-12-05T01:36:00Z'
+labels:
+  - needs:owner-approval
 milestone: m-0
 dependencies:
   - ARZ-3
@@ -38,3 +39,16 @@ ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): the board is r
 
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): task ids use the board's task_prefix at the to-commit, matched case-insensitively as <prefix>-<number> on word boundaries; without a board the tasks and decisions kinds are not-configured. 'Added' decisions are files present at the to-commit and absent at the base (from, or merge base when diverged) (SPEC §4.1).
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @architect
+created: 2026-12-05T01:36:00Z
+
+---
+
+Owner requirement 2026-12-05: the board may live in this repository or in a separate hub repository serving several code repositories (SPEC §3.1 board table, §4.1, §4.2 'board'). Proposed criteria to add (owner to approve): (a) a board in another repository is read through git from --board-checkout at --board-ref (default HEAD), and the facts record its repository label, path and commit (fixture test with a hub repository); (b) a configured hub board without --board-checkout exits 3 with board-missing and the flag to pass (command test). The reason board-not-in-repository is removed from the schema.
+
+---
+<!-- COMMENTS:END -->
