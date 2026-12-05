@@ -60,7 +60,9 @@ first version does not close a door they need.
 
 - `--from-ref` and `--to-ref`: any git revision (a tag, a branch, a commit id, `HEAD~3`). Both
   are required for `arz facts` unless `--release` or `--sprint` (ARZ-9, §2.3) or an anchor flag
-  (ARZ-7) supplies them. arz never guesses a ref from the environment or the clock.
+  (ARZ-7) supplies them. arz never guesses a ref from the environment or the clock, so a ref with
+  `@{…}` (a reflog entry, a date, `@{upstream}`) is a usage error: it resolves differently on
+  each machine.
 - `--release <tag>`: a release note's range, from the previous release to this one (ARZ-9, §2.3).
 - `--sprint <n>`: a sprint note's range, from the tag of sprint `n − 1` to the tag of sprint `n`
   (ARZ-9, §2.3).
@@ -95,13 +97,15 @@ a new from-ref. The range law of [algebra.md](algebra.md) holds only for linear 
 why the shape is part of the facts. A renderer states a diverged range in the note's first
 content line, citing the from-commit.
 
-Shallow history is checked with resolution: when `git rev-parse --is-shallow-repository` prints
-`true`, and a ref does not resolve or any walk the range needs (`from..to`, `to..from`, the merge
-base) reaches a commit listed in the shallow file (`git rev-parse --git-path shallow`), arz exits
-3 with `shallow-history` and the fix (`actions/checkout` with `fetch-depth: 0`, or
-`git fetch --unshallow --tags`). Both ends being present is not enough: a walk that crosses the
-shallow boundary would give a longer range or a false `diverged`. arz never reports a range
-computed across that boundary.
+Shallow history is checked before any walk: when `git rev-parse --is-shallow-repository` prints
+`true`, and a ref does not resolve or any commit reachable from either end is listed in the
+shallow file (`git rev-parse --git-path shallow`), arz exits 3 with `shallow-history` and the fix
+(`actions/checkout` with `fetch-depth: 0`, or `git fetch --unshallow --tags`). Both ends being
+present is not enough, and neither is checking only the commits a walk returns: git hides a
+shallow commit's parents, so a walk may pass a shallow from-commit as excluded while the to-ref
+reaches its hidden history by another path, and report a longer range. A shallow clone whose
+history reaches its boundary from the range's ends is therefore refused, even when this range
+might have come out right; arz never reports a range computed across that boundary.
 
 ### 2.3 Releases and sprints
 
@@ -207,13 +211,15 @@ Rules for values:
   repository. With it, the board is in another repository, named only by a label the facts
   record; where that repository is checked out is a run-time input (`--board-checkout`, §4.1),
   because a path outside this repository has no place in the configuration.
-- Every path is relative to the repository root and uses `/`. A path that is absolute or leaves
-  the root (`..`) is a usage error.
+- Every path is relative to the repository root and uses `/`. A path that is absolute, leaves
+  the root (`..`), or holds a control or format character is a usage error, and a file the
+  configuration names (or the configuration itself) must not be a symbolic link.
 - Globs follow gitignore-style matching on repository-relative paths: `*` stops at `/`, `**`
   crosses directories. They are matched by arz-core, never by a shell.
 - `cliff` names a git-cliff configuration whose commit parsers and preprocessors classify
-  commits (`[git]`); its templates are never used. arz always passes git-cliff a configuration
-  with `--config`: this file, or, without one, a default embedded in arz with every filter off.
+  commits (`[git]`); its templates and its `output` setting are never used (arz passes
+  `--output -`, so the context goes to standard output and nothing is written to the working
+  tree). arz always passes git-cliff a configuration with `--config`: this file, or, without one, a default embedded in arz with every filter off.
   git-cliff never searches for a configuration of its own (its environment variables, the working
   directory, the user's configuration folder), because arz runs it with a cleared environment
   (§6 rule 9). git-cliff only classifies: the set of commits comes from git (§4.1), so a parser
@@ -453,9 +459,12 @@ check, not the model, decide what a note may say.
 9. The tools that produce facts (git, git-cliff, oasdiff) run as child processes with an
    argument array, never a shell string, and with a cleared environment plus only what arz sets
    (`LC_ALL=C`, `TZ=UTC`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`,
-   `GIT_NO_REPLACE_OBJECTS=1` so a local `git replace` cannot rewrite history, `NO_COLOR=1`, and
-   `PATH`), so a terminal and a runner give the same output. The `write` engines are not fact producers; ARZ-12
-   and ARZ-13 state their environments.
+   `GIT_NO_REPLACE_OBJECTS=1` so local replace refs cannot rewrite history, `NO_COLOR=1`, and
+   `PATH`), so a terminal and a runner give the same output. git-cliff reads `.git/info/grafts`
+   through libgit2 and cannot be told not to, so a repository with a grafts file exits 3 with
+   `grafts-present` and the conversion (`git replace --convert-graft-file`); grafts are
+   deprecated in git. The `write` engines are not fact producers; ARZ-12 and ARZ-13 state their
+   environments.
 
 ### 6.1 Citations
 
@@ -551,7 +560,8 @@ surroundings problem means the result cannot be trusted; a refusal and a rejecti
 on input that was read in full. Every problem still appears in the output.
 
 A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-citation`,
-`unsupported-deployed`, `diverged-range`, `rollback-range`, `shallow-history`, `facts-invalid`, `ref-not-found`, `config-invalid`,
+`unsupported-deployed`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
+`grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`,
 `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
 severity (`error`, `warning` or `info`). New codes may be added without a schema change; the exit
 code of an outcome never changes.

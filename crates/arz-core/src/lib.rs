@@ -9,10 +9,27 @@
 //! Values that combine do so through a named algebraic structure whose laws are tested beside
 //! it; `docs/algebra.md` lists them.
 
+pub mod cliff;
+pub mod component;
+pub mod config;
 mod contract;
+pub mod conventional;
 mod delivery;
+pub mod facts;
+pub mod git_output;
 #[cfg(test)]
 mod laws;
+mod object_id;
+pub mod problem;
+pub mod range;
+mod text;
+mod time;
 
+pub use component::PathPrefix;
+pub use config::Config;
 pub use contract::Impact;
 pub use delivery::Delivery;
+pub use object_id::ObjectId;
+pub use problem::{Code, Outcome, Problem, Severity};
+pub use text::{clean, untrusted_text};
+pub use time::rfc3339_utc;

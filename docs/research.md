@@ -100,7 +100,9 @@ Consequences:
 - The set of commits comes from git, never from git-cliff: a repository's `[git]` section can
   filter unconventional commits, skip them through parsers, split or limit them, and git-cliff's
   embedded default filters unconventional commits. git-cliff only classifies.
-- arz-io runs `git-cliff <from>..<to> --context --offline --no-exec --config <file>`, where the
+- arz-io runs `git-cliff <from>..<to> --context --offline --no-exec --output - --config <file>`
+  (`--output -` because a configuration's `[changelog] output` key otherwise sends the context
+  to a file, checked on 2.14.2 in ARZ-2), where the
   file is the configuration `.arz.toml` names or a default embedded in arz with every filter off,
   in a cleared environment, so git-cliff never finds a configuration through `GIT_CLIFF_*`
   variables, the working directory or the user's configuration folder. arz joins the context to

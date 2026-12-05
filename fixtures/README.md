@@ -1,0 +1,14 @@
+# Fixtures
+
+- `repos/*.sh` build the fixture repositories. Each sets a fixed identity, fixed commit times
+  and no user or system git configuration, so a fixture has the same commit ids on every
+  machine and in CI. Run one with `sh fixtures/repos/single.sh <new directory>`.
+- `expected/*.json` are the facts files `arz facts` must write for those repositories, byte for
+  byte. A change to the facts format or to a fixture changes them in the same commit, after
+  review of the difference.
+
+| Snapshot | Repository | Command |
+| --- | --- | --- |
+| `single-v1.0.0..v1.1.0.json` | `single.sh` | `arz facts --from-ref v1.0.0 --to-ref v1.1.0` |
+| `monorepo-api-start..end.json` | `monorepo.sh` | `arz facts --component api --from-ref start --to-ref end` |
+| `monorepo-web-start..end.json` | `monorepo.sh` | `arz facts --component web --from-ref start --to-ref end` |

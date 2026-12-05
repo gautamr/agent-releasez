@@ -1,0 +1,29 @@
+# The git-cliff configuration arz passes when .arz.toml names none (SPEC §3.1). arz uses
+# git-cliff only to group commits: every filter is off, so no commit is skipped, and the
+# templates are never rendered. The facts record this file's blob id.
+
+[changelog]
+body = ""
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+require_conventional = false
+split_commits = false
+protect_breaking_commits = false
+filter_commits = false
+topo_order = false
+sort_commits = "oldest"
+commit_parsers = [
+  { message = "^feat", group = "Features" },
+  { message = "^fix", group = "Bug Fixes" },
+  { message = "^perf", group = "Performance" },
+  { message = "^refactor", group = "Refactoring" },
+  { message = "^revert", group = "Reverts" },
+  { message = "^docs", group = "Documentation" },
+  { message = "^test", group = "Tests" },
+  { message = "^style", group = "Styling" },
+  { message = "^build", group = "Build" },
+  { message = "^ci", group = "Continuous Integration" },
+  { message = "^chore", group = "Chores" },
+]

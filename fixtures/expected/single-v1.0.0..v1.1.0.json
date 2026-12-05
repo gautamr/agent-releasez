@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "component": {
+    "name": "default",
+    "path": ""
+  },
+  "range": {
+    "from": {
+      "ref": "v1.0.0",
+      "commit": "c155d56a77b09f1bebb1207a8168e226b9f3edcc",
+      "source": "ref"
+    },
+    "to": {
+      "ref": "v1.1.0",
+      "commit": "3af1708333ef0486e6b7ae65b3e1734d9ff1fb0d",
+      "source": "ref"
+    },
+    "shape": "linear",
+    "merge_base": null,
+    "dropped": 0,
+    "environment": null
+  },
+  "config": null,
+  "cliff": {
+    "path": null,
+    "blob": "c559c8895702b04dd9ec6312158401295bed4e02"
+  },
+  "tools": {
+    "git-cliff": "2.14.2"
+  },
+  "kinds": {
+    "commits": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "9678fc879b06b11562b62498d442384cd2373887",
+          "committed_at": "2026-01-01T03:00:00Z",
+          "type": "feat",
+          "scope": "core",
+          "breaking": false,
+          "summary": "add a",
+          "breaking_note": null,
+          "group": "Features"
+        },
+        {
+          "id": "24912f24eb03a5fa9d16a97b2fd7f51d7e249f53",
+          "committed_at": "2026-01-01T04:00:00Z",
+          "type": "fix",
+          "scope": "core",
+          "breaking": true,
+          "summary": "move b",
+          "breaking_note": "b now lives in src/b.txt",
+          "group": "Bug Fixes"
+        },
+        {
+          "id": "88cdf30698695c54ac4559bf7945a125d7e6b54a",
+          "committed_at": "2026-01-01T05:00:00Z",
+          "type": "feat",
+          "scope": null,
+          "breaking": false,
+          "summary": "side work",
+          "breaking_note": null,
+          "group": "Features"
+        },
+        {
+          "id": "185a7e1ff4735752d8901a60df1cf76c74968a7f",
+          "committed_at": "2026-01-01T06:00:00Z",
+          "type": null,
+          "scope": null,
+          "breaking": false,
+          "summary": "random unconventional message",
+          "breaking_note": null,
+          "group": null
+        },
+        {
+          "id": "8f6b03a59e23a0d796d2f20af3e3413b0b3bdb65",
+          "committed_at": "2026-01-01T07:00:00Z",
+          "type": "chore",
+          "scope": "deps",
+          "breaking": false,
+          "summary": "bump x",
+          "breaking_note": null,
+          "group": "Chores"
+        },
+        {
+          "id": "0044d6f69782ab0315f6b102d4ecd706a610e3cf",
+          "committed_at": "2026-01-01T08:00:00Z",
+          "type": "chore",
+          "scope": null,
+          "breaking": false,
+          "summary": "an empty commit",
+          "breaking_note": null,
+          "group": "Chores"
+        },
+        {
+          "id": "b2731923b8e1b708ebebe4282909f9c330e09e48",
+          "committed_at": "2026-01-01T09:00:00Z",
+          "type": null,
+          "scope": null,
+          "breaking": false,
+          "summary": "Merge branch 'side'",
+          "breaking_note": null,
+          "group": null
+        },
+        {
+          "id": "3af1708333ef0486e6b7ae65b3e1734d9ff1fb0d",
+          "committed_at": "2026-01-01T10:00:00Z",
+          "type": "docs",
+          "scope": null,
+          "breaking": false,
+          "summary": "a tab�here, a bidi override � and an escape �[31m",
+          "breaking_note": null,
+          "group": "Documentation"
+        }
+      ]
+    }
+  }
+}

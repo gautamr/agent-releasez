@@ -11,3 +11,9 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+arz-core.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

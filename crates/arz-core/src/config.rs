@@ -1,0 +1,560 @@
+//! The `.arz.toml` configuration (SPEC §3.1), parsed into typed values. Unknown keys are an
+//! error that names the key, so a typo never passes silently.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+use crate::component::{PathPrefix, is_relative_path};
+
+/// The configuration format this arz reads.
+pub const VERSION: u32 = 1;
+
+/// The name of the component arz uses when the configuration names none.
+pub const DEFAULT_COMPONENT: &str = "default";
+
+/// A valid configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    /// Folder for facts and notes, relative to the repository root.
+    pub output: String,
+    /// Every audience a note may be written for.
+    pub audiences: Vec<String>,
+    /// The Backlog.md board, in this repository or another.
+    pub board: Option<Board>,
+    /// A git-cliff configuration in this repository.
+    pub cliff: Option<String>,
+    /// The ref whose commits count as pushed.
+    pub pushed: Option<String>,
+    /// The model of `arz write --engine api`.
+    pub model: Option<String>,
+    /// Components by name.
+    pub components: BTreeMap<String, Component>,
+}
+
+/// Where the Backlog.md board is (SPEC §3.1, §4.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Board {
+    /// The label of the repository that holds the board; `None` for this repository.
+    pub repository: Option<String>,
+    /// The board folder inside its repository.
+    pub path: String,
+}
+
+/// One component of the configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Component {
+    /// Its path prefix.
+    pub path: PathPrefix,
+    /// A glob for its release tags.
+    pub tags: Option<String>,
+    /// The audiences its notes are written for, a subset of the top-level list.
+    pub audiences: Vec<String>,
+    /// The `OpenAPI` file oasdiff compares.
+    pub openapi: Option<String>,
+    /// Globs under which an added file is a migration.
+    pub migrations: Vec<String>,
+    /// Environments by name.
+    pub environments: BTreeMap<String, Environment>,
+    /// Path hints, in the order written.
+    pub hints: Vec<Hint>,
+}
+
+/// How an environment's anchor is found (SPEC §3.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Anchor {
+    /// The newest deploy tag for the component and environment.
+    DeployTag,
+    /// An endpoint that reports the running commit.
+    Endpoint {
+        /// The URL that returns JSON.
+        url: String,
+        /// The JSON field holding the full commit id.
+        field: String,
+    },
+    /// A deploy tag written when a store or beta build is uploaded.
+    Build,
+}
+
+/// One environment of a component.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Environment {
+    /// Where its anchor comes from.
+    pub anchor: Anchor,
+}
+
+/// A path hint (SPEC §3.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hint {
+    /// Its name.
+    pub name: String,
+    /// Globs of the paths it watches.
+    pub paths: Vec<String>,
+    /// The action it asks for.
+    pub action: String,
+    /// The audiences it addresses; `None` is every audience.
+    pub audiences: Option<Vec<String>>,
+}
+
+/// Why a configuration was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invalid(pub String);
+
+impl Config {
+    /// The configuration without a file: one component named `default` for the whole
+    /// repository, and one audience, `engineering`.
+    #[must_use]
+    pub fn implicit() -> Self {
+        Self {
+            output: "release-notes".to_owned(),
+            audiences: vec!["engineering".to_owned()],
+            board: None,
+            cliff: None,
+            pushed: None,
+            model: None,
+            components: BTreeMap::from([(
+                DEFAULT_COMPONENT.to_owned(),
+                Component::whole(vec!["engineering".to_owned()]),
+            )]),
+        }
+    }
+
+    /// Parses and checks the text of a configuration file.
+    ///
+    /// # Errors
+    ///
+    /// TOML that does not parse, an unknown key, a missing or unsupported `version`, a name or
+    /// path that breaks a rule of SPEC §3.1.
+    ///
+    /// ```
+    /// use arz_core::Config;
+    ///
+    /// let config = Config::parse("version = 1\n[components.api]\npath = \"services/api\"\n").unwrap();
+    /// assert_eq!(config.components["api"].path.as_str(), "services/api");
+    /// let typo = Config::parse("version = 1\nouptut = \"x\"\n").unwrap_err();
+    /// assert!(typo.0.contains("ouptut"));
+    /// ```
+    pub fn parse(text: &str) -> Result<Self, Invalid> {
+        let file: File = toml::from_str(text).map_err(|error| Invalid(error.to_string()))?;
+        file.check()
+    }
+
+    /// The component to use: the one named, or the only one.
+    ///
+    /// # Errors
+    ///
+    /// A name the configuration lacks, or no name when there are several components; the message
+    /// lists the names.
+    pub fn component(&self, requested: Option<&str>) -> Result<(&str, &Component), Invalid> {
+        let names = || {
+            self.components
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match requested {
+            Some(name) => self
+                .components
+                .get_key_value(name)
+                .map(|(name, component)| (name.as_str(), component))
+                .ok_or_else(|| {
+                    Invalid(format!(
+                        "no component named {name:?}; the components are {}",
+                        names()
+                    ))
+                }),
+            None => match self.components.iter().collect::<Vec<_>>().as_slice() {
+                [(name, component)] => Ok((name.as_str(), component)),
+                _ => Err(Invalid(format!(
+                    "the configuration has several components; choose one with --component ({})",
+                    names()
+                ))),
+            },
+        }
+    }
+}
+
+impl Component {
+    fn whole(audiences: Vec<String>) -> Self {
+        Self {
+            path: PathPrefix::whole_repository(),
+            tags: None,
+            audiences,
+            openapi: None,
+            migrations: Vec::new(),
+            environments: BTreeMap::new(),
+            hints: Vec::new(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    version: u32,
+    output: Option<String>,
+    audiences: Option<Vec<String>>,
+    board: Option<BoardFile>,
+    cliff: Option<String>,
+    pushed: Option<String>,
+    model: Option<String>,
+    #[serde(default)]
+    components: BTreeMap<String, ComponentFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoardFile {
+    repository: Option<String>,
+    path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ComponentFile {
+    #[serde(default)]
+    path: String,
+    tags: Option<String>,
+    audiences: Option<Vec<String>>,
+    openapi: Option<String>,
+    #[serde(default)]
+    migrations: Vec<String>,
+    #[serde(default)]
+    environments: BTreeMap<String, EnvironmentFile>,
+    #[serde(default)]
+    hints: Vec<HintFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EnvironmentFile {
+    anchor: Option<String>,
+    url: Option<String>,
+    field: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HintFile {
+    name: String,
+    paths: Vec<String>,
+    action: String,
+    audiences: Option<Vec<String>>,
+}
+
+impl File {
+    fn check(self) -> Result<Config, Invalid> {
+        if self.version != VERSION {
+            return Err(Invalid(format!(
+                "configuration version {} is not supported; this arz reads version {VERSION}",
+                self.version
+            )));
+        }
+        let output = self.output.unwrap_or_else(|| "release-notes".to_owned());
+        path("output", &output)?;
+        let audiences = self
+            .audiences
+            .unwrap_or_else(|| vec!["engineering".to_owned()]);
+        audiences.iter().try_for_each(|a| name("audience", a))?;
+        let board = self
+            .board
+            .map(|board| {
+                board
+                    .repository
+                    .iter()
+                    .try_for_each(|repository| name("board repository", repository))?;
+                path("board.path", &board.path)?;
+                Ok::<_, Invalid>(Board {
+                    repository: board.repository,
+                    path: board.path,
+                })
+            })
+            .transpose()?;
+        self.cliff
+            .iter()
+            .try_for_each(|cliff| path("cliff", cliff))?;
+        let components = if self.components.is_empty() {
+            BTreeMap::from([(
+                DEFAULT_COMPONENT.to_owned(),
+                Component::whole(audiences.clone()),
+            )])
+        } else {
+            self.components
+                .into_iter()
+                .map(|(component_name, file)| {
+                    name("component", &component_name)?;
+                    let checked = file.check(&component_name, &audiences)?;
+                    Ok((component_name, checked))
+                })
+                .collect::<Result<_, Invalid>>()?
+        };
+        Ok(Config {
+            output,
+            audiences,
+            board,
+            cliff: self.cliff,
+            pushed: self.pushed,
+            model: self.model,
+            components,
+        })
+    }
+}
+
+impl ComponentFile {
+    fn check(self, component: &str, all_audiences: &[String]) -> Result<Component, Invalid> {
+        let audiences = self.audiences.unwrap_or_else(|| all_audiences.to_vec());
+        audiences.iter().try_for_each(|audience| {
+            listed(
+                component,
+                audience,
+                all_audiences,
+                "the top-level audiences",
+            )
+        })?;
+        let prefix = PathPrefix::parse(&self.path).ok_or_else(|| {
+            Invalid(format!(
+                "components.{component}.path {:?} must be relative to the repository root, use /, and not leave it",
+                self.path
+            ))
+        })?;
+        self.openapi
+            .iter()
+            .try_for_each(|file| path(&format!("components.{component}.openapi"), file))?;
+        self.migrations
+            .iter()
+            .try_for_each(|glob| path(&format!("components.{component}.migrations"), glob))?;
+        let environments = self
+            .environments
+            .into_iter()
+            .map(|(environment, file)| {
+                name("environment", &environment)?;
+                let anchor = file.check(component, &environment)?;
+                Ok((environment, Environment { anchor }))
+            })
+            .collect::<Result<_, Invalid>>()?;
+        let hints = self
+            .hints
+            .into_iter()
+            .map(|hint| {
+                name("hint", &hint.name)?;
+                hint.paths
+                    .iter()
+                    .try_for_each(|glob| path(&format!("hint {}", hint.name), glob))?;
+                hint.audiences.iter().flatten().try_for_each(|audience| {
+                    listed(component, audience, &audiences, "the component's audiences")
+                })?;
+                Ok(Hint {
+                    name: hint.name,
+                    paths: hint.paths,
+                    action: hint.action,
+                    audiences: hint.audiences,
+                })
+            })
+            .collect::<Result<_, Invalid>>()?;
+        Ok(Component {
+            path: prefix,
+            tags: self.tags,
+            audiences,
+            openapi: self.openapi,
+            migrations: self.migrations,
+            environments,
+            hints,
+        })
+    }
+}
+
+impl EnvironmentFile {
+    fn check(self, component: &str, environment: &str) -> Result<Anchor, Invalid> {
+        let at = format!("components.{component}.environments.{environment}");
+        match (
+            self.anchor.as_deref().unwrap_or("deploy-tag"),
+            self.url,
+            self.field,
+        ) {
+            ("deploy-tag", None, None) => Ok(Anchor::DeployTag),
+            ("build", None, None) => Ok(Anchor::Build),
+            ("endpoint", Some(url), Some(field)) => Ok(Anchor::Endpoint { url, field }),
+            ("endpoint", _, _) => Err(Invalid(format!(
+                "{at}: an endpoint anchor needs url and field"
+            ))),
+            ("deploy-tag" | "build", _, _) => Err(Invalid(format!(
+                "{at}: url and field belong to an endpoint anchor only"
+            ))),
+            (other, _, _) => Err(Invalid(format!(
+                "{at}: anchor {other:?} is not one of deploy-tag, endpoint, build"
+            ))),
+        }
+    }
+}
+
+/// Names appear in tag names and file paths: `[a-z0-9][a-z0-9-]*`.
+fn name(kind: &str, text: &str) -> Result<(), Invalid> {
+    let valid = text
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    valid.then_some(()).ok_or_else(|| {
+        Invalid(format!(
+            "{kind} name {text:?} must match [a-z0-9][a-z0-9-]*"
+        ))
+    })
+}
+
+fn listed(component: &str, audience: &str, among: &[String], list: &str) -> Result<(), Invalid> {
+    among
+        .iter()
+        .any(|known| known == audience)
+        .then_some(())
+        .ok_or_else(|| {
+            Invalid(format!(
+                "components.{component}: audience {audience:?} is not among {list} ({})",
+                among.join(", ")
+            ))
+        })
+}
+
+fn path(key: &str, text: &str) -> Result<(), Invalid> {
+    is_relative_path(text).then_some(()).ok_or_else(|| {
+        Invalid(format!(
+            "{key} {text:?} must be relative to the repository root, use /, and not leave it"
+        ))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Anchor, Config, DEFAULT_COMPONENT};
+
+    const SPEC_EXAMPLE: &str = r#"
+version = 1
+output = "release-notes"
+audiences = ["engineering", "stakeholders", "operations", "integrators"]
+board = { path = "backlog" }
+cliff = "cliff.toml"
+pushed = "refs/remotes/origin/main"
+model = "claude-sonnet-5-5"
+
+[components.api]
+path = "services/api"
+tags = "api-v*"
+audiences = ["engineering", "stakeholders", "operations", "integrators"]
+openapi = "services/api/openapi.yaml"
+migrations = ["services/api/migrations/**"]
+
+[components.api.environments.production]
+anchor = "deploy-tag"
+
+[components.api.environments.staging]
+anchor = "endpoint"
+url = "https://staging.example.test/version"
+field = "commit"
+
+[[components.api.hints]]
+name = "config-keys"
+paths = ["services/api/config/*.toml"]
+action = "Add the new configuration keys before deploying."
+audiences = ["operations"]
+
+[components.mobile]
+path = "apps/mobile"
+tags = "mobile-v*"
+audiences = ["engineering", "stakeholders"]
+
+[components.mobile.environments.beta]
+anchor = "build"
+"#;
+
+    #[test]
+    fn the_spec_example_parses() {
+        let config = Config::parse(SPEC_EXAMPLE).unwrap();
+        assert_eq!(config.components.len(), 2);
+        let api = &config.components["api"];
+        assert_eq!(api.hints[0].name, "config-keys");
+        assert!(matches!(
+            api.environments["staging"].anchor,
+            Anchor::Endpoint { .. }
+        ));
+        assert_eq!(
+            config.components["mobile"].environments["beta"].anchor,
+            Anchor::Build
+        );
+        assert_eq!(
+            config.components["mobile"].audiences,
+            ["engineering", "stakeholders"]
+        );
+        assert_eq!(config.board.as_ref().unwrap().path, "backlog");
+    }
+
+    #[test]
+    fn a_hub_board_and_inherited_audiences() {
+        let config = Config::parse(
+            "version = 1\naudiences = [\"engineering\", \"operations\"]\nboard = { repository = \"hub\", path = \"backlog\" }\n[components.web]\n",
+        )
+        .unwrap();
+        assert_eq!(config.board.unwrap().repository.as_deref(), Some("hub"));
+        assert_eq!(
+            config.components["web"].audiences,
+            ["engineering", "operations"]
+        );
+    }
+
+    #[test]
+    fn no_file_and_a_file_without_components_both_give_the_default_component() {
+        for config in [Config::implicit(), Config::parse("version = 1\n").unwrap()] {
+            let (name, component) = config.component(None).unwrap();
+            assert_eq!(name, DEFAULT_COMPONENT);
+            assert!(component.path.is_whole_repository());
+            assert_eq!(config.audiences, ["engineering"]);
+            assert_eq!(config.output, "release-notes");
+        }
+    }
+
+    #[test]
+    fn unknown_keys_are_named_at_every_level() {
+        for (text, key) in [
+            ("version = 1\nouptut = \"x\"\n", "ouptut"),
+            ("version = 1\n[components.api]\npaht = \"x\"\n", "paht"),
+            (
+                "version = 1\n[components.api.environments.prod]\nanchr = \"build\"\n",
+                "anchr",
+            ),
+        ] {
+            let error = Config::parse(text).unwrap_err();
+            assert!(error.0.contains(key), "{key}: {}", error.0);
+        }
+    }
+
+    #[test]
+    fn rule_breaking_values_are_refused() {
+        for text in [
+            "",
+            "version = 2\n",
+            "version = 1\noutput = \"/abs\"\n",
+            "version = 1\ncliff = \"../cliff.toml\"\n",
+            "version = 1\n[components.Api]\n",
+            "version = 1\n[components.api]\npath = \"a/\"\n",
+            "version = 1\n[components.api.environments.prod]\nanchor = \"endpoint\"\n",
+            "version = 1\n[components.api.environments.prod]\nanchor = \"ftp\"\n",
+            "version = 1\naudiences = [\"Customers\"]\n",
+            "version = 1\nboard = \"backlog\"\n",
+            "version = 1\nboard = { repository = \"Hub\", path = \"backlog\" }\n",
+            "version = 1\n[components.app]\naudiences = [\"integrators\"]\n",
+            "version = 1\n[components.app]\naudiences = [\"engineering\"]\n[[components.app.hints]]\nname = \"x\"\npaths = [\"a\"]\naction = \"y\"\naudiences = [\"operations\"]\n",
+        ] {
+            assert!(Config::parse(text).is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn several_components_need_a_name() {
+        let config = Config::parse(SPEC_EXAMPLE).unwrap();
+        let missing = config.component(None).unwrap_err();
+        assert!(missing.0.contains("api, mobile"), "{}", missing.0);
+        assert!(config.component(Some("web")).is_err());
+        assert_eq!(config.component(Some("mobile")).unwrap().0, "mobile");
+    }
+}

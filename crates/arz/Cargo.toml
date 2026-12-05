@@ -12,10 +12,13 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+arz-core.workspace = true
+arz-io.workspace = true
 clap.workspace = true
 
 [dev-dependencies]
 assert_cmd.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

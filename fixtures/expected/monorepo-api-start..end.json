@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "component": {
+    "name": "api",
+    "path": "services/api"
+  },
+  "range": {
+    "from": {
+      "ref": "start",
+      "commit": "c3dfd7324edc157f6b62a106926d9f7ea019d53c",
+      "source": "ref"
+    },
+    "to": {
+      "ref": "end",
+      "commit": "59999c31695dccd1edb21340d22ead6e28941421",
+      "source": "ref"
+    },
+    "shape": "linear",
+    "merge_base": null,
+    "dropped": 0,
+    "environment": null
+  },
+  "config": {
+    "path": ".arz.toml",
+    "blob": "d467b675f35f20e48f97f5f01405f60d82c851e1"
+  },
+  "cliff": {
+    "path": "cliff.toml",
+    "blob": "cece5a4282067074ada242ed18955daddbd98927"
+  },
+  "tools": {
+    "git-cliff": "2.14.2"
+  },
+  "kinds": {
+    "commits": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "e95cbc81605a801bcf29fac09643f8e07f031caa",
+          "committed_at": "2026-01-01T03:00:00Z",
+          "type": "feat",
+          "scope": "api",
+          "breaking": false,
+          "summary": "first endpoint",
+          "breaking_note": null,
+          "group": "New"
+        },
+        {
+          "id": "d6a16cb046a308cbbb8685bf9691551fb03f5d2e",
+          "committed_at": "2026-01-01T06:00:00Z",
+          "type": "refactor",
+          "scope": null,
+          "breaking": false,
+          "summary": "share a helper across api and web",
+          "breaking_note": null,
+          "group": null
+        },
+        {
+          "id": "78c70415512d637d84209e94c250ea1bd1adc594",
+          "committed_at": "2026-01-01T09:00:00Z",
+          "type": "fix",
+          "scope": "api",
+          "breaking": false,
+          "summary": "a fix on a side branch",
+          "breaking_note": null,
+          "group": "Fixed"
+        },
+        {
+          "id": "59999c31695dccd1edb21340d22ead6e28941421",
+          "committed_at": "2026-01-01T11:00:00Z",
+          "type": null,
+          "scope": null,
+          "breaking": false,
+          "summary": "Merge branch 'side'",
+          "breaking_note": null,
+          "group": null
+        }
+      ]
+    }
+  }
+}

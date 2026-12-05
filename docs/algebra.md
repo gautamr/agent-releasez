@@ -12,47 +12,27 @@ structure, and moves to the first table then. The style follows agent-layerz's
 | --- | --- | --- | --- | --- |
 | [`Delivery`](../crates/arz-core/src/delivery.rs) | the further of `a` and `b` on `Committed < Pushed < Deployed` | a bounded join-semilattice | associative, commutative, idempotent, `Committed` is the identity, monotone; no merge of unconfirmed states yields `Deployed` | how far a change has travelled |
 | [`Impact`](../crates/arz-core/src/contract.rs) | the more breaking of `a` and `b` on `Compatible < Breaking` | a bounded join-semilattice | associative, commutative, idempotent, `Compatible` is the identity, monotone | API contract changes |
+| [Ranges](../crates/arz-io/src/range.rs) | `a..b ∪ b..c`, for `a` an ancestor of `b` and `b` of `c` | a split of a set difference | `a..c` is the disjoint union of `a..b` and `b..c`; each resolved range equals the model `R(y) \ R(x)`, where `R(x)` is the commits reachable from `x`; the shape follows ancestry ([`range_law.rs`](../crates/arz-io/tests/range_law.rs), property tests through real git on generated commit graphs) | release and sprint notes that add up |
+| [`CommitSet`](../crates/arz-core/src/component.rs) | union keyed by commit id | a set union filtered by a component | `only(p, x ⊕ y) = only(p, x) ⊕ only(p, y)` and `only("", x) = x` (property tests beside the code) | commits per component |
 
-Both sets are finite, so [`laws::bounded_join_semilattice`](../crates/arz-core/src/laws.rs)
-checks every value, which proves each law rather than sampling it. Structures over unbounded
-values will use `proptest`, as agent-layerz does.
+`Delivery` and `Impact` are finite, so [`laws::bounded_join_semilattice`](../crates/arz-core/src/laws.rs)
+checks every value, which proves each law rather than sampling it. Ranges and commit sets are
+unbounded and use `proptest`, as agent-layerz does. The range law runs through git itself: each
+case writes a generated graph with `git fast-import` and resolves ranges with arz-io, so it tests
+the code arz runs, not a copy of it. Commit sets come from one repository, where an id fixes the
+files a commit changes, so two sets agree on every id they share.
 
 ## Proposed structures and laws
 
-### Facts over ref ranges
+### Fact sets
 
-Write `R(x)` for the commits reachable from `x`, and `a..b` for `R(b) \ R(a)`, as git does. When
-`a` is an ancestor of `b` and `b` an ancestor of `c`, `R(a) ⊆ R(b) ⊆ R(c)`, so:
-
-```text
-a..c = (a..b) ∪ (b..c)        and the two parts are disjoint
-```
-
-Let `facts` map a range to a fact set. If fact sets merge by union keyed by commit, task and
-decision id, with two entries for one key merged by their own structure (for example
-`Delivery`), then fact sets form a join-semilattice: associative, commutative, idempotent, with
-the empty set as the identity. The proposed law is that `facts` is a homomorphism over that split:
-
-```text
-facts(a..c) = facts(a..b) ⊕ facts(b..c)        for a ancestor of b, b ancestor of c
-```
-
-This is what makes notes incremental: two consecutive deltas add up to the delta across both, so
-no change is lost or counted twice between releases or deploys. A sprint note is the case that
-uses it most: the release ranges of a sprint follow one another from the previous sprint's tag to
-this sprint's tag (SPEC §2.3), so the sprint's facts are the merge of its releases' facts. It does not hold when `a` is not an ancestor
-of `c` (a rebased or force-pushed branch); the core must detect that case and say so, not guess.
-Test: property tests on generated commit graphs.
-
-### Components
-
-A component is a repository plus a path prefix. Filtering by prefix should distribute over the
-merge, and the empty prefix should change nothing:
-
-```text
-only(p, x ⊕ y) = only(p, x) ⊕ only(p, y)
-only("", x) = x                                  a single repository is one component
-```
+The range and component laws are tested (first table). What stays proposed is the merge of whole
+fact sets: union keyed by commit, task and decision id, with two entries for one key merged by
+their own structure (for example `Delivery`), a join-semilattice with the empty set as identity,
+so that `facts(a..c) = facts(a..b) ⊕ facts(b..c)` for linear ranges. A sprint is the case that
+uses it most: the release ranges of a sprint follow one another from the previous sprint's tag
+to this sprint's tag (SPEC §2.3), so the sprint's facts are the merge of its releases' facts. A
+diverged range is detected and stated, never merged as if linear. Test: law tests in ARZ-3.
 
 ### The citation check
 

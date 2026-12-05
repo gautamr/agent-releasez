@@ -10,8 +10,16 @@ license = "MIT"
 repository = "https://github.com/gautamr/agent-releasez"
 
 [workspace.dependencies]
+arz-core = { path = "crates/arz-core" }
+arz-io = { path = "crates/arz-io" }
 assert_cmd = "2.2.2"
 clap = { version = "4.6.9", features = ["derive"] }
+# Without the fork feature, which brings tempfile and a second windows-sys.
+proptest = { version = "1.12.0", default-features = false, features = ["std", "bit-set"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# Parsing only: arz reads .arz.toml and never writes TOML.
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,147 @@
+//! Problems arz reports, with stable codes and the outcome each one leads to (SPEC §7.1).
+
+use std::fmt;
+
+/// How bad a problem is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    /// The command fails.
+    Error,
+    /// The command succeeds, and the reader should know.
+    Warning,
+}
+
+/// The outcome a failing problem leads to; the binary maps each to its exit code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Outcome {
+    /// Exit 2: an unknown flag or ref, an invalid configuration.
+    Usage,
+    /// Exit 3: history, tags, tools or files the run needs are missing or wrong.
+    Surroundings,
+    /// Exit 5: a bug in arz, or output from a tool that arz cannot read.
+    Internal,
+}
+
+/// A stable, kebab-case problem code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Code {
+    /// A ref that does not resolve to a commit, in a complete clone.
+    RefNotFound,
+    /// A configuration that cannot be read or breaks a rule of SPEC §3.1.
+    ConfigInvalid,
+    /// `--component` names no component, or is missing when there are several.
+    ComponentUnknown,
+    /// The clone is shallow and the range needs history it lacks.
+    ShallowHistory,
+    /// A ref does not resolve and the clone has no tags.
+    TagsMissing,
+    /// The repository has a grafts file, which git-cliff would follow.
+    GraftsPresent,
+    /// git, or a pinned tool, is not on `PATH`.
+    ToolMissing,
+    /// git is too old, or a pinned tool is at another version.
+    ToolVersion,
+    /// git or a pinned tool failed.
+    ToolFailed,
+    /// The working directory is not inside a git repository.
+    NotARepository,
+    /// A file arz must read or write cannot be.
+    PathAccess,
+    /// The from-ref is not an ancestor of the to-ref, nor the other way round.
+    DivergedRange,
+    /// The to-ref is a proper ancestor of the from-ref.
+    RollbackRange,
+    /// A tool printed output arz cannot read.
+    Internal,
+}
+
+impl Code {
+    /// The code as printed.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::RefNotFound => "ref-not-found",
+            Self::ConfigInvalid => "config-invalid",
+            Self::ComponentUnknown => "component-unknown",
+            Self::ShallowHistory => "shallow-history",
+            Self::TagsMissing => "tags-missing",
+            Self::GraftsPresent => "grafts-present",
+            Self::ToolMissing => "tool-missing",
+            Self::ToolVersion => "tool-version",
+            Self::ToolFailed => "tool-failed",
+            Self::NotARepository => "not-a-repository",
+            Self::PathAccess => "path-access",
+            Self::DivergedRange => "diverged-range",
+            Self::RollbackRange => "rollback-range",
+            Self::Internal => "internal",
+        }
+    }
+
+    /// The outcome when this problem is an error. `diverged-range` and `rollback-range` are only
+    /// ever warnings, which leave the exit code at 0; their row here is never used.
+    #[must_use]
+    pub const fn outcome(self) -> Outcome {
+        match self {
+            Self::RefNotFound | Self::ConfigInvalid | Self::ComponentUnknown => Outcome::Usage,
+            Self::ShallowHistory
+            | Self::TagsMissing
+            | Self::GraftsPresent
+            | Self::ToolMissing
+            | Self::ToolVersion
+            | Self::ToolFailed
+            | Self::NotARepository
+            | Self::PathAccess
+            | Self::DivergedRange
+            | Self::RollbackRange => Outcome::Surroundings,
+            Self::Internal => Outcome::Internal,
+        }
+    }
+}
+
+/// A problem: a code, a severity and a message that says what to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// The stable code.
+    pub code: Code,
+    /// Error or warning.
+    pub severity: Severity,
+    /// What happened and, when there is one, the fix.
+    pub message: String,
+}
+
+impl Problem {
+    /// An error with this code.
+    #[must_use]
+    pub fn error(code: Code, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            severity: Severity::Error,
+            message: message.into(),
+        }
+    }
+
+    /// A warning with this code.
+    #[must_use]
+    pub fn warning(code: Code, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            severity: Severity::Warning,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let severity = match self.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        write!(
+            formatter,
+            "{severity}[{}]: {}",
+            self.code.as_str(),
+            self.message
+        )
+    }
+}

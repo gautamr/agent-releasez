@@ -4,5 +4,16 @@
 //! (git-cliff, oasdiff) and, for the optional writer step, a model engine all live here. Each
 //! effect is reached only through a value that grants it, so a function that is not handed the
 //! capability cannot perform the effect. The pure decisions live in `arz-core`.
-//!
-//! The crate is empty until the first task that needs an effect adds its capability.
+
+mod cliff;
+pub mod commits;
+mod env;
+mod files;
+mod git;
+mod process;
+pub mod range;
+
+pub use cliff::Cliff;
+pub use env::EnvSnapshot;
+pub use files::Workspace;
+pub use git::Git;
