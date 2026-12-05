@@ -6,9 +6,8 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T01:36:00Z'
-labels:
-  - needs:owner-approval
+updated_date: '2026-12-05T06:17:00Z'
+labels: []
 milestone: m-0
 dependencies:
   - ARZ-3
@@ -30,6 +29,8 @@ From TASK-162: notes cite tasks and decisions, not only commits. Task ids are fo
 - [ ] #3 A task id that is not on the board is reported, not invented (test)
 - [ ] #4 Control and format characters in board text are escaped in the facts and notes (test)
 - [ ] #5 The board is read from the checked-out repository only, so a runner needs no extra access (fixture test with no network)
+- [ ] #6 A board in another repository is read through git from --board-checkout at --board-ref (default HEAD), and the facts record its repository label, path and commit (fixture test with a hub repository)
+- [ ] #7 A configured hub board without --board-checkout exits 3 with board-missing and the flag to pass (command test)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -49,6 +50,15 @@ created: 2026-12-05T01:36:00Z
 ---
 
 Owner requirement 2026-12-05: the board may live in this repository or in a separate hub repository serving several code repositories (SPEC §3.1 board table, §4.1, §4.2 'board'). Proposed criteria to add (owner to approve): (a) a board in another repository is read through git from --board-checkout at --board-ref (default HEAD), and the facts record its repository label, path and commit (fixture test with a hub repository); (b) a configured hub board without --board-checkout exits 3 with board-missing and the flag to pass (command test). The reason board-not-in-repository is removed from the schema.
+
+---
+
+author: @architect
+created: 2026-12-05T06:17:00Z
+
+---
+
+Owner approved the proposed criteria on 2026-12-05; added as #6 and #7. The reason board-not-in-repository is gone from the schema (SPEC §4.2).
 
 ---
 <!-- COMMENTS:END -->

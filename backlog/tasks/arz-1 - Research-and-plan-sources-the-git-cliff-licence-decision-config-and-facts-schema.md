@@ -3,11 +3,11 @@ id: ARZ-1
 title: >-
   Research and plan: sources, the git-cliff licence decision, config and facts
   schema
-status: In Progress
+status: Done
 assignee:
   - '@architect'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T00:57:00Z'
+updated_date: '2026-12-05T06:17:00Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -83,6 +83,15 @@ created: 2026-12-05T00:57:00Z
 ---
 
 The owner accepted decision-1 on 2026-12-05: arz runs the pinned git-cliff 2.14.2 binary and does not link git-cliff-core.
+
+---
+
+author: @architect
+created: 2026-12-05T06:17:00Z
+
+---
+
+Owner moved to Done on 2026-12-05.
 
 ---
 <!-- COMMENTS:END -->

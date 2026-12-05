@@ -4,9 +4,8 @@ title: 'Resolve a sprint to two refs: notes at sprint close'
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T01:36:00Z'
-labels:
-  - needs:owner-approval
+updated_date: '2026-12-05T06:17:00Z'
+labels: []
 milestone: m-0
 dependencies:
   - ARZ-4
@@ -23,9 +22,9 @@ From TASK-162: the owner runs two-week sprints on a Backlog.md board and wants n
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 arz facts --sprint <n> resolves the sprint to two refs and records them in the facts (fixture test)
-- [ ] #2 A commit made before midnight and deployed after lands in exactly one sprint's note (test)
-- [ ] #3 A scheduled workflow example produces the sprint note at sprint close through the Action (docs/, actionlint and zizmor clean)
+- [ ] #1 A commit made before midnight and deployed after lands in exactly one sprint's note (test)
+- [ ] #2 arz facts --sprint <n> and --release <tag> resolve their ranges from tags and record source sprint or release (fixture tests)
+- [ ] #3 The release ranges of a sprint follow one another and their commits equal the sprint range's (property test)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -43,6 +42,15 @@ created: 2026-12-05T01:36:00Z
 ---
 
 decision-3 (owner, 2026-12-05) settles the ranges (SPEC §2.3): --release <tag> runs from the nearest earlier tag matching the component's tags glob to <tag>; --sprint <n> runs from sprint/<component>/<n-1> to sprint/<component>/<n>, each on the commit of the sprint's last release; board sprint:N labels are information only. In the first version (decision-2). Proposed criteria (owner to approve): replace #1 with 'arz facts --sprint <n> and --release <tag> resolve their ranges from tags and record source sprint or release (fixture tests)'; add 'the release ranges of a sprint follow one another and their commits equal the sprint range's (property test)'; move #3 (the scheduled workflow through the Action) to a new task after ARZ-14, since the Action comes after the first version's check-in.
+
+---
+
+author: @architect
+created: 2026-12-05T06:17:00Z
+
+---
+
+Owner approved the proposed criteria on 2026-12-05: old #1 replaced by #2, #3 added, and the scheduled workflow criterion moved to ARZ-17 (after ARZ-14).
 
 ---
 <!-- COMMENTS:END -->

@@ -3,11 +3,11 @@ id: ARZ-2
 title: >-
   Resolve a ref range and gather commits per component, for a repository and a
   monorepo
-status: In Progress
+status: Done
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T02:07:00Z'
+updated_date: '2026-12-05T06:17:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -107,6 +107,15 @@ created: 2026-12-05T01:36:00Z
 ---
 
 SPEC changes on 2026-12-05 that touch this task: the type, scope, breaking flag and breaking note are parsed by arz-core (Conventional Commits 1.0.0), because git-cliff's --context JSON has no type field (checked on 2.14.2); git-cliff gives only the group. --config is relative to the repository root. board is a table ({ path } or { repository, path }) and components may set audiences; ARZ-2 parses and checks them. Fact producers also get GIT_NO_REPLACE_OBJECTS=1 and NO_COLOR=1.
+
+---
+
+author: @architect
+created: 2026-12-05T06:17:00Z
+
+---
+
+Owner approved and moved to Done on 2026-12-05; committed as c92c92a on arz-2-range-and-commits, not pushed (no remote until ARZ-11).
 
 ---
 <!-- COMMENTS:END -->

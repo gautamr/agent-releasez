@@ -6,9 +6,8 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T01:36:00Z'
-labels:
-  - needs:owner-approval
+updated_date: '2026-12-05T06:17:00Z'
+labels: []
 milestone: m-0
 dependencies:
   - ARZ-3
@@ -32,6 +31,7 @@ With no model available, one command still produces a note that passes the citat
 - [ ] #5 Rendering the same facts twice gives byte-identical notes (test)
 - [ ] #6 arz check --format github prints each uncited line as a workflow annotation (::error file=...,line=...::) and keeps the documented exit code (command test)
 - [ ] #7 Output has colour only on a terminal and none with NO_COLOR or when piped; no command ever prompts (command tests with no TTY)
+- [ ] #8 arz render writes one note per audience of the component, and a component's audiences override the top-level list (command test)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -53,6 +53,15 @@ created: 2026-12-05T01:36:00Z
 ---
 
 Owner requirement 2026-12-05: audiences are chosen per component from engineering, stakeholders (plain language for the people the team delivers to), operations (what to do around a deploy) and integrators (API consumers; a mobile app leaves it out) (SPEC §3.1). Proposed criterion to add (owner to approve): arz render writes one note per audience of the component, and a component's audiences override the top-level list (command test). Open with ARZ-9 (SPEC §10): one note for a release or sprint across several repositories sharing a hub board.
+
+---
+
+author: @architect
+created: 2026-12-05T06:17:00Z
+
+---
+
+Owner approved the proposed criterion on 2026-12-05; added as #8.
 
 ---
 <!-- COMMENTS:END -->
