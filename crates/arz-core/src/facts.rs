@@ -429,8 +429,8 @@ fn is_utc_time(text: &str) -> bool {
 }
 
 /// Makes the schema describe exactly what arz writes: every field of an object is present (a
-/// field that may be null is written as null, never left out), and an unavailable kind has no
-/// items, as [`Facts::parse`] requires.
+/// field that may be null is written as null, never left out) unless it has a default, and an
+/// unavailable kind has no items, as [`Facts::parse`] requires.
 fn as_written(schema: &mut schemars::Schema) {
     let Some(object) = schema.as_object_mut() else {
         return;
@@ -449,10 +449,12 @@ fn as_written(schema: &mut schemars::Schema) {
         .get("properties")
         .and_then(serde_json::Value::as_object)
         .map(|properties| {
+            // A field with a default may be left out: that is how a later optional field joins
+            // version 1 without making earlier files invalid (SPEC §4.2, versioning rule).
             properties
-                .keys()
-                .cloned()
-                .map(serde_json::Value::String)
+                .iter()
+                .filter(|(_, property)| property.get("default").is_none())
+                .map(|(name, _)| serde_json::Value::String(name.clone()))
                 .collect()
         });
     if let Some(names) = names {

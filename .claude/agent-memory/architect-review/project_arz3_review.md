@@ -1,17 +1,16 @@
 ---
 name: arz3-facts-review
-description: Findings of the 2026-12-09 fresh-context review of ARZ-3 (facts file, schema, JSON result); check these first on a re-review or when reviewing ARZ-4/ARZ-14
+description: Findings of the 2026-12-09 fresh-context review and re-review of ARZ-3 (facts file, schema, JSON result); what is still open for ARZ-4 and ARZ-14
 metadata:
   type: project
 ---
 
-ARZ-3 review (2026-12-09, commit 8ca41db): no BLOCKER. SHOULDs raised:
-- FactSet merges board-read fields (task title/status/final_summary, decision status) by byte-order max; the board is read at each range's to-commit, so the range law facts(a..c) = facts(a..b) ⊕ facts(b..c) cannot hold for them once ARZ-4 reads a board ("In Progress" > "Done"). Recommended: narrow the law to ids/commit fields/delivery; order board fields by board commit.
-- Schema weaker than writer/reader: Option fields not `required`; unavailable-with-items allowed by schema but rejected by `Facts::parse`.
-- Panic guard covers only `run()` in main.rs; `arz schema` unguarded; AC #8 evidence is a unit test though the AC says command tests (needs owner acceptance).
-- `--result` validated after facts are written (exit 2 after writing) and absolute paths refused (Action will want $RUNNER_TEMP).
-- clap usage errors bypass json/github output and `--result`.
-- schemars intake evidence recorded only the licence.
+ARZ-3 review (2026-12-09, commit 8ca41db): no BLOCKER, six SHOULDs. Re-review of fix commit 3d636ea the same day: all resolved (S5 by a documented SPEC §7.2 exception for clap parse errors; S6 intake partly: maintainer count and Scorecard not recorded). Verdict: approve.
 
-**Why:** a re-review should confirm each was fixed or turned into a follow-up task.
-**How to apply:** on ARZ-3 re-review check these first; when reviewing ARZ-4 check the board-field merge, and ARZ-14 the `--result` path rule and clap-error handling. See [[arz1-plan-review]], [[review-environment-no-shell]].
+Still open, to check in later reviews:
+- Board fields (task title/status/final_summary, decision status) merge by byte-order max; ARZ-4 notes promise last-writer-wins by board commit. LWW alone cannot make facts(a..c) = facts(a..b) ⊕ facts(b..c) hold for a task seen only in a..b (read at b, not c).
+- facts.rs `as_written` schema transform marks every property required; after v1 is published, a new optional field (the only change the versioning rule allows) would be required too. It should skip fields that have a default.
+- The AC #8 panic command test and the `debug-panic` command exist only under cfg(debug_assertions); a `cargo test --release` would drop the test without any warning.
+
+**Why:** these are the residual risks after ARZ-3 merged.
+**How to apply:** when reviewing ARZ-4, check the board-field merge and any new facts field against the transform; when reviewing ARZ-14, check `--result` (absolute paths are now allowed) and the clap-error exception. See [[arz1-plan-review]], [[review-environment-no-shell]].

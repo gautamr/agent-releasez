@@ -1,4 +1,4 @@
 - [ARZ-1 plan review](project_arz1_plan_review.md) — 2026-12-04: two blockers raised, then resolved on re-review; three new SHOULDs open
-- [ARZ-3 facts review](project_arz3_review.md) — 2026-12-09: no blocker; six SHOULDs (board-field merge, schema required, panic guard, --result, clap errors, intake)
+- [ARZ-3 facts review](project_arz3_review.md) — 2026-12-09: six SHOULDs, resolved in 3d636ea; open: board-field merge (ARZ-4), required-all transform
 - [Review environment](project_review_environment.md) — may lack a shell; read backlog/tasks/*.md directly, say which commands could not run
 - [Community files baseline](project_community_files_baseline.md) — SECURITY/CoC commitments mirror the personal layer's; flag only divergences

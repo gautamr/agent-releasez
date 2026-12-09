@@ -3,11 +3,11 @@ id: ARZ-3
 title: >-
   Write the facts file with a documented, versioned JSON schema: arz facts and
   arz schema
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-09T16:55:00Z'
+updated_date: '2026-12-09T17:09:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -25,14 +25,14 @@ The facts file is the only input every writer sees, so it carries its own schema
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 arz facts writes the facts file for a range and component; arz schema prints its JSON schema with a version field (command tests)
-- [ ] #2 parse(print(f)) = f for generated facts (property test)
-- [ ] #3 Fact sets merge as a join-semilattice keyed by commit, task and decision id, with entries for one key merged by their own structure (law tests)
-- [ ] #4 The workspace has no dependency on a model provider (cargo tree check recorded in the notes)
-- [ ] #5 A delta kind that could not be produced appears in the facts with the reason, never omitted (test)
-- [ ] #6 The facts file holds no time read from the clock, no absolute path, no local time zone or locale (test); every time in it comes from git and is written in UTC
-- [ ] #7 --format json prints a machine-readable result of the run (paths written, counts, kinds not produced) that a workflow can read (command test)
-- [ ] #8 --result <path> writes the JSON result of SPEC §7.2 whatever --format is, and a panic is caught and exits 5 (command tests, SPEC §7.1)
+- [x] #1 arz facts writes the facts file for a range and component; arz schema prints its JSON schema with a version field (command tests)
+- [x] #2 parse(print(f)) = f for generated facts (property test)
+- [x] #3 Fact sets merge as a join-semilattice keyed by commit, task and decision id, with entries for one key merged by their own structure (law tests)
+- [x] #4 The workspace has no dependency on a model provider (cargo tree check recorded in the notes)
+- [x] #5 A delta kind that could not be produced appears in the facts with the reason, never omitted (test)
+- [x] #6 The facts file holds no time read from the clock, no absolute path, no local time zone or locale (test); every time in it comes from git and is written in UTC
+- [x] #7 --format json prints a machine-readable result of the run (paths written, counts, kinds not produced) that a workflow can read (command test)
+- [x] #8 --result <path> writes the JSON result of SPEC §7.2 whatever --format is, and a panic is caught and exits 5 (command tests, SPEC §7.1)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -70,4 +70,22 @@ Evidence 2026-12-09 (commit on arz-3-facts-file):
 - AC8: result_writes_the_json_result_whatever_the_format (text and github, success and a usage failure); a_panic_becomes_an_internal_failure_that_exits_5 (unit test of the guard in main.rs: a command test would need a panic trigger in the shipped binary).
 Also: pushed delivery and pushed-missing (exit 3, the fetch to run) command tests; --format github test.
 mise run rust:ci: 109 tests passed, 0 failed; clippy -D warnings clean; cargo deny advisories/bans/licenses/sources ok; cargo audit clean. alz:check passed. Snapshot diffs reviewed: additive only (pushed, board, tasks, delivery, five kinds).
+
+Review (architect-review, fresh context) of 8ca41db: no blocker; 6 SHOULD, 8 NIT. All acted on in 3d636ea:
+- S1 range law narrowed to ids, commit fields and delivery; board-field ordering moved to ARZ-4 (note there).
+- S2 schema requires every written field; unavailable kinds allow maxItems 0; no doctest code in descriptions.
+- S3 whole dispatch guarded; AC #8 now has a command test a_panic_exits_5_with_an_internal_result via the debug-build-only hidden debug-panic command (absent from release builds).
+- S4 --result accepts absolute paths (arz_io::write_file), no late usage error; SPEC §7.2.
+- S5 SPEC §7.2 documents parser errors (exit 2, no result).
+- S6 schemars intake: MIT; GREsau/schemars not archived, 1440 stars, last push 2026-10-12; crates.io 751M downloads (297M recent), 1.2.3 latest stable; licence passes cargo deny.
+- NITs fixed: escaped refs in the shallow message, exhaustive outcome precedence, pushed validated in config, committed_at and version type checked on parse, Cargo.toml comment, hints case.
+After fixes: mise run rust:ci 113 passed, 0 failed; clippy, deny, audit clean; alz:check passed.
+
+Re-review of 3d636ea: approved, all eight criteria met, no blockers. Follow-ups done: the schema's required list skips fields with a default (room for later optional v1 fields; schema unchanged today); ARZ-4 notes the weaker-law case for tasks seen only in a..b. schemars intake: one maintainer in practice (633 commits, next has 4), OpenSSF Scorecard 4.5 (2026-12-07): fails the more-than-one-maintainer criterion, so ARZ-23 asks the owner to keep or replace it. The panic command test runs in debug builds only, which mise run test uses. SPEC §7.2 gained a paragraph on parser errors (exit 2, no result): a contract change for the owner to note.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+arz facts writes the complete facts file of schema version 1: every kind with status and reason, range.pushed and per-commit delivery from a configured pushed ref, board and commit tasks (empty until ARZ-4); closed sets are enums and Facts::parse reads files back, refusing other versions. arz schema prints the draft 2020-12 schema derived with schemars (snapshot fixtures/expected/schema-v1.json). FactSet merges as a join-semilattice with law tests and the fixture range law. --format text|json|github and --result (relative or absolute) report every run; a panic anywhere exits 5. Configuring board, openapi, migrations or hints is config-unsupported until ARZ-4/ARZ-5; pushed-missing exits 3 with the fetch. Checks: rust:ci 113 passed, clippy, deny, audit clean; alz:check passed; fresh-context review and re-review approved. Open: ARZ-23 (schemars intake, owner), board-field ordering in ARZ-4.
+<!-- SECTION:FINAL_SUMMARY:END -->
