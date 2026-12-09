@@ -6,13 +6,14 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T01:36:00Z'
+updated_date: '2026-12-09T05:00:00Z'
 labels: []
 milestone: m-0
 dependencies:
   - ARZ-6
   - ARZ-8
   - ARZ-11
+  - ARZ-19
 priority: high
 type: chore
 ordinal: 10000
@@ -26,12 +27,11 @@ Mode 1 pins a released arz through mise (github:<owner>/agent-releasez@<version>
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A CI workflow runs mise run rust:ci and alz:check on every pull request
-- [ ] #2 A release workflow builds macOS and Linux binaries with checksums and publishes a GitHub release from a tag, in CI only
-- [ ] #3 mise exec github:<owner>/agent-releasez@0.1.0 -- arz --version prints 0.1.0 on a clean machine
-- [ ] #4 CHANGELOG.md has the 0.1.0 entry
-- [ ] #5 Release binaries cover Linux x86_64 and arm64 (statically linked) and macOS arm64, each with a SHA-256 checksum and a build provenance attestation
-- [ ] #6 CI runs the command tests on ubuntu and macos runners and compares the facts and notes made from the fixtures with the snapshots committed from a local run; any byte difference fails
+- [ ] #1 A release workflow builds macOS and Linux binaries with checksums and publishes a GitHub release from a tag, in CI only
+- [ ] #2 mise exec github:<owner>/agent-releasez@0.1.0 -- arz --version prints 0.1.0 on a clean machine
+- [ ] #3 CHANGELOG.md has the 0.1.0 entry
+- [ ] #4 Release binaries cover Linux x86_64 and arm64 (statically linked) and macOS arm64, each with a SHA-256 checksum and a build provenance attestation
+- [ ] #5 CI runs the command tests on ubuntu and macos runners and compares the facts and notes made from the fixtures with the snapshots committed from a local run; any byte difference fails
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -40,6 +40,8 @@ Mode 1 pins a released arz through mise (github:<owner>/agent-releasez@<version>
 ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): arz stays pure Rust (decision-1 keeps libgit2, zlib and zstd C code out), so static musl builds for Linux x86_64 and arm64 need no C cross-compiler. Attest with actions/attest v4 (actions/attest-build-provenance is now a wrapper) with id-token: write and attestations: write on the release job only (docs/research.md, GitHub Actions).
 
 ARZ-1 review follow-up: 'no C cross-compiler' holds for git-cliff only; the HTTPS choice in ARZ-7 and ARZ-13 (ring and aws-lc-rs compile C) may add C code to the musl builds.
+
+2026-12-09: the pull-request CI (former AC #1) moved to ARZ-19 so main is protected from its first push; this task keeps the release workflow, binaries and the snapshot comparison of notes.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
