@@ -59,7 +59,7 @@ repository) refine them; apply the most specific one.
 agent-releasez (CLI `arz`) produces release deltas from a ref range, for a repository or a path
 inside a monorepo: deterministic facts, a plain note from templates, and a citation check. A
 language model may write prose from the facts, but is never required. `docs/SPEC.md` states the
-intended behaviour (a draft until ARZ-1 settles it), and Rust tests written from it prove it.
+contract (settled by ARZ-1), and Rust tests written from it prove it.
 
 This repository is managed by `alz`. `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mcp.json` and
 `layer.lock` are generated from `.layer/` and the personal layer: change `.layer/`, then run

@@ -621,14 +621,13 @@ See [algebra.md](algebra.md).
 
 ## 10. Open questions
 
-Each is deferred to the task that needs it; none blocks ARZ-2.
+Each is deferred to the task that needs it; none blocks ARZ-3, the next task.
 
 - One note for a release or sprint that spans several repositories sharing a hub board: each
   repository writes its own facts today; whether `arz render` merges several facts files (fact
   sets merge as a join-semilattice, §8) or a note links one per repository: ARZ-6 with ARZ-9.
 - The sprint-close workflow through the Action (ARZ-9's third criterion) needs ARZ-14, which comes
   after the first version's check-in: ARZ-9 proposes how to split it.
-
 - The flag names that resolve a range end from an anchor, and the confirmation input of
   `arz tag`: ARZ-7.
 - The note templates per audience and their exact wording, and how quoted repository text is
