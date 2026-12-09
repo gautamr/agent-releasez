@@ -1,0 +1,53 @@
+name: Bug report
+description: arz does something docs/SPEC.md or the README says it should not
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never report a security problem here: use **Report a security problem privately**.
+        This repository is public. Leave out client or employer names, hostnames, emails, secrets and paths from your machine.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The arz command you ran, its exit code, and what it printed or wrote.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: Name the SPEC section if you know it, for example §2.2.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The smallest repository that shows it, ideally a script like those in fixtures/repos/, and your .arz.toml if you have one.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: arz version
+      description: The output of `arz --version`, or the commit you built from.
+    validations:
+      required: true
+  - type: dropdown
+    id: runner
+    attributes:
+      label: Where it ran
+      options:
+        - A terminal
+        - GitHub Actions
+        - Both
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: The OS and architecture, and `git --version`.

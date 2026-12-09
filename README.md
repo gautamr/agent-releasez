@@ -152,6 +152,12 @@ The coding standard is agent-layerz's: a pure core with effects at the edges enf
 `clippy.toml`, strict lints, typed errors, no `HashMap` in anything printed, and every structure
 that combines values tested against its laws ([docs/algebra.md](docs/algebra.md)).
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately as
+[SECURITY.md](SECURITY.md) describes, never in a public issue. Everyone taking part follows the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).

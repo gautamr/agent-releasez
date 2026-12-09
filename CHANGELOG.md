@@ -10,6 +10,8 @@ All notable changes to this project are recorded here, in the format of
   ref range for a repository or a component of a monorepo and writes its commits, each with its
   git-cliff group, to `<output>/<component>/<from12>..<to12>/facts.json`. A shallow clone, missing
   tags or an unknown ref fail with the fix (ARZ-2).
+- CONTRIBUTING.md, SECURITY.md, a short code of conduct, and issue and pull request templates
+  (ARZ-20).
 - The specification is the contract, settled by ARZ-1 with its research and decision-1 (git-cliff
   runs as a pinned binary).
 - Scaffold: the Rust workspace (arz-core, arz-io, arz), pinned tools, lints, supply-chain checks,

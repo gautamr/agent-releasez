@@ -4,6 +4,7 @@ title: Add a CI workflow that checks every pull request
 status: To Do
 assignee: []
 created_date: '2026-12-09T05:00:00Z'
+updated_date: '2026-12-09T05:04:00Z'
 labels: []
 milestone: m-0
 dependencies: []
@@ -28,3 +29,9 @@ Split from ARZ-10 so main is protected by a working CI from its first push (ARZ-
 - [ ] #4 actionlint and zizmor are pinned through mise and a mise task runs both on .github/workflows; it passes locally (command output in notes)
 - [ ] #5 CI installs the tools from mise.toml through a pinned mise action, so a runner uses the same versions as a terminal (SPEC §7; workflow file)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Found during ARZ-20: alz is not pinned in mise.toml, so mise install does not provide it and CI cannot run mise run alz:check without installing a pinned, verified alz release (as agent-layerz-personal's CI does).
+<!-- SECTION:NOTES:END -->
