@@ -29,6 +29,9 @@ use serde::{Deserialize, Serialize};
     JsonSchema,
 )]
 #[serde(rename_all = "lowercase")]
+#[schemars(
+    description = "The impact of an API contract change: compatible, or breaking when at least one existing consumer must change"
+)]
 pub enum Impact {
     /// Existing consumers keep working.
     #[default]

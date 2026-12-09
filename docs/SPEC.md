@@ -224,8 +224,9 @@ Rules for values:
   directory, the user's configuration folder), because arz runs it with a cleared environment
   (§6 rule 9). git-cliff only classifies: the set of commits comes from git (§4.1), so a parser
   that skips, filters, splits or limits commits cannot drop one from the facts.
-- `pushed` names the one ref whose commits are `pushed` (§4.2). Its resolved commit is recorded in
-  the facts. Without it, no commit is `pushed`: arz never infers it from whatever remote refs a
+- `pushed` names the one ref whose commits are `pushed` (§4.2), such as
+  `refs/remotes/origin/main`; an empty value, `@{…}` or a control or format character is a usage
+  error. Its resolved commit is recorded in the facts. Without it, no commit is `pushed`: arz never infers it from whatever remote refs a
   clone happens to have. A configured `pushed` ref that does not resolve, the usual case after a
   default `actions/checkout`, exits 3 with the fetch to run, and its walk is part of the shallow
   check (§2.2); it is never treated as unset.
@@ -609,8 +610,13 @@ from an internal failure.
   prints every problem; GitHub shows only the first ten of each severity per step, so the full
   list is always in the result file, and the Action copies it into the job summary.
 - `--result <path>` writes the JSON result to a file as well, whatever `--format` is, so one run
-  can print annotations and hand the Action its outputs. The path is relative to the working
-  directory and is not part of the facts.
+  can print annotations and hand the Action its outputs. A relative path is taken from the
+  working directory and an absolute one (such as the Action's `$RUNNER_TEMP`) as given; the file
+  is not part of the facts.
+- A command line that arz cannot parse (an unknown flag, a missing value, an unknown `--format`)
+  is reported by the argument parser on standard error with exit 2, before `--format` and
+  `--result` are known, so it prints no result document and writes no result file. The Action
+  builds the command line itself, so it never meets this case.
 
 ## 8. Laws
 

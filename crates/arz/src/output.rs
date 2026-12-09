@@ -3,10 +3,9 @@
 
 use std::io::Write;
 
-use arz_core::component::is_relative_path;
 use arz_core::result::RunResult;
 use arz_core::{Code, Problem};
-use arz_io::{EnvSnapshot, Workspace};
+use arz_io::EnvSnapshot;
 
 /// How the result is printed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
@@ -26,36 +25,30 @@ pub(crate) struct OutputArgs {
     /// How the result is printed.
     #[arg(long, value_enum, default_value_t = Format::Text)]
     pub(crate) format: Format,
-    /// Also write the JSON result to this file, relative to the working directory, whatever
-    /// --format is.
+    /// Also write the JSON result to this file, whatever --format is; a relative path is taken
+    /// from the working directory.
     #[arg(long, value_name = "PATH")]
     pub(crate) result: Option<String>,
 }
 
-/// Writes the JSON result to `--result`.
+/// Writes the JSON result to `--result`. The file is the caller's to place, inside or outside
+/// the repository; it is not part of the facts.
 ///
 /// # Errors
 ///
-/// An absolute path or one that leaves the working directory (`config-invalid`), or a file that
-/// cannot be written (`path-access`).
+/// The file cannot be written (`path-access`).
 pub(crate) fn write_result(
     path: &str,
     env: &EnvSnapshot,
     result: &RunResult,
 ) -> Result<(), Problem> {
-    if !is_relative_path(path) {
-        return Err(Problem::error(
-            Code::ConfigInvalid,
-            format!("--result {path:?} must be relative to the working directory and not leave it"),
-        ));
-    }
     let json = result.to_json().map_err(|error| {
         Problem::error(
             Code::Internal,
             format!("cannot write the result as JSON: {error}"),
         )
     })?;
-    Workspace::new(env.working_dir()).write(path, json.as_bytes())
+    arz_io::write_file(env, path, json.as_bytes())
 }
 
 /// Prints the result in `format`. A line that cannot be printed changes nothing about the

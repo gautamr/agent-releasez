@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use arz_core::{Code, Problem};
 
+use crate::env::EnvSnapshot;
+
 /// The right to read and write files under one repository root.
 #[derive(Debug, Clone)]
 pub struct Workspace {
@@ -76,6 +78,24 @@ impl Workspace {
         }
         Ok(path)
     }
+}
+
+/// Writes a file the caller names on the command line, such as `--result`: a relative path is
+/// taken from the working directory, an absolute one as given, and its folders are created.
+/// The file is output for the caller, never part of the facts.
+///
+/// # Errors
+///
+/// A folder or the file cannot be written (`path-access`).
+pub fn write_file(env: &EnvSnapshot, path: &str, contents: &[u8]) -> Result<(), Problem> {
+    let target = env.working_dir().join(path);
+    let access = |error: std::io::Error| {
+        Problem::error(Code::PathAccess, format!("cannot write {path}: {error}"))
+    };
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(access)?;
+    }
+    std::fs::write(&target, contents).map_err(access)
 }
 
 /// A file in a new private folder under the system's temporary folder, removed when dropped.

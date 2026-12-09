@@ -33,6 +33,11 @@ enum Command {
     Facts(facts::FactsArgs),
     /// Print the JSON Schema (draft 2020-12) of the facts file arz writes.
     Schema,
+    /// Panics on purpose, so a command test can prove that a bug exits 5 with a result. Built
+    /// only into debug builds; a release binary has no such command.
+    #[cfg(debug_assertions)]
+    #[command(name = "debug-panic", hide = true)]
+    DebugPanic(OutputArgs),
 }
 
 /// What a command produced: the files it wrote, the kinds of the facts it made, and its
@@ -55,6 +60,15 @@ fn main() -> ExitCode {
             };
         }
     };
+    // Every command runs under the guard, so a panic anywhere exits 5 (SPEC §7.1). `run` also
+    // guards its command's body, so that a panic there still produces a result.
+    guarded(|| Ok(dispatch(cli))).unwrap_or_else(|problem| {
+        let _ignored = writeln!(std::io::stderr().lock(), "{problem}");
+        ExitCode::from(exit_code(RunOutcome::Internal))
+    })
+}
+
+fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Facts(args) => run("facts", &args.output.clone(), |env| {
             facts::run(&args, env).map(|report| Done {
@@ -64,6 +78,10 @@ fn main() -> ExitCode {
             })
         }),
         Command::Schema => schema(),
+        #[cfg(debug_assertions)]
+        Command::DebugPanic(output) => run("debug-panic", &output, |_| {
+            panic!("a deliberate panic from debug-panic")
+        }),
     }
 }
 
@@ -74,7 +92,7 @@ fn run(
     output: &OutputArgs,
     body: impl FnOnce(&EnvSnapshot) -> Result<Done, Problem>,
 ) -> ExitCode {
-    let env = EnvSnapshot::capture();
+    let env = guarded(EnvSnapshot::capture);
     let outcome = guarded(|| env.as_ref().map_err(Clone::clone).and_then(body));
     let (written, kinds, mut problems) = match outcome {
         Ok(done) => (done.written, done.kinds, done.warnings),

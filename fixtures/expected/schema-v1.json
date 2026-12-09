@@ -58,12 +58,14 @@
     }
   },
   "required": [
-    "schema_version",
-    "component",
-    "range",
+    "board",
     "cliff",
-    "tools",
-    "kinds"
+    "component",
+    "config",
+    "kinds",
+    "range",
+    "schema_version",
+    "tools"
   ],
   "$defs": {
     "BoardFacts": {
@@ -87,8 +89,9 @@
         }
       },
       "required": [
+        "commit",
         "path",
-        "commit"
+        "repository"
       ]
     },
     "CommitItem": {
@@ -153,12 +156,16 @@
         }
       },
       "required": [
-        "id",
-        "committed_at",
         "breaking",
+        "breaking_note",
+        "committed_at",
+        "delivery",
+        "group",
+        "id",
+        "scope",
         "summary",
         "tasks",
-        "delivery"
+        "type"
       ]
     },
     "ComponentFacts": {
@@ -214,11 +221,11 @@
         }
       },
       "required": [
-        "hint",
         "action",
         "audiences",
-        "paths",
-        "commits"
+        "commits",
+        "hint",
+        "paths"
       ]
     },
     "ContractItem": {
@@ -257,11 +264,12 @@
         }
       },
       "required": [
+        "commits",
         "id",
         "impact",
         "level",
-        "text",
-        "commits"
+        "operation",
+        "text"
       ]
     },
     "DecisionItem": {
@@ -293,13 +301,14 @@
         }
       },
       "required": [
+        "commit",
         "id",
-        "title",
-        "status"
+        "status",
+        "title"
       ]
     },
     "Delivery": {
-      "description": "How far a change has travelled, ordered from least to furthest.\n\nThe three states stay distinct in every fact and note: a change that is only committed or\npushed is never described as deployed. Merging two observations of the same change keeps the\nfurther one, so evidence can only move a change forward (a join on this order).\n\n```\nuse arz_core::Delivery;\n\nassert_eq!(Delivery::Pushed.merge(Delivery::Committed), Delivery::Pushed);\nassert!(!Delivery::Pushed.is_deployed());\n```",
+      "description": "How far a change has travelled: committed, pushed (reachable from the configured pushed ref) or deployed (confirmed by the owner or CI)",
       "oneOf": [
         {
           "description": "In a commit in the range; the least a change in a release delta can be.",
@@ -336,8 +345,8 @@
         }
       },
       "required": [
-        "ref",
         "commit",
+        "ref",
         "source"
       ]
     },
@@ -358,11 +367,12 @@
         }
       },
       "required": [
-        "blob"
+        "blob",
+        "path"
       ]
     },
     "Impact": {
-      "description": "The impact of an API contract change, ordered from harmless to breaking.\n\nA change set is as breaking as its most breaking change, so merging keeps the greater\n(a join on this order): one breaking change marks the whole set breaking, and no later\nchange can mark it compatible again.\n\n```\nuse arz_core::Impact;\n\nassert_eq!(Impact::Breaking.merge(Impact::Compatible), Impact::Breaking);\n```",
+      "description": "The impact of an API contract change: compatible, or breaking when at least one existing consumer must change",
       "oneOf": [
         {
           "description": "Existing consumers keep working.",
@@ -406,6 +416,9 @@
           "description": "The repository content does not allow the kind.",
           "type": "object",
           "properties": {
+            "items": {
+              "maxItems": 0
+            },
             "reason": {
               "description": "Why.",
               "$ref": "#/$defs/Reason"
@@ -416,8 +429,9 @@
             }
           },
           "required": [
-            "status",
-            "reason"
+            "items",
+            "reason",
+            "status"
           ]
         }
       ],
@@ -455,6 +469,9 @@
           "description": "The repository content does not allow the kind.",
           "type": "object",
           "properties": {
+            "items": {
+              "maxItems": 0
+            },
             "reason": {
               "description": "Why.",
               "$ref": "#/$defs/Reason"
@@ -465,8 +482,9 @@
             }
           },
           "required": [
-            "status",
-            "reason"
+            "items",
+            "reason",
+            "status"
           ]
         }
       ],
@@ -504,6 +522,9 @@
           "description": "The repository content does not allow the kind.",
           "type": "object",
           "properties": {
+            "items": {
+              "maxItems": 0
+            },
             "reason": {
               "description": "Why.",
               "$ref": "#/$defs/Reason"
@@ -514,8 +535,9 @@
             }
           },
           "required": [
-            "status",
-            "reason"
+            "items",
+            "reason",
+            "status"
           ]
         }
       ],
@@ -553,6 +575,9 @@
           "description": "The repository content does not allow the kind.",
           "type": "object",
           "properties": {
+            "items": {
+              "maxItems": 0
+            },
             "reason": {
               "description": "Why.",
               "$ref": "#/$defs/Reason"
@@ -563,8 +588,9 @@
             }
           },
           "required": [
-            "status",
-            "reason"
+            "items",
+            "reason",
+            "status"
           ]
         }
       ],
@@ -602,6 +628,9 @@
           "description": "The repository content does not allow the kind.",
           "type": "object",
           "properties": {
+            "items": {
+              "maxItems": 0
+            },
             "reason": {
               "description": "Why.",
               "$ref": "#/$defs/Reason"
@@ -612,8 +641,9 @@
             }
           },
           "required": [
-            "status",
-            "reason"
+            "items",
+            "reason",
+            "status"
           ]
         }
       ],
@@ -651,6 +681,9 @@
           "description": "The repository content does not allow the kind.",
           "type": "object",
           "properties": {
+            "items": {
+              "maxItems": 0
+            },
             "reason": {
               "description": "Why.",
               "$ref": "#/$defs/Reason"
@@ -661,8 +694,9 @@
             }
           },
           "required": [
-            "status",
-            "reason"
+            "items",
+            "reason",
+            "status"
           ]
         }
       ],
@@ -701,11 +735,11 @@
       },
       "required": [
         "commits",
-        "tasks",
+        "consumers",
+        "contract",
         "decisions",
         "migrations",
-        "contract",
-        "consumers"
+        "tasks"
       ]
     },
     "Level": {
@@ -749,6 +783,7 @@
         }
       },
       "required": [
+        "commit",
         "path"
       ]
     },
@@ -771,8 +806,8 @@
         }
       },
       "required": [
-        "ref",
-        "commit"
+        "commit",
+        "ref"
       ]
     },
     "RangeFacts": {
@@ -828,10 +863,13 @@
         }
       },
       "required": [
+        "dropped",
+        "environment",
         "from",
-        "to",
+        "merge_base",
+        "pushed",
         "shape",
-        "dropped"
+        "to"
       ]
     },
     "Reason": {
@@ -946,9 +984,12 @@
         }
       },
       "required": [
-        "id",
         "commits",
-        "on_board"
+        "final_summary",
+        "id",
+        "on_board",
+        "status",
+        "title"
       ]
     }
   }

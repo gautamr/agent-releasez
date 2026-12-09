@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-09T16:44:00Z'
+updated_date: '2026-12-09T16:55:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -58,4 +58,16 @@ Risks: schemars output for flattened tagged enums; snapshot churn (all three exp
 ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): the facts file's schema version 1 is SPEC §4.2 (fields, key order, canonical item order, UTC times, versioning rule); arz schema prints it as JSON Schema draft 2020-12. Exit codes are SPEC §7.1 and the result shapes SPEC §7.2. Added AC #8: --result <path> writes the JSON result whatever --format is, and a panic exits 5. A missing or wrong-version tool exits 3 rather than producing an unavailable kind (SPEC §4.1), so facts never differ between a terminal and a runner.
 
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): schema changes after review: range.pushed (explicit configured ref, never inferred from remote refs), cliff (path and blob), commit.group, object ids 40 or 64 hex, Cc and Cf characters replaced with U+FFFD before entering the facts, exit-code precedence 5,2,3,4,1,0 and facts-invalid as exit 2 (SPEC §4.2, §7.1).
+
+Evidence 2026-12-09 (commit on arz-3-facts-file):
+- AC1: command tests schema_prints_the_reviewed_json_schema, kinds_not_produced_appear_with_their_reason and the three snapshot tests; arz schema output is fixtures/expected/schema-v1.json.
+- AC2: proptest facts_round_trip_through_their_json over generated facts files (arbitrary.rs, every kind and field); every_snapshot_reads_back_to_the_same_bytes.
+- AC3: fact_set.rs proptests: associative, commutative, idempotent, empty identity, no commit moves back, canonical order; command test consecutive_ranges_merge_to_the_facts_of_the_whole_range (v1.0.0..v1.1.0~3 merged with v1.1.0~3..v1.1.0 equals v1.0.0..v1.1.0). algebra.md row added.
+- AC4: cargo tree --workspace -e normal,build: anstream anstyle* arz arz-core arz-io clap* colorchoice dyn-clone heck is_terminal_polyfill itoa memchr proc-macro2 quote ref-cast* schemars* serde* serde_json serde_spanned strsim syn toml* unicode-ident utf8parse winnow zmij; grep for anthropic|openai|claude|llm|gemini|ollama|mistral|cohere|bedrock|vertex: 0 matches.
+- AC5: kinds_not_produced_appear_with_their_reason; configuration for an unbuilt kind is config-unsupported (exit 2) naming ARZ-4 or ARZ-5 (SPEC §3.1).
+- AC6: the_facts_hold_no_absolute_path_and_only_utc_git_times (TZ America/St_Johns, LC_ALL fr_FR) and the existing environment test; snapshots written at another path days earlier still match byte for byte.
+- AC7: format_json_prints_the_result_of_the_run (8 keys in order, counts in kind order, unavailable list, empty stderr).
+- AC8: result_writes_the_json_result_whatever_the_format (text and github, success and a usage failure); a_panic_becomes_an_internal_failure_that_exits_5 (unit test of the guard in main.rs: a command test would need a panic trigger in the shipped binary).
+Also: pushed delivery and pushed-missing (exit 3, the fetch to run) command tests; --format github test.
+mise run rust:ci: 109 tests passed, 0 failed; clippy -D warnings clean; cargo deny advisories/bans/licenses/sources ok; cargo audit clean. alz:check passed. Snapshot diffs reviewed: additive only (pushed, board, tasks, delivery, five kinds).
 <!-- SECTION:NOTES:END -->

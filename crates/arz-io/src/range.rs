@@ -51,9 +51,18 @@ pub fn resolve_with_pushed(
         git.reachable(&tips)?
     };
     if range::crosses_shallow_boundary(&reachable, &shallow) {
+        let shown =
+            |reference: &str| format!("{:?}", arz_core::untrusted_text(reference.as_bytes()));
         let ends = pushed_ref.map_or_else(
-            || format!("{from_ref} or {to_ref}"),
-            |pushed| format!("{from_ref}, {to_ref} or {pushed}"),
+            || format!("{} or {}", shown(from_ref), shown(to_ref)),
+            |pushed| {
+                format!(
+                    "{}, {} or {}",
+                    shown(from_ref),
+                    shown(to_ref),
+                    shown(pushed)
+                )
+            },
         );
         return Err(Problem::error(
             Code::ShallowHistory,

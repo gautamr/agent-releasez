@@ -33,19 +33,29 @@ impl RunOutcome {
     /// refused, rejected that an error leads to, else success. Warnings never change it.
     #[must_use]
     pub fn of(problems: &[Problem]) -> Self {
-        let errors: Vec<Outcome> = problems
+        problems
             .iter()
             .filter(|problem| problem.severity == Severity::Error)
-            .map(|problem| problem.code.outcome())
-            .collect();
-        [
-            (Outcome::Internal, Self::Internal),
-            (Outcome::Usage, Self::Usage),
-            (Outcome::Surroundings, Self::Surroundings),
-        ]
-        .into_iter()
-        .find(|(outcome, _)| errors.contains(outcome))
-        .map_or(Self::Success, |(_, run)| run)
+            .map(|problem| match problem.code.outcome() {
+                Outcome::Usage => Self::Usage,
+                Outcome::Surroundings => Self::Surroundings,
+                Outcome::Internal => Self::Internal,
+            })
+            .max_by_key(|outcome| outcome.precedence())
+            .unwrap_or(Self::Success)
+    }
+
+    /// The rank of SPEC §7.1: when a run meets several outcomes, the highest rank wins, in the
+    /// order internal, usage, surroundings, refused, rejected, success.
+    const fn precedence(self) -> u8 {
+        match self {
+            Self::Success => 0,
+            Self::Rejected => 1,
+            Self::Refused => 2,
+            Self::Surroundings => 3,
+            Self::Usage => 4,
+            Self::Internal => 5,
+        }
     }
 
     /// The outcome as written.

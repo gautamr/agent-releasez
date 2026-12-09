@@ -274,6 +274,9 @@ impl File {
         self.cliff
             .iter()
             .try_for_each(|cliff| path("cliff", cliff))?;
+        self.pushed
+            .iter()
+            .try_for_each(|pushed| pushed_ref(pushed))?;
         let components = if self.components.is_empty() {
             BTreeMap::from([(
                 DEFAULT_COMPONENT.to_owned(),
@@ -389,6 +392,20 @@ impl EnvironmentFile {
 }
 
 /// Names appear in tag names and file paths: `[a-z0-9][a-z0-9-]*`.
+/// A `pushed` ref must name one ref the same way on every machine: not empty, no `@{…}` (a
+/// reflog entry, a date or `@{upstream}`), and no control or format character.
+fn pushed_ref(text: &str) -> Result<(), Invalid> {
+    let unsafe_character = crate::text::clean(text) != text;
+    if text.trim().is_empty() || text.contains("@{") || unsafe_character {
+        Err(Invalid(format!(
+            "pushed {:?} must name one ref, such as \"refs/remotes/origin/main\", without @{{…}}",
+            crate::text::clean(text)
+        )))
+    } else {
+        Ok(())
+    }
+}
+
 fn name(kind: &str, text: &str) -> Result<(), Invalid> {
     let valid = text
         .chars()
@@ -428,6 +445,23 @@ fn path(key: &str, text: &str) -> Result<(), Invalid> {
 #[cfg(test)]
 mod tests {
     use super::{Anchor, Config, DEFAULT_COMPONENT};
+
+    #[test]
+    fn a_pushed_ref_must_name_one_ref_the_same_way_everywhere() {
+        for pushed in [
+            "",
+            "  ",
+            "main@{upstream}",
+            "refs/heads/main@{1.day.ago}",
+            "a\u{202E}b",
+        ] {
+            let text = format!("version = 1\npushed = {pushed:?}\n");
+            let error = Config::parse(&text).unwrap_err();
+            assert!(error.0.contains("pushed"), "{pushed:?}: {}", error.0);
+        }
+        let config = Config::parse("version = 1\npushed = \"refs/remotes/origin/main\"\n").unwrap();
+        assert_eq!(config.pushed.as_deref(), Some("refs/remotes/origin/main"));
+    }
 
     const SPEC_EXAMPLE: &str = r#"
 version = 1

@@ -30,6 +30,9 @@ use serde::{Deserialize, Serialize};
     JsonSchema,
 )]
 #[serde(rename_all = "lowercase")]
+#[schemars(
+    description = "How far a change has travelled: committed, pushed (reachable from the configured pushed ref) or deployed (confirmed by the owner or CI)"
+)]
 pub enum Delivery {
     /// In a commit in the range; the least a change in a release delta can be.
     #[default]

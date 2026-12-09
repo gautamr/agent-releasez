@@ -355,23 +355,24 @@ impl Facts {
     /// names both), a document that does not match the schema, or an unavailable kind with
     /// items.
     pub fn parse(text: &str) -> Result<Self, FactsInvalid> {
-        #[derive(Deserialize)]
-        struct Version {
-            schema_version: Option<u64>,
-        }
-        let version: Version = serde_json::from_str(text)
+        let document: serde_json::Value = serde_json::from_str(text)
             .map_err(|error| FactsInvalid(format!("the facts file is not JSON: {error}")))?;
-        match version.schema_version {
-            Some(found) if found == u64::from(SCHEMA_VERSION) => {}
-            Some(found) => {
-                return Err(FactsInvalid(format!(
-                    "the facts file has schema version {found}, and this arz reads version {SCHEMA_VERSION} only; write it again with this arz"
-                )));
-            }
+        match document.get("schema_version") {
             None => {
                 return Err(FactsInvalid(
                     "the facts file has no schema_version".to_owned(),
                 ));
+            }
+            Some(found) if found.as_u64() == Some(u64::from(SCHEMA_VERSION)) => {}
+            Some(found) if found.is_u64() => {
+                return Err(FactsInvalid(format!(
+                    "the facts file has schema version {found}, and this arz reads version {SCHEMA_VERSION} only; write it again with this arz"
+                )));
+            }
+            Some(found) => {
+                return Err(FactsInvalid(format!(
+                    "the facts file's schema_version is {found}, not a whole number"
+                )));
             }
         }
         let facts: Self = serde_json::from_str(text).map_err(|error| {
@@ -379,14 +380,24 @@ impl Facts {
                 "the facts file does not match schema version {SCHEMA_VERSION}: {error}"
             ))
         })?;
-        facts
+        if let Some(kind) = facts.kinds.unavailable_with_items() {
+            return Err(FactsInvalid(format!(
+                "kind {kind} is unavailable but lists items"
+            )));
+        }
+        match facts
             .kinds
-            .unavailable_with_items()
-            .map_or(Ok(facts), |kind| {
-                Err(FactsInvalid(format!(
-                    "kind {kind} is unavailable but lists items"
-                )))
-            })
+            .commits
+            .items
+            .iter()
+            .find(|item| !is_utc_time(&item.committed_at))
+        {
+            Some(item) => Err(FactsInvalid(format!(
+                "commit {} has committed_at {:?}, not a UTC time like 2026-12-04T10:15:00Z",
+                item.id, item.committed_at
+            ))),
+            None => Ok(facts),
+        }
     }
 
     /// The JSON Schema (draft 2020-12) of this schema version, as `arz schema` prints it: two
@@ -396,7 +407,56 @@ impl Facts {
     ///
     /// Never for these types; the error is serde's.
     pub fn json_schema() -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(&schemars::schema_for!(Self)).map(|json| json + "\n")
+        let schema = schemars::generate::SchemaSettings::draft2020_12()
+            .with_transform(schemars::transform::RecursiveTransform(as_written))
+            .into_generator()
+            .into_root_schema_for::<Self>();
+        serde_json::to_string_pretty(&schema).map(|json| json + "\n")
+    }
+}
+
+/// Whether `text` is a UTC time as the facts write it: `YYYY-MM-DDTHH:MM:SSZ`.
+fn is_utc_time(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 20
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            10 => *byte == b'T',
+            13 | 16 => *byte == b':',
+            19 => *byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        })
+}
+
+/// Makes the schema describe exactly what arz writes: every field of an object is present (a
+/// field that may be null is written as null, never left out), and an unavailable kind has no
+/// items, as [`Facts::parse`] requires.
+fn as_written(schema: &mut schemars::Schema) {
+    let Some(object) = schema.as_object_mut() else {
+        return;
+    };
+    let unavailable = object
+        .get("properties")
+        .and_then(|properties| properties.get("status"))
+        .and_then(|status| status.get("const"))
+        .is_some_and(|value| value == "unavailable");
+    if let (true, Some(serde_json::Value::Object(properties))) =
+        (unavailable, object.get_mut("properties"))
+    {
+        properties.insert("items".to_owned(), serde_json::json!({ "maxItems": 0 }));
+    }
+    let names: Option<Vec<serde_json::Value>> = object
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+        .map(|properties| {
+            properties
+                .keys()
+                .cloned()
+                .map(serde_json::Value::String)
+                .collect()
+        });
+    if let Some(names) = names {
+        object.insert("required".to_owned(), serde_json::Value::Array(names));
     }
 }
 
@@ -732,7 +792,9 @@ mod tests {
             "schema_version",
             "component",
             "range",
+            "config",
             "cliff",
+            "board",
             "tools",
             "kinds",
         ] {
@@ -741,6 +803,30 @@ mod tests {
                 "{field} not required: {required:?}"
             );
         }
+        let unavailable = &schema["$defs"]["KindOfTaskItem"]["oneOf"][1];
+        assert_eq!(unavailable["properties"]["status"]["const"], "unavailable");
+        assert_eq!(unavailable["properties"]["items"]["maxItems"], 0);
+        assert!(!Facts::json_schema().unwrap().contains("```"));
+    }
+
+    #[test]
+    fn a_commit_time_that_is_not_utc_is_invalid() {
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let mut facts = arbitrary::facts().new_tree(&mut runner).unwrap().current();
+        facts.kinds.commits = super::Kind::produced(vec![
+            arbitrary::commit().new_tree(&mut runner).unwrap().current(),
+        ]);
+        let mut value: serde_json::Value = serde_json::from_str(&facts.to_json().unwrap()).unwrap();
+        value["kinds"]["commits"]["items"][0]["committed_at"] =
+            serde_json::json!("2026-01-01T00:00:00+13:45");
+        let error = Facts::parse(&value.to_string()).unwrap_err();
+        assert!(error.0.contains("not a UTC time"), "{}", error.0);
+    }
+
+    #[test]
+    fn a_version_that_is_not_a_whole_number_says_so() {
+        let error = Facts::parse(r#"{"schema_version": 1.5}"#).unwrap_err();
+        assert!(error.0.contains("not a whole number"), "{}", error.0);
     }
 
     #[test]

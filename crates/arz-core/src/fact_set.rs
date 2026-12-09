@@ -6,11 +6,14 @@
 //!
 //! - a commit's `delivery` by the join of [`Delivery`](crate::Delivery), its `tasks` by union;
 //! - a task's `commits` by union and `on_board` by `or`;
-//! - every other field, which one repository fixes for an id, by the greater value, so two
-//!   observations that disagree still merge the same way in any order.
+//! - every other field by the greater value, so two observations that disagree still merge the
+//!   same way in any order.
 //!
-//! For consecutive linear ranges this gives `facts(a..c) = facts(a..b) ⊕ facts(b..c)`, the law a
-//! sprint note relies on: its facts are the merge of its releases' facts.
+//! For consecutive linear ranges this gives `facts(a..c) = facts(a..b) ⊕ facts(b..c)` for the
+//! ids, the commit fields and `delivery`, which git fixes. Board fields (a task's title, status
+//! and final summary, a decision's status) are read at each range's to-commit and can change
+//! between ranges; the greater value is lawful but not the latest one, so ARZ-4, which reads the
+//! board, orders them by board commit before the law covers them.
 
 use std::collections::{BTreeMap, BTreeSet};
 

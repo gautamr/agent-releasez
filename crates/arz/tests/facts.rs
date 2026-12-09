@@ -645,6 +645,11 @@ mod tests {
                 "components.app.migrations",
                 "ARZ-5",
             ),
+            (
+                "version = 1\n[components.app]\n[[components.app.hints]]\nname = \"keys\"\npaths = [\"src/*\"]\naction = \"Add the keys.\"\n",
+                "components.app.hints",
+                "ARZ-5",
+            ),
         ] {
             let (_dir, repo) = fixture("single");
             with_config(&repo, config);
@@ -754,16 +759,39 @@ mod tests {
         assert_eq!(result["problems"][0]["code"], "ref-not-found");
     }
 
+    // SPEC §7.2: the result file is the caller's to place, so an absolute path (the Action's
+    // $RUNNER_TEMP) is written as given.
     #[test]
-    fn a_result_path_outside_the_working_directory_is_refused() {
-        let (_dir, repo) = fixture("single");
-        let output = arz(&repo)
+    fn an_absolute_result_path_is_written_as_given() {
+        let (dir, repo) = fixture("single");
+        let target = dir.path().join("runner-temp/result.json");
+        arz(&repo)
             .args(single_args())
-            .args(["--result", "../escape.json"])
+            .arg("--result")
+            .arg(&target)
+            .assert()
+            .success();
+        assert_eq!(json(&target)["outcome"], "success");
+    }
+
+    // ARZ-3 AC #8: a panic is caught, exits 5, and still reports and writes a result. The
+    // `debug-panic` command exists only in debug builds, which is what tests run.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_panic_exits_5_with_an_internal_result() {
+        let dir = TestDir::new();
+        let mut command: Command = cargo_bin_cmd!("arz");
+        let output = command
+            .current_dir(dir.path())
+            .args(["debug-panic", "--format", "json", "--result", "result.json"])
             .output()
             .unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        assert!(stderr(&output).contains("--result"));
+        assert_eq!(output.status.code(), Some(5));
+        let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(printed["outcome"], "internal");
+        assert_eq!(printed["exit_code"], 5);
+        assert_eq!(printed["problems"][0]["code"], "internal");
+        assert_eq!(json(&dir.path().join("result.json")), printed);
     }
 
     // SPEC §7.2: --format github prints workflow commands, then the summary line.

@@ -15,5 +15,5 @@ pub mod range;
 
 pub use cliff::Cliff;
 pub use env::EnvSnapshot;
-pub use files::Workspace;
+pub use files::{Workspace, write_file};
 pub use git::Git;
