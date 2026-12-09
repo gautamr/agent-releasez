@@ -1,0 +1,2 @@
+- [ARZ-1 plan review](project_arz1_plan_review.md) — 2026-12-04: two blockers raised, then resolved on re-review; three new SHOULDs open
+- [Review environment](project_review_environment.md) — may lack a shell; read backlog/tasks/*.md directly, say which commands could not run
