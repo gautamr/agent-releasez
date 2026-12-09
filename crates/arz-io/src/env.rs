@@ -33,6 +33,12 @@ impl EnvSnapshot {
         })
     }
 
+    /// The working directory arz was started in.
+    #[must_use]
+    pub fn working_dir(&self) -> &std::path::Path {
+        &self.working_dir
+    }
+
     /// A snapshot with a given working directory, for tests.
     #[must_use]
     pub fn at(working_dir: PathBuf) -> Self {

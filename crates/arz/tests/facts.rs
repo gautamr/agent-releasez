@@ -8,6 +8,7 @@
     reason = "command tests build fixture repositories, read the files arz writes and set PATH"
 )]
 mod tests {
+    use std::collections::BTreeSet;
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -556,5 +557,322 @@ mod tests {
                 .next()
                 .is_none()
         );
+    }
+
+    fn with_config(repo: &Path, config: &str) {
+        std::fs::write(repo.join(".arz.toml"), config).unwrap();
+    }
+
+    fn single_args() -> [&'static str; 4] {
+        ["--from-ref", "v1.0.0", "--to-ref", "v1.1.0"]
+    }
+
+    // ARZ-3 AC #1: arz schema prints the JSON Schema of the facts file, with its version.
+    #[test]
+    fn schema_prints_the_reviewed_json_schema() {
+        let mut command: Command = cargo_bin_cmd!("arz");
+        let output = command.arg("schema").output().unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(output.stdout, expected("schema-v1.json"));
+        let schema: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema"
+        );
+        assert_eq!(schema["properties"]["schema_version"]["maximum"], 1);
+    }
+
+    // ARZ-3 AC #1 and #2: every snapshot is a valid facts file that reads back to itself.
+    #[test]
+    fn every_snapshot_reads_back_to_the_same_bytes() {
+        for name in [
+            "single-v1.0.0..v1.1.0.json",
+            "monorepo-api-start..end.json",
+            "monorepo-web-start..end.json",
+        ] {
+            let bytes = expected(name);
+            let facts =
+                arz_core::facts::Facts::parse(std::str::from_utf8(&bytes).unwrap()).unwrap();
+            assert_eq!(facts.to_json().unwrap().into_bytes(), bytes, "{name}");
+        }
+    }
+
+    // ARZ-3 AC #5: a kind that could not be produced appears with its reason, never omitted.
+    #[test]
+    fn kinds_not_produced_appear_with_their_reason() {
+        let (_dir, repo) = fixture("single");
+        arz(&repo).args(single_args()).assert().success();
+        let facts = json(&repo.join(SINGLE_FACTS));
+        let kinds = facts["kinds"].as_object().unwrap();
+        let names: Vec<&String> = kinds.keys().collect();
+        assert_eq!(
+            names,
+            [
+                "commits",
+                "consumers",
+                "contract",
+                "decisions",
+                "migrations",
+                "tasks"
+            ]
+        );
+        for kind in ["tasks", "decisions", "migrations", "contract"] {
+            assert_eq!(kinds[kind]["status"], "unavailable", "{kind}");
+            assert_eq!(kinds[kind]["reason"], "not-configured", "{kind}");
+            assert_eq!(kinds[kind]["items"], Value::Array(Vec::new()), "{kind}");
+        }
+        assert_eq!(kinds["consumers"]["status"], "produced");
+        assert!(kinds["consumers"].get("reason").is_none());
+    }
+
+    // ARZ-3 AC #5: configuration for a kind this arz cannot build yet is refused, so the
+    // facts never say a configured kind was produced or why it was not when that is untrue.
+    #[test]
+    fn configuration_for_a_kind_not_built_yet_is_a_usage_error() {
+        for (config, key, task) in [
+            (
+                "version = 1\nboard = { path = \"backlog\" }\n",
+                "board",
+                "ARZ-4",
+            ),
+            (
+                "version = 1\n[components.app]\nopenapi = \"openapi.yaml\"\n",
+                "components.app.openapi",
+                "ARZ-5",
+            ),
+            (
+                "version = 1\n[components.app]\nmigrations = [\"db/**\"]\n",
+                "components.app.migrations",
+                "ARZ-5",
+            ),
+        ] {
+            let (_dir, repo) = fixture("single");
+            with_config(&repo, config);
+            let output = arz(&repo).args(single_args()).output().unwrap();
+            assert_eq!(output.status.code(), Some(2), "{config}");
+            let message = stderr(&output);
+            assert!(message.contains("error[config-unsupported]"), "{message}");
+            assert!(message.contains(key) && message.contains(task), "{message}");
+            assert!(!repo.join("release-notes").exists());
+        }
+    }
+
+    // ARZ-3 AC #6: no absolute path, and every time is a git time written in UTC.
+    #[test]
+    fn the_facts_hold_no_absolute_path_and_only_utc_git_times() {
+        let (dir, repo) = fixture("single");
+        arz(&repo)
+            .args(single_args())
+            .env("TZ", "America/St_Johns")
+            .env("LC_ALL", "fr_FR.UTF-8")
+            .assert()
+            .success();
+        let text = std::fs::read_to_string(repo.join(SINGLE_FACTS)).unwrap();
+        assert!(!text.contains(dir.path().to_str().unwrap()));
+        assert!(!text.contains(&std::env::temp_dir().display().to_string()));
+        let facts: Value = serde_json::from_str(&text).unwrap();
+        let times: Vec<&str> = facts["kinds"]["commits"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["committed_at"].as_str().unwrap())
+            .collect();
+        assert_eq!(times.len(), 8);
+        for time in &times {
+            assert_eq!(time.len(), 20, "{time}");
+            assert!(time.ends_with('Z') && time.as_bytes()[10] == b'T', "{time}");
+        }
+        // The fixture's commit times, not the clock: the snapshot was written days earlier.
+        assert_eq!(text.into_bytes(), expected("single-v1.0.0..v1.1.0.json"));
+    }
+
+    // ARZ-3 AC #7: --format json prints one machine-readable result and nothing on stderr.
+    #[test]
+    fn format_json_prints_the_result_of_the_run() {
+        let (_dir, repo) = fixture("single");
+        let output = arz(&repo)
+            .args(single_args())
+            .args(["--format", "json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        assert!(output.stderr.is_empty(), "{}", stderr(&output));
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let keys: Vec<&String> = result.as_object().unwrap().keys().collect();
+        assert_eq!(keys.len(), 8);
+        assert_eq!(result["result_version"], 1);
+        assert_eq!(result["command"], "facts");
+        assert_eq!(result["outcome"], "success");
+        assert_eq!(result["exit_code"], 0);
+        assert_eq!(result["written"], serde_json::json!([SINGLE_FACTS]));
+        assert_eq!(result["counts"]["commits"], 8);
+        assert_eq!(result["counts"]["tasks"], 0);
+        assert_eq!(
+            result["unavailable"],
+            serde_json::json!([
+                { "kind": "tasks", "reason": "not-configured" },
+                { "kind": "decisions", "reason": "not-configured" },
+                { "kind": "migrations", "reason": "not-configured" },
+                { "kind": "contract", "reason": "not-configured" }
+            ])
+        );
+        assert_eq!(result["problems"], serde_json::json!([]));
+        // The counts keep the kind order of SPEC §4.2.
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.find("\"commits\": 8").unwrap() < text.find("\"tasks\": 0").unwrap());
+    }
+
+    // ARZ-3 AC #8: --result writes the JSON result whatever --format is, failures included.
+    #[test]
+    fn result_writes_the_json_result_whatever_the_format() {
+        let (_dir, repo) = fixture("single");
+        let output = arz(&repo)
+            .args(single_args())
+            .args(["--result", "out/arz-result.json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("{SINGLE_FACTS}\n")
+        );
+        let result = json(&repo.join("out/arz-result.json"));
+        assert_eq!(result["outcome"], "success");
+        assert_eq!(result["counts"]["commits"], 8);
+
+        let output = arz(&repo)
+            .args(["--from-ref", "nope", "--to-ref", "v1.1.0"])
+            .args(["--format", "github", "--result", "failed.json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let result = json(&repo.join("failed.json"));
+        assert_eq!(result["outcome"], "usage");
+        assert_eq!(result["exit_code"], 2);
+        assert_eq!(result["written"], serde_json::json!([]));
+        assert_eq!(result["counts"], serde_json::json!({}));
+        assert_eq!(result["problems"][0]["code"], "ref-not-found");
+    }
+
+    #[test]
+    fn a_result_path_outside_the_working_directory_is_refused() {
+        let (_dir, repo) = fixture("single");
+        let output = arz(&repo)
+            .args(single_args())
+            .args(["--result", "../escape.json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(stderr(&output).contains("--result"));
+    }
+
+    // SPEC §7.2: --format github prints workflow commands, then the summary line.
+    #[test]
+    fn format_github_prints_annotations_then_the_summary() {
+        let (_dir, repo) = fixture("single");
+        arz(&repo)
+            .args(single_args())
+            .args(["--format", "github"])
+            .assert()
+            .success()
+            .stdout("arz facts: success (exit 0)\n")
+            .stderr("");
+        let output = arz(&repo)
+            .args([
+                "--from-ref",
+                "rebased",
+                "--to-ref",
+                "v1.1.0",
+                "--format",
+                "github",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert!(
+            lines[0].starts_with("::warning title=arz diverged-range::"),
+            "{stdout}"
+        );
+        assert_eq!(lines[1], "arz facts: success (exit 0)");
+    }
+
+    // ARZ-3: commits the configured pushed ref reaches are `pushed`, the others `committed`.
+    #[test]
+    fn the_pushed_ref_decides_which_commits_are_pushed() {
+        let (_dir, repo) = fixture("single");
+        let reached = git(&repo, &["rev-parse", "v1.1.0~3"]);
+        git(&repo, &["update-ref", "refs/remotes/origin/main", &reached]);
+        with_config(
+            &repo,
+            "version = 1\npushed = \"refs/remotes/origin/main\"\n",
+        );
+        arz(&repo).args(single_args()).assert().success();
+        let written = std::fs::read_dir(repo.join("release-notes/default"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+            .join("facts.json");
+        let facts = json(&written);
+        assert_eq!(facts["range"]["pushed"]["ref"], "refs/remotes/origin/main");
+        assert_eq!(facts["range"]["pushed"]["commit"], reached.as_str());
+        let pushed: BTreeSet<String> = git(&repo, &["rev-list", &reached, "^v1.0.0"])
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(pushed.len(), 4);
+        for item in facts["kinds"]["commits"]["items"].as_array().unwrap() {
+            let id = item["id"].as_str().unwrap();
+            let expected = if pushed.contains(id) {
+                "pushed"
+            } else {
+                "committed"
+            };
+            assert_eq!(item["delivery"], expected, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_pushed_ref_that_does_not_resolve_is_a_problem_with_the_surroundings() {
+        let (_dir, repo) = fixture("single");
+        with_config(
+            &repo,
+            "version = 1\npushed = \"refs/remotes/origin/main\"\n",
+        );
+        let output = arz(&repo).args(single_args()).output().unwrap();
+        assert_eq!(output.status.code(), Some(3));
+        let message = stderr(&output);
+        assert!(message.contains("error[pushed-missing]"), "{message}");
+        assert!(
+            message.contains("git fetch origin +refs/heads/main:refs/remotes/origin/main"),
+            "{message}"
+        );
+    }
+
+    // ARZ-3 AC #3 on real history: facts(a..c) = facts(a..b) ⊕ facts(b..c) for linear ranges.
+    #[test]
+    fn consecutive_ranges_merge_to_the_facts_of_the_whole_range() {
+        use arz_core::fact_set::FactSet;
+        use arz_core::facts::Facts;
+
+        let (_dir, repo) = fixture("single");
+        let facts_of = |from: &str, to: &str| {
+            let output = arz(&repo)
+                .args(["--from-ref", from, "--to-ref", to, "--format", "json"])
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(0), "{from}..{to}");
+            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let path = repo.join(result["written"][0].as_str().unwrap());
+            FactSet::of(&Facts::parse(&std::fs::read_to_string(path).unwrap()).unwrap())
+        };
+        let whole = facts_of("v1.0.0", "v1.1.0");
+        let first = facts_of("v1.0.0", "v1.1.0~3");
+        let second = facts_of("v1.1.0~3", "v1.1.0");
+        assert!(!first.commits().is_empty() && !second.commits().is_empty());
+        assert_eq!(first.merge(second), whole);
     }
 }

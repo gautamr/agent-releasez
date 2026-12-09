@@ -3,10 +3,11 @@ id: ARZ-3
 title: >-
   Write the facts file with a documented, versioned JSON schema: arz facts and
   arz schema
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-04T17:49:00Z'
+updated_date: '2026-12-09T16:44:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -33,6 +34,23 @@ The facts file is the only input every writer sees, so it carries its own schema
 - [ ] #7 --format json prints a machine-readable result of the run (paths written, counts, kinds not produced) that a workflow can read (command test)
 - [ ] #8 --result <path> writes the JSON result of SPEC §7.2 whatever --format is, and a panic is caught and exits 5 (command tests, SPEC §7.1)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Core (arz-core):
+1. facts.rs: complete schema v1 (SPEC §4.2) with Serialize and Deserialize: range.pushed, board, End.source and Delivery as closed enums, Kind as status produced | unavailable{reason} flattened before items, every item type (commits gain tasks and delivery; tasks, decisions, migrations, contract, consumers typed now so the schema is whole). Facts::parse checks schema_version (another version: facts-invalid, exit 2, naming both) and that an unavailable kind has no items.
+2. schema: JSON Schema draft 2020-12 derived from the types with schemars 1.2.3 (MIT), so it cannot drift; snapshot fixtures/expected/schema-v1.json, reviewed on change.
+3. fact_set.rs: FactSet keyed by commit, task and decision id; merge = union, an entry for one key merged as a product of its parts (Delivery join, id lists union, on_board or, fixed fields by max); proptest laws (associative, commutative, idempotent, empty identity) and a fixture test facts(a..c) = facts(a..b) ⊕ facts(b..c); algebra.md row.
+4. result.rs: the JSON result of §7.2 (result_version 1) and the github annotation encoding.
+IO and binary:
+5. range.pushed: the configured pushed ref resolved; part of the shallow check; unresolved: pushed-missing, exit 3 with the fetch; delivery pushed for range commits reachable from it, else committed.
+6. Kinds: without board, tasks and decisions unavailable not-configured; without migrations or openapi, those not-configured; consumers produced. A configured board, openapi, migrations or hints is config-unsupported (exit 2) naming ARZ-4 or ARZ-5, so facts never claim a kind arz cannot yet build; SPEC §3.1 says so.
+7. arz facts --format text|json|github and --result <path>; arz schema; a panic hook maps to exit 5; exit precedence 5,2,3,4,1,0.
+Tests first: core unit and property tests, command tests per criterion, snapshots updated after review, two runs at different paths, TZ and LC_ALL give the same bytes and hold neither path.
+AC4: cargo tree recorded in notes.
+Risks: schemars output for flattened tagged enums; snapshot churn (all three expected files change).
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

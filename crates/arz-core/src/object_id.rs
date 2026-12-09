@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-use serde::Serialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// A full git object id: 40 lowercase hex digits (SHA-1) or 64 (SHA-256).
 ///
@@ -14,9 +15,23 @@ use serde::Serialize;
 /// assert!(ObjectId::parse("0123456").is_none());
 /// assert!(ObjectId::parse("0123456789ABCDEF0123456789ABCDEF01234567").is_none());
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema)]
 #[serde(transparent)]
-pub struct ObjectId(String);
+#[schemars(
+    description = "A full git object id: 40 lowercase hex digits, or 64 in a SHA-256 repository"
+)]
+pub struct ObjectId(#[schemars(pattern(r"^([0-9a-f]{40}|[0-9a-f]{64})$"))] String);
+
+/// Reading an id checks it as [`ObjectId::parse`] does, so a facts file cannot carry a short,
+/// uppercase or malformed id.
+impl<'de> Deserialize<'de> for ObjectId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).ok_or_else(|| {
+            serde::de::Error::custom(format!("{text:?} is not a full, lowercase git object id"))
+        })
+    }
+}
 
 impl ObjectId {
     /// Parses a full, lowercase object id; anything else is `None`.

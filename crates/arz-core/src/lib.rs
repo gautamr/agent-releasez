@@ -9,12 +9,15 @@
 //! Values that combine do so through a named algebraic structure whose laws are tested beside
 //! it; `docs/algebra.md` lists them.
 
+#[cfg(test)]
+mod arbitrary;
 pub mod cliff;
 pub mod component;
 pub mod config;
 mod contract;
 pub mod conventional;
 mod delivery;
+pub mod fact_set;
 pub mod facts;
 pub mod git_output;
 #[cfg(test)]
@@ -22,6 +25,7 @@ mod laws;
 mod object_id;
 pub mod problem;
 pub mod range;
+pub mod result;
 mod text;
 mod time;
 

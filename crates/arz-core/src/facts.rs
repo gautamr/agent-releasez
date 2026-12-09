@@ -1,14 +1,19 @@
-//! The facts file (SPEC §4.2). ARZ-2 writes the component, the range, the configuration files
-//! and the commits kind; ARZ-3 completes schema version 1 (the other kinds, `range.pushed`,
-//! `delivery`) and adds `arz schema`.
+//! The facts file, schema version 1 (SPEC §4.2): every field, in the order the specification
+//! lists them, and the parser that reads the file back. Every closed set of values (`status`,
+//! `reason`, `source`, `shape`, `delivery`, `impact`, `level`) is an enum, so a value outside it
+//! can neither be written nor read.
 
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Serialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use crate::ObjectId;
 use crate::cliff;
+use crate::contract::Impact;
 use crate::conventional;
+use crate::delivery::Delivery;
 use crate::git_output::{CommitObject, Unreadable};
 use crate::range::{Range, Shape};
 use crate::text::{clean, untrusted_text};
@@ -17,85 +22,181 @@ use crate::time::rfc3339_utc;
 /// The facts file's schema version.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// The facts for one range and component. Fields serialise in the order SPEC §4.2 lists them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// The facts for one range and component.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(title = "agent-releasez facts file, schema version 1")]
 pub struct Facts {
-    /// Always [`SCHEMA_VERSION`].
+    /// Always 1 in this version.
+    #[schemars(range(min = 1, max = 1))]
     pub schema_version: u32,
     /// The component the facts cover.
     pub component: ComponentFacts,
     /// The range and how each end was found.
     pub range: RangeFacts,
-    /// The configuration file read, or `None` without one.
+    /// The configuration file read; null when none was read.
     pub config: Option<FileFacts>,
-    /// The git-cliff configuration used; `path` is `None` for arz's default.
+    /// The git-cliff configuration that classified the commits; `path` is null for arz's
+    /// embedded default.
     pub cliff: FileFacts,
-    /// The pinned versions of the tools that ran.
+    /// The board read; null without a board.
+    pub board: Option<BoardFacts>,
+    /// The pinned versions of the tools that ran; a tool that did not run is absent.
     pub tools: BTreeMap<String, String>,
-    /// The delta kinds.
+    /// Every delta kind, produced or not.
     pub kinds: Kinds,
 }
 
 /// `component` in the facts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ComponentFacts {
-    /// Its name.
+    /// Its name in the configuration.
     pub name: String,
     /// Its path prefix; `""` for the whole repository.
     pub path: String,
 }
 
+/// How one end of the range was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Source {
+    /// A ref given as a flag.
+    Ref,
+    /// A release tag (ARZ-9).
+    Release,
+    /// A sprint tag (ARZ-9).
+    Sprint,
+    /// A deploy tag (ARZ-7).
+    DeployTag,
+    /// An endpoint that reports the running commit (ARZ-7).
+    Endpoint,
+    /// The deploy tag of an uploaded build (ARZ-7).
+    Build,
+}
+
 /// One end of the range.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct End {
-    /// The flag value the end came from.
+    /// The flag value for `ref`; the tag name for `release`, `sprint`, `deploy-tag` and
+    /// `build`; the URL for `endpoint`.
     #[serde(rename = "ref")]
     pub reference: String,
     /// The resolved commit.
     pub commit: ObjectId,
-    /// How it was found; `ref` until anchors (ARZ-7) and sprints (ARZ-9) add sources.
-    pub source: &'static str,
+    /// How the end was found.
+    pub source: Source,
+}
+
+/// The configured `pushed` ref and the commit it resolved to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PushedFacts {
+    /// The ref, as configured.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The commit it resolved to.
+    pub commit: ObjectId,
 }
 
 /// `range` in the facts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RangeFacts {
-    /// The from end.
+    /// The from end, excluded from the range.
     pub from: End,
-    /// The to end.
+    /// The to end, included in the range.
     pub to: End,
     /// How the ends relate.
     pub shape: Shape,
     /// Set only for a diverged range whose histories share a commit.
     pub merge_base: Option<ObjectId>,
-    /// Commits in `to..from`.
+    /// The number of commits in `to..from`; 0 for a linear range.
     pub dropped: usize,
-    /// The environment whose anchor gave `to`; none until ARZ-7.
+    /// The environment whose anchor gave `to`, if any.
     pub environment: Option<String>,
+    /// The configured `pushed` ref; null when none is configured.
+    pub pushed: Option<PushedFacts>,
 }
 
 /// A file the facts depend on: its repository-relative path and git blob id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FileFacts {
-    /// The path, or `None` for a file embedded in arz.
+    /// The path, or null for a file embedded in arz.
     pub path: Option<String>,
     /// The git blob id of its bytes.
     pub blob: ObjectId,
 }
 
-/// The delta kinds; ARZ-2 produces commits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// The board the tasks and decisions were read from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BoardFacts {
+    /// The configured repository label, or null for this repository.
+    pub repository: Option<String>,
+    /// The board folder inside its repository.
+    pub path: String,
+    /// The commit the board was read at.
+    pub commit: ObjectId,
+}
+
+/// Every delta kind. None is ever omitted (SPEC §4.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Kinds {
     /// The commits of the range that belong to the component.
     pub commits: Kind<CommitItem>,
+    /// The tasks named in commit messages.
+    pub tasks: Kind<TaskItem>,
+    /// The decisions added in the range.
+    pub decisions: Kind<DecisionItem>,
+    /// The files added under a migrations folder.
+    pub migrations: Kind<MigrationItem>,
+    /// The API contract changes between the two refs.
+    pub contract: Kind<ContractItem>,
+    /// What consumers must do, from path hints and contract changes.
+    pub consumers: Kind<ConsumerItem>,
 }
 
-/// One delta kind with its items.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Why a kind could not be produced.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Reason {
+    /// The configuration names no board, `openapi` file or migrations folder for it.
+    NotConfigured,
+    /// The `OpenAPI` file is missing at one of the two refs.
+    NoOpenapiFile,
+}
+
+impl Reason {
+    /// The reason as written.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NotConfigured => "not-configured",
+            Self::NoOpenapiFile => "no-openapi-file",
+        }
+    }
+}
+
+/// Whether a kind was produced. `reason` exists only when it was not, so an unavailable kind
+/// without a reason cannot be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "status", rename_all = "kebab-case")]
+pub enum Availability {
+    /// The items were gathered, possibly none.
+    Produced,
+    /// The repository content does not allow the kind.
+    Unavailable {
+        /// Why.
+        reason: Reason,
+    },
+}
+
+/// One delta kind: whether it was produced, and its items in canonical order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "KindOf{T}")]
 pub struct Kind<T> {
-    /// `produced`.
-    pub status: &'static str,
-    /// The items, in canonical order.
+    /// `status`, and `reason` when unavailable.
+    #[serde(flatten)]
+    pub availability: Availability,
+    /// The items; always empty when unavailable.
     pub items: Vec<T>,
 }
 
@@ -104,36 +205,266 @@ impl<T> Kind<T> {
     #[must_use]
     pub const fn produced(items: Vec<T>) -> Self {
         Self {
-            status: "produced",
+            availability: Availability::Produced,
             items,
+        }
+    }
+
+    /// A kind that could not be produced, for `reason`.
+    #[must_use]
+    pub const fn unavailable(reason: Reason) -> Self {
+        Self {
+            availability: Availability::Unavailable { reason },
+            items: Vec::new(),
         }
     }
 }
 
 /// A commit in the facts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CommitItem {
     /// The commit id.
     pub id: ObjectId,
-    /// Committer time, UTC, RFC 3339.
+    /// Committer time, in UTC, as RFC 3339 with seconds and `Z`.
+    #[schemars(pattern(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))]
     pub committed_at: String,
-    /// The Conventional Commit type, lowercase, or `None`.
+    /// The Conventional Commit type, lowercase, or null.
     #[serde(rename = "type")]
     pub kind: Option<String>,
-    /// The Conventional Commit scope.
+    /// The Conventional Commit scope, or null.
     pub scope: Option<String>,
-    /// Marked breaking.
+    /// Marked breaking with `!` or a `BREAKING CHANGE` footer.
     pub breaking: bool,
     /// The description of a Conventional Commit, otherwise the subject line.
     pub summary: String,
-    /// The breaking-change footer.
+    /// The breaking-change footer, or null.
     pub breaking_note: Option<String>,
-    /// The git-cliff group.
+    /// The git-cliff group, or null when git-cliff gave none.
     pub group: Option<String>,
+    /// The task ids found in the message, in byte order.
+    pub tasks: Vec<String>,
+    /// How far the commit has travelled.
+    pub delivery: Delivery,
+}
+
+/// A task named in a commit message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskItem {
+    /// The task id, in the board's case.
+    pub id: String,
+    /// Its title; null when it is not on the board.
+    pub title: Option<String>,
+    /// Its status; null when it is not on the board.
+    pub status: Option<String>,
+    /// The final summary of a task that reached Done, or null.
+    pub final_summary: Option<String>,
+    /// The commits of the range that name it, in byte order.
+    pub commits: Vec<ObjectId>,
+    /// Whether the board holds it.
+    pub on_board: bool,
+}
+
+/// A decision added in the range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DecisionItem {
+    /// The decision id.
+    pub id: String,
+    /// Its title.
+    pub title: String,
+    /// Its status.
+    pub status: String,
+    /// The first commit of the range that added it, or null (SPEC §4.1).
+    pub commit: Option<ObjectId>,
+}
+
+/// A file added under a migrations folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MigrationItem {
+    /// The repository-relative path.
+    pub path: String,
+    /// The first commit of the range that added it, or null (SPEC §4.1).
+    pub commit: Option<ObjectId>,
+}
+
+/// How oasdiff rates a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    /// oasdiff's `ERR`.
+    Error,
+    /// oasdiff's `WARN`.
+    Warning,
+    /// oasdiff's `INFO`.
+    Info,
+}
+
+/// An API contract change between the two refs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ContractItem {
+    /// The oasdiff rule id.
+    pub id: String,
+    /// `breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`.
+    pub impact: Impact,
+    /// The level oasdiff reports.
+    pub level: Level,
+    /// The operation, for example `GET /v1/items`, or null.
+    pub operation: Option<String>,
+    /// oasdiff's text.
+    pub text: String,
+    /// The commits of the range that changed the file, in byte order.
+    pub commits: Vec<ObjectId>,
+}
+
+/// What consumers must do, from a path hint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConsumerItem {
+    /// The hint's name; `contract` and `migrations` for the implicit hints.
+    pub hint: String,
+    /// What to do.
+    pub action: String,
+    /// The audiences the hint is for.
+    pub audiences: Vec<String>,
+    /// The changed paths that matched, in byte order.
+    pub paths: Vec<String>,
+    /// The commits that changed them, in byte order.
+    pub commits: Vec<ObjectId>,
+}
+
+/// A facts file that cannot be read: not JSON, not the schema, or another schema version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FactsInvalid(pub String);
+
+impl Facts {
+    /// The file's bytes: UTF-8 JSON, two-space indentation, `\n` line endings and a final
+    /// newline. Text in the facts was cleaned of control and format characters, so the encoder
+    /// escapes only `"`, `\` and `\n`.
+    ///
+    /// # Errors
+    ///
+    /// Never for these types; the error is serde's.
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self).map(|json| json + "\n")
+    }
+
+    /// Reads a facts file of this schema version. Fields this version does not know are
+    /// ignored (SPEC §4.2, versioning rule).
+    ///
+    /// # Errors
+    ///
+    /// Text that is not JSON, a `schema_version` other than [`SCHEMA_VERSION`] (the message
+    /// names both), a document that does not match the schema, or an unavailable kind with
+    /// items.
+    pub fn parse(text: &str) -> Result<Self, FactsInvalid> {
+        #[derive(Deserialize)]
+        struct Version {
+            schema_version: Option<u64>,
+        }
+        let version: Version = serde_json::from_str(text)
+            .map_err(|error| FactsInvalid(format!("the facts file is not JSON: {error}")))?;
+        match version.schema_version {
+            Some(found) if found == u64::from(SCHEMA_VERSION) => {}
+            Some(found) => {
+                return Err(FactsInvalid(format!(
+                    "the facts file has schema version {found}, and this arz reads version {SCHEMA_VERSION} only; write it again with this arz"
+                )));
+            }
+            None => {
+                return Err(FactsInvalid(
+                    "the facts file has no schema_version".to_owned(),
+                ));
+            }
+        }
+        let facts: Self = serde_json::from_str(text).map_err(|error| {
+            FactsInvalid(format!(
+                "the facts file does not match schema version {SCHEMA_VERSION}: {error}"
+            ))
+        })?;
+        facts
+            .kinds
+            .unavailable_with_items()
+            .map_or(Ok(facts), |kind| {
+                Err(FactsInvalid(format!(
+                    "kind {kind} is unavailable but lists items"
+                )))
+            })
+    }
+
+    /// The JSON Schema (draft 2020-12) of this schema version, as `arz schema` prints it: two
+    /// spaces, `\n` and a final newline.
+    ///
+    /// # Errors
+    ///
+    /// Never for these types; the error is serde's.
+    pub fn json_schema() -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(&schemars::schema_for!(Self)).map(|json| json + "\n")
+    }
+}
+
+impl Kinds {
+    /// The name, availability and item count of every kind, in the order of SPEC §4.2.
+    #[must_use]
+    pub fn summary(&self) -> [(&'static str, Availability, usize); 6] {
+        [
+            (
+                "commits",
+                self.commits.availability,
+                self.commits.items.len(),
+            ),
+            ("tasks", self.tasks.availability, self.tasks.items.len()),
+            (
+                "decisions",
+                self.decisions.availability,
+                self.decisions.items.len(),
+            ),
+            (
+                "migrations",
+                self.migrations.availability,
+                self.migrations.items.len(),
+            ),
+            (
+                "contract",
+                self.contract.availability,
+                self.contract.items.len(),
+            ),
+            (
+                "consumers",
+                self.consumers.availability,
+                self.consumers.items.len(),
+            ),
+        ]
+    }
+
+    fn unavailable_with_items(&self) -> Option<&'static str> {
+        self.summary()
+            .into_iter()
+            .find(|(_, availability, count)| {
+                matches!(availability, Availability::Unavailable { .. }) && *count > 0
+            })
+            .map(|(name, _, _)| name)
+    }
+}
+
+/// The canonical order of task and decision ids: the prefix by bytes, then the number after the
+/// last `-` numerically, so `ARZ-2` comes before `ARZ-10`. An id without a number after a `-`
+/// sorts by its bytes.
+#[must_use]
+pub fn id_order(a: &str, b: &str) -> Ordering {
+    fn split(id: &str) -> (&str, Option<u64>) {
+        id.rsplit_once('-')
+            .and_then(|(prefix, number)| number.parse().ok().map(|number| (prefix, Some(number))))
+            .unwrap_or((id, None))
+    }
+    let (a_prefix, a_number) = split(a);
+    let (b_prefix, b_number) = split(b);
+    a_prefix
+        .cmp(b_prefix)
+        .then(a_number.cmp(&b_number))
+        .then_with(|| a.cmp(b))
 }
 
 /// The commit items for `objects`, in canonical order: committer time, then id. Each commit
-/// takes its group from `groups`; a commit git-cliff skipped has none.
+/// takes its group from `groups` (a commit git-cliff skipped has none) and is `pushed` when it is
+/// in `pushed`, otherwise `committed`. No message is searched for task ids without a board.
 ///
 /// # Errors
 ///
@@ -141,6 +472,7 @@ pub struct CommitItem {
 pub fn commit_items(
     objects: Vec<CommitObject>,
     groups: &BTreeMap<ObjectId, Option<String>>,
+    pushed: &BTreeSet<ObjectId>,
 ) -> Result<Vec<CommitItem>, Unreadable> {
     let mut objects = objects;
     objects.sort_by(|a, b| (a.committed_at, &a.id).cmp(&(b.committed_at, &b.id)));
@@ -157,6 +489,11 @@ pub fn commit_items(
             let parsed = conventional::parse(&message);
             let subject = message.lines().next().unwrap_or_default().trim_end();
             let group = groups.get(&object.id).cloned().flatten();
+            let delivery = if pushed.contains(&object.id) {
+                Delivery::Pushed
+            } else {
+                Delivery::Committed
+            };
             Ok(match parsed {
                 Some(parsed) => CommitItem {
                     id: object.id,
@@ -167,6 +504,8 @@ pub fn commit_items(
                     summary: clean(&parsed.description),
                     breaking_note: parsed.breaking_note.as_deref().map(clean),
                     group,
+                    tasks: Vec::new(),
+                    delivery,
                 },
                 None => CommitItem {
                     id: object.id,
@@ -177,6 +516,8 @@ pub fn commit_items(
                     summary: clean(subject),
                     breaking_note: None,
                     group,
+                    tasks: Vec::new(),
+                    delivery,
                 },
             })
         })
@@ -184,38 +525,35 @@ pub fn commit_items(
 }
 
 impl RangeFacts {
-    /// The range part of the facts, with both ends found from flags.
+    /// The range part of the facts, with both ends found from flags and the configured
+    /// `pushed` ref, if any, with its commit.
     #[must_use]
-    pub fn from_refs(range: &Range, from_ref: &str, to_ref: &str) -> Self {
+    pub fn from_refs(
+        range: &Range,
+        from_ref: &str,
+        to_ref: &str,
+        pushed: Option<(&str, ObjectId)>,
+    ) -> Self {
         Self {
             from: End {
                 reference: untrusted_text(from_ref.as_bytes()),
                 commit: range.from.clone(),
-                source: "ref",
+                source: Source::Ref,
             },
             to: End {
                 reference: untrusted_text(to_ref.as_bytes()),
                 commit: range.to.clone(),
-                source: "ref",
+                source: Source::Ref,
             },
             shape: range.shape,
             merge_base: range.merge_base.clone(),
             dropped: range.dropped,
             environment: None,
+            pushed: pushed.map(|(reference, commit)| PushedFacts {
+                reference: untrusted_text(reference.as_bytes()),
+                commit,
+            }),
         }
-    }
-}
-
-impl Facts {
-    /// The file's bytes: UTF-8 JSON, two-space indentation, `\n` line endings and a final
-    /// newline. Text in the facts was cleaned of control and format characters, so the encoder
-    /// escapes only `"`, `\` and `\n`.
-    ///
-    /// # Errors
-    ///
-    /// Never for these types; the error is serde's.
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self).map(|json| json + "\n")
     }
 }
 
@@ -227,11 +565,16 @@ pub fn tools_with_cliff() -> BTreeMap<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::cmp::Ordering;
+    use std::collections::{BTreeMap, BTreeSet};
 
-    use super::commit_items;
-    use crate::ObjectId;
+    use proptest::prelude::*;
+    use proptest::strategy::ValueTree;
+
+    use super::{Facts, commit_items, id_order};
+    use crate::arbitrary;
     use crate::git_output::CommitObject;
+    use crate::{Delivery, ObjectId};
 
     fn id(n: u8) -> ObjectId {
         ObjectId::parse(&format!("{n:040x}")).unwrap()
@@ -253,7 +596,7 @@ mod tests {
             object(1, 20, "fix(api)!: drop v1\n\nBREAKING CHANGE: v1 is gone"),
         ];
         let groups = BTreeMap::from([(id(1), Some("Bug Fixes".to_owned())), (id(3), None)]);
-        let items = commit_items(objects, &groups).unwrap();
+        let items = commit_items(objects, &groups, &BTreeSet::new()).unwrap();
         let order: Vec<_> = items.iter().map(|item| item.id.clone()).collect();
         assert_eq!(order, [id(2), id(1), id(3)]);
         assert_eq!(items[0].summary, "random\u{FFFD}[2J message");
@@ -264,5 +607,150 @@ mod tests {
         assert!(items[1].breaking);
         assert_eq!(items[1].group.as_deref(), Some("Bug Fixes"));
         assert_eq!(items[2].summary, "Merge branch 'side'");
+    }
+
+    #[test]
+    fn a_commit_is_pushed_only_when_the_pushed_ref_reaches_it() {
+        let objects = vec![object(1, 10, "feat: a\n"), object(2, 20, "feat: b\n")];
+        let pushed = BTreeSet::from([id(1)]);
+        let items = commit_items(objects, &BTreeMap::new(), &pushed).unwrap();
+        let delivery: Vec<_> = items.iter().map(|item| item.delivery).collect();
+        assert_eq!(delivery, [Delivery::Pushed, Delivery::Committed]);
+        assert!(items.iter().all(|item| item.tasks.is_empty()));
+    }
+
+    #[test]
+    fn ids_order_by_prefix_then_number() {
+        let mut ids = vec![
+            "ARZ-10",
+            "ARZ-2",
+            "ABC-3",
+            "ARZ-1",
+            "decision-12",
+            "decision-2",
+        ];
+        ids.sort_by(|a, b| id_order(a, b));
+        assert_eq!(
+            ids,
+            [
+                "ABC-3",
+                "ARZ-1",
+                "ARZ-2",
+                "ARZ-10",
+                "decision-2",
+                "decision-12"
+            ]
+        );
+        assert_eq!(id_order("x", "x"), Ordering::Equal);
+    }
+
+    #[test]
+    fn another_schema_version_names_both_versions() {
+        let error = Facts::parse(r#"{"schema_version": 2}"#).unwrap_err();
+        assert!(error.0.contains("schema version 2"), "{}", error.0);
+        assert!(error.0.contains("version 1"), "{}", error.0);
+    }
+
+    proptest! {
+        // AC #2: parse(print(f)) = f.
+        #[test]
+        fn facts_round_trip_through_their_json(facts in arbitrary::facts()) {
+            let json = facts.to_json().unwrap();
+            prop_assert_eq!(Facts::parse(&json).unwrap(), facts);
+        }
+
+        #[test]
+        fn printing_ends_with_one_newline_and_uses_no_carriage_return(facts in arbitrary::facts()) {
+            let json = facts.to_json().unwrap();
+            let well_formed = json.ends_with("}\n") && !json.contains('\r');
+            prop_assert!(well_formed);
+        }
+    }
+
+    #[test]
+    fn an_unavailable_kind_with_items_is_invalid() {
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let facts = arbitrary::facts().new_tree(&mut runner).unwrap().current();
+        let mut value: serde_json::Value = serde_json::from_str(&facts.to_json().unwrap()).unwrap();
+        value["kinds"]["tasks"] = serde_json::json!({
+            "status": "unavailable",
+            "reason": "not-configured",
+            "items": [{"id": "ARZ-1", "title": null, "status": null, "final_summary": null, "commits": [], "on_board": false}]
+        });
+        let error = Facts::parse(&value.to_string()).unwrap_err();
+        assert!(error.0.contains("tasks is unavailable"), "{}", error.0);
+    }
+
+    #[test]
+    fn unknown_fields_are_ignored_and_malformed_ids_rejected() {
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let facts = arbitrary::facts().new_tree(&mut runner).unwrap().current();
+        let mut value: serde_json::Value = serde_json::from_str(&facts.to_json().unwrap()).unwrap();
+        value["a_later_optional_field"] = serde_json::json!(true);
+        assert_eq!(Facts::parse(&value.to_string()).unwrap(), facts);
+        value["cliff"]["blob"] = serde_json::json!("ABC");
+        assert!(
+            Facts::parse(&value.to_string())
+                .unwrap_err()
+                .0
+                .contains("object id")
+        );
+    }
+
+    #[test]
+    fn an_unavailable_kind_is_written_with_its_reason_before_its_items() {
+        let kind: super::Kind<super::TaskItem> =
+            super::Kind::unavailable(super::Reason::NotConfigured);
+        assert_eq!(
+            serde_json::to_string(&kind).unwrap(),
+            r#"{"status":"unavailable","reason":"not-configured","items":[]}"#
+        );
+        let produced: super::Kind<super::TaskItem> = super::Kind::produced(Vec::new());
+        assert_eq!(
+            serde_json::to_string(&produced).unwrap(),
+            r#"{"status":"produced","items":[]}"#
+        );
+    }
+
+    #[test]
+    fn the_schema_is_draft_2020_12_and_pins_the_version() {
+        let schema: serde_json::Value =
+            serde_json::from_str(&Facts::json_schema().unwrap()).unwrap();
+        assert_eq!(
+            schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema"
+        );
+        assert_eq!(schema["properties"]["schema_version"]["minimum"], 1);
+        assert_eq!(schema["properties"]["schema_version"]["maximum"], 1);
+        let required: Vec<&str> = schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        for field in [
+            "schema_version",
+            "component",
+            "range",
+            "cliff",
+            "tools",
+            "kinds",
+        ] {
+            assert!(
+                required.contains(&field),
+                "{field} not required: {required:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_without_a_version_or_not_json_is_invalid() {
+        assert!(
+            Facts::parse("{}")
+                .unwrap_err()
+                .0
+                .contains("no schema_version")
+        );
+        assert!(Facts::parse("nope").unwrap_err().0.contains("not JSON"));
     }
 }

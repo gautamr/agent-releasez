@@ -17,21 +17,48 @@ use crate::git::Git;
 /// A ref that does not resolve (`ref-not-found`, or `shallow-history` or `tags-missing` when the
 /// clone lacks history or tags), a walk across the shallow boundary, or git failing.
 pub fn resolve(git: &Git, from_ref: &str, to_ref: &str) -> Result<Range, Problem> {
+    resolve_with_pushed(git, from_ref, to_ref, None).map(|(range, _)| range)
+}
+
+/// [`resolve`], with the configured `pushed` ref (SPEC §3.1) resolved too and its walk part of
+/// the shallow check. Returns the range and the commit `pushed` resolved to.
+///
+/// # Errors
+///
+/// Those of [`resolve`], and `pushed-missing` when the configured ref does not resolve: arz
+/// never treats it as unset, since that would call pushed commits merely committed.
+pub fn resolve_with_pushed(
+    git: &Git,
+    from_ref: &str,
+    to_ref: &str,
+    pushed_ref: Option<&str>,
+) -> Result<(Range, Option<ObjectId>), Problem> {
     let shallow = git.shallow_commits()?;
     let from = end(git, from_ref, &shallow)?;
     let to = end(git, to_ref, &shallow)?;
     // After the refs: a usage problem comes before one with the surroundings (SPEC §7.1).
     git.refuse_grafts()?;
+    let pushed = pushed_ref
+        .map(|reference| pushed_end(git, reference))
+        .transpose()?;
+    let tips: Vec<&ObjectId> = [Some(&from), Some(&to), pushed.as_ref()]
+        .into_iter()
+        .flatten()
+        .collect();
     let reachable = if shallow.is_empty() {
         BTreeSet::new()
     } else {
-        git.reachable(&[&from, &to])?
+        git.reachable(&tips)?
     };
     if range::crosses_shallow_boundary(&reachable, &shallow) {
+        let ends = pushed_ref.map_or_else(
+            || format!("{from_ref} or {to_ref}"),
+            |pushed| format!("{from_ref}, {to_ref} or {pushed}"),
+        );
         return Err(Problem::error(
             Code::ShallowHistory,
             format!(
-                "the clone is shallow and history behind {from_ref} or {to_ref} is cut off, so the range could come out longer or shorter than it is; {FETCH_HISTORY}"
+                "the clone is shallow and history behind {ends} is cut off, so the range could come out longer or shorter than it is; {FETCH_HISTORY}"
             ),
         ));
     }
@@ -41,7 +68,48 @@ pub fn resolve(git: &Git, from_ref: &str, to_ref: &str) -> Result<Range, Problem
         Shape::Diverged => git.merge_bases(&from, &to)?,
         Shape::Linear | Shape::Rollback => BTreeSet::new(),
     };
-    Ok(Range::new(from, to, forward, &backward, &merge_bases))
+    Ok((
+        Range::new(from, to, forward, &backward, &merge_bases),
+        pushed,
+    ))
+}
+
+/// The commits of `range` that `pushed` reaches: those it records as `pushed`.
+///
+/// # Errors
+///
+/// git fails or prints what arz cannot read.
+pub fn pushed_commits(
+    git: &Git,
+    range: &Range,
+    pushed: &ObjectId,
+) -> Result<BTreeSet<ObjectId>, Problem> {
+    if range.commits.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let reached = git.rev_list(pushed, &range.from)?;
+    Ok(range.commits.intersection(&reached).cloned().collect())
+}
+
+fn pushed_end(git: &Git, reference: &str) -> Result<ObjectId, Problem> {
+    git.resolve_commit(reference)?.ok_or_else(|| {
+        let shown = arz_core::untrusted_text(reference.as_bytes());
+        let fetch = shown
+            .strip_prefix("refs/remotes/")
+            .and_then(|rest| rest.split_once('/'))
+            .map_or_else(
+                || format!("fetch {shown:?}"),
+                |(remote, branch)| {
+                    format!("run `git fetch {remote} +refs/heads/{branch}:refs/remotes/{remote}/{branch}`")
+                },
+            );
+        Problem::error(
+            Code::PushedMissing,
+            format!(
+                "the configured pushed ref {shown:?} does not resolve in this clone, so arz cannot tell pushed commits from committed ones; {fetch}, or check out with `fetch-depth: 0` in actions/checkout"
+            ),
+        )
+    })
 }
 
 const FETCH_HISTORY: &str = "fetch it with `git fetch --unshallow --tags`, or check out with `fetch-depth: 0` in actions/checkout";

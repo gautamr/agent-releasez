@@ -1,5 +1,8 @@
 //! The impact of an API contract change on its consumers.
 
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
 /// The impact of an API contract change, ordered from harmless to breaking.
 ///
 /// A change set is as breaking as its most breaking change, so merging keeps the greater
@@ -11,7 +14,21 @@
 ///
 /// assert_eq!(Impact::Breaking.merge(Impact::Compatible), Impact::Breaking);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Default,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum Impact {
     /// Existing consumers keep working.
     #[default]

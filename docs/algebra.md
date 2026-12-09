@@ -13,6 +13,7 @@ structure, and moves to the first table then. The style follows agent-layerz's
 | [`Delivery`](../crates/arz-core/src/delivery.rs) | the further of `a` and `b` on `Committed < Pushed < Deployed` | a bounded join-semilattice | associative, commutative, idempotent, `Committed` is the identity, monotone; no merge of unconfirmed states yields `Deployed` | how far a change has travelled |
 | [`Impact`](../crates/arz-core/src/contract.rs) | the more breaking of `a` and `b` on `Compatible < Breaking` | a bounded join-semilattice | associative, commutative, idempotent, `Compatible` is the identity, monotone | API contract changes |
 | [Ranges](../crates/arz-io/src/range.rs) | `a..b ∪ b..c`, for `a` an ancestor of `b` and `b` of `c` | a split of a set difference | `a..c` is the disjoint union of `a..b` and `b..c`; each resolved range equals the model `R(y) \ R(x)`, where `R(x)` is the commits reachable from `x`; the shape follows ancestry ([`range_law.rs`](../crates/arz-io/tests/range_law.rs), property tests through real git on generated commit graphs) | release and sprint notes that add up |
+| [`FactSet`](../crates/arz-core/src/fact_set.rs) | union keyed by commit, task and decision id; two entries for one key merged part by part: a commit's `delivery` by the `Delivery` join and its `tasks` by union, a task's `commits` by union and `on_board` by `or`, every other field by the greater value | a join-semilattice: a product of semilattices | associative, commutative, idempotent, the empty set is the identity, no commit moves back (property tests beside the code); `facts(a..c) = facts(a..b) ⊕ facts(b..c)` for linear ranges on the fixture history (command test) | sprint notes from release notes |
 | [`CommitSet`](../crates/arz-core/src/component.rs) | union keyed by commit id | a set union filtered by a component | `only(p, x ⊕ y) = only(p, x) ⊕ only(p, y)` and `only("", x) = x` (property tests beside the code) | commits per component |
 
 `Delivery` and `Impact` are finite, so [`laws::bounded_join_semilattice`](../crates/arz-core/src/laws.rs)
@@ -26,13 +27,12 @@ files a commit changes, so two sets agree on every id they share.
 
 ### Fact sets
 
-The range and component laws are tested (first table). What stays proposed is the merge of whole
-fact sets: union keyed by commit, task and decision id, with two entries for one key merged by
-their own structure (for example `Delivery`), a join-semilattice with the empty set as identity,
-so that `facts(a..c) = facts(a..b) ⊕ facts(b..c)` for linear ranges. A sprint is the case that
-uses it most: the release ranges of a sprint follow one another from the previous sprint's tag
-to this sprint's tag (SPEC §2.3), so the sprint's facts are the merge of its releases' facts. A
-diverged range is detected and stated, never merged as if linear. Test: law tests in ARZ-3.
+Tested since ARZ-3 (first table). A sprint is the case that uses the merge most: the release
+ranges of a sprint follow one another from the previous sprint's tag to this sprint's tag (SPEC
+§2.3), so the sprint's facts are the merge of its releases' facts. A diverged range is detected
+and stated, never merged as if linear. Fields that one repository fixes for an id (a commit's
+message, a task's title) merge by the greater value only so that the merge stays lawful when two
+observations disagree; facts from one repository and board commit never do.
 
 ### The citation check
 
@@ -61,6 +61,10 @@ the join laws, in ARZ-6.
 facts(refs, config) twice  → byte-identical files
 parse(print(f)) = f                              the facts file round-trips through its schema
 ```
+
+Both are tested since ARZ-3: the round trip as a property test over generated facts files
+(`facts.rs`), byte-identical files as command tests against the snapshots in
+`fixtures/expected/` under another time zone, locale and local git configuration.
 
 Ordered collections (`BTreeMap`, `BTreeSet`) everywhere in output, never `HashMap`; the core's
 `clippy.toml` bans the hashed collections.

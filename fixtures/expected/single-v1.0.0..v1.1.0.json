@@ -18,13 +18,15 @@
     "shape": "linear",
     "merge_base": null,
     "dropped": 0,
-    "environment": null
+    "environment": null,
+    "pushed": null
   },
   "config": null,
   "cliff": {
     "path": null,
     "blob": "c559c8895702b04dd9ec6312158401295bed4e02"
   },
+  "board": null,
   "tools": {
     "git-cliff": "2.14.2"
   },
@@ -40,7 +42,9 @@
           "breaking": false,
           "summary": "add a",
           "breaking_note": null,
-          "group": "Features"
+          "group": "Features",
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "24912f24eb03a5fa9d16a97b2fd7f51d7e249f53",
@@ -50,7 +54,9 @@
           "breaking": true,
           "summary": "move b",
           "breaking_note": "b now lives in src/b.txt",
-          "group": "Bug Fixes"
+          "group": "Bug Fixes",
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "88cdf30698695c54ac4559bf7945a125d7e6b54a",
@@ -60,7 +66,9 @@
           "breaking": false,
           "summary": "side work",
           "breaking_note": null,
-          "group": "Features"
+          "group": "Features",
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "185a7e1ff4735752d8901a60df1cf76c74968a7f",
@@ -70,7 +78,9 @@
           "breaking": false,
           "summary": "random unconventional message",
           "breaking_note": null,
-          "group": null
+          "group": null,
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "8f6b03a59e23a0d796d2f20af3e3413b0b3bdb65",
@@ -80,7 +90,9 @@
           "breaking": false,
           "summary": "bump x",
           "breaking_note": null,
-          "group": "Chores"
+          "group": "Chores",
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "0044d6f69782ab0315f6b102d4ecd706a610e3cf",
@@ -90,7 +102,9 @@
           "breaking": false,
           "summary": "an empty commit",
           "breaking_note": null,
-          "group": "Chores"
+          "group": "Chores",
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "b2731923b8e1b708ebebe4282909f9c330e09e48",
@@ -100,7 +114,9 @@
           "breaking": false,
           "summary": "Merge branch 'side'",
           "breaking_note": null,
-          "group": null
+          "group": null,
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "3af1708333ef0486e6b7ae65b3e1734d9ff1fb0d",
@@ -110,9 +126,35 @@
           "breaking": false,
           "summary": "a tab�here, a bidi override � and an escape �[31m",
           "breaking_note": null,
-          "group": "Documentation"
+          "group": "Documentation",
+          "tasks": [],
+          "delivery": "committed"
         }
       ]
+    },
+    "tasks": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "decisions": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "migrations": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "contract": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "consumers": {
+      "status": "produced",
+      "items": []
     }
   }
 }

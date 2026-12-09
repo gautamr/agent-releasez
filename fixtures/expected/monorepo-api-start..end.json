@@ -18,7 +18,8 @@
     "shape": "linear",
     "merge_base": null,
     "dropped": 0,
-    "environment": null
+    "environment": null,
+    "pushed": null
   },
   "config": {
     "path": ".arz.toml",
@@ -28,6 +29,7 @@
     "path": "cliff.toml",
     "blob": "cece5a4282067074ada242ed18955daddbd98927"
   },
+  "board": null,
   "tools": {
     "git-cliff": "2.14.2"
   },
@@ -43,7 +45,9 @@
           "breaking": false,
           "summary": "first endpoint",
           "breaking_note": null,
-          "group": "New"
+          "group": "New",
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "d6a16cb046a308cbbb8685bf9691551fb03f5d2e",
@@ -53,7 +57,9 @@
           "breaking": false,
           "summary": "share a helper across api and web",
           "breaking_note": null,
-          "group": null
+          "group": null,
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "78c70415512d637d84209e94c250ea1bd1adc594",
@@ -63,7 +69,9 @@
           "breaking": false,
           "summary": "a fix on a side branch",
           "breaking_note": null,
-          "group": "Fixed"
+          "group": "Fixed",
+          "tasks": [],
+          "delivery": "committed"
         },
         {
           "id": "59999c31695dccd1edb21340d22ead6e28941421",
@@ -73,9 +81,35 @@
           "breaking": false,
           "summary": "Merge branch 'side'",
           "breaking_note": null,
-          "group": null
+          "group": null,
+          "tasks": [],
+          "delivery": "committed"
         }
       ]
+    },
+    "tasks": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "decisions": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "migrations": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "contract": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "consumers": {
+      "status": "produced",
+      "items": []
     }
   }
 }

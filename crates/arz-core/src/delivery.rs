@@ -1,5 +1,8 @@
 //! How far a change has travelled: committed, pushed or deployed.
 
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
 /// How far a change has travelled, ordered from least to furthest.
 ///
 /// The three states stay distinct in every fact and note: a change that is only committed or
@@ -12,7 +15,21 @@
 /// assert_eq!(Delivery::Pushed.merge(Delivery::Committed), Delivery::Pushed);
 /// assert!(!Delivery::Pushed.is_deployed());
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Default,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum Delivery {
     /// In a commit in the range; the least a change in a release delta can be.
     #[default]

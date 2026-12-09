@@ -2,16 +2,23 @@
 //! code. Only this crate decides the exit code.
 
 mod facts;
+mod output;
 
 use std::io::Write;
+use std::panic::{self, AssertUnwindSafe};
 use std::process::ExitCode;
 
-use arz_core::{Outcome, Problem};
+use arz_core::facts::{Facts, Kinds};
+use arz_core::result::{RunOutcome, RunResult};
+use arz_core::{Code, Problem};
+use arz_io::EnvSnapshot;
 use clap::{Parser, Subcommand};
+
+use crate::output::OutputArgs;
 
 /// Release deltas from a ref range, for a repository or a path inside a monorepo.
 ///
-/// The commands arrive with the tasks that build them: facts, render, check, schema, prompt,
+/// The commands arrive with the tasks that build them: facts, schema, render, check, prompt,
 /// tag and, later, write.
 #[derive(Debug, Parser)]
 #[command(name = "arz", version, about, long_about = None, arg_required_else_help = true)]
@@ -24,40 +31,168 @@ struct Cli {
 enum Command {
     /// Resolve a ref range and write its facts file.
     Facts(facts::FactsArgs),
+    /// Print the JSON Schema (draft 2020-12) of the facts file arz writes.
+    Schema,
+}
+
+/// What a command produced: the files it wrote, the kinds of the facts it made, and its
+/// warnings.
+struct Done {
+    written: Vec<String>,
+    kinds: Option<Kinds>,
+    warnings: Vec<Problem>,
 }
 
 fn main() -> ExitCode {
-    match Cli::try_parse() {
-        Ok(Cli {
-            command: Command::Facts(args),
-        }) => finish(facts::run(&args).map(|report| {
-            let mut stderr = std::io::stderr().lock();
-            for warning in &report.warnings {
-                // A message that cannot be printed changes nothing about the outcome.
-                let _ignored = writeln!(stderr, "{warning}");
-            }
-            let _ignored = writeln!(std::io::stdout().lock(), "{}", report.written);
-        })),
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
         // clap prints help and version to standard output and errors to standard error, and
         // chooses the code: 0 for help and version, 2 for a usage error.
-        Err(error) => match error.print() {
-            Ok(()) => u8::try_from(error.exit_code()).map_or(ExitCode::FAILURE, ExitCode::from),
-            Err(_) => ExitCode::FAILURE,
-        },
+        Err(error) => {
+            return match error.print() {
+                Ok(()) => u8::try_from(error.exit_code()).map_or(ExitCode::FAILURE, ExitCode::from),
+                Err(_) => ExitCode::FAILURE,
+            };
+        }
+    };
+    match cli.command {
+        Command::Facts(args) => run("facts", &args.output.clone(), |env| {
+            facts::run(&args, env).map(|report| Done {
+                written: vec![report.written],
+                kinds: Some(report.kinds),
+                warnings: report.warnings,
+            })
+        }),
+        Command::Schema => schema(),
     }
 }
 
-/// Prints a failing problem and chooses the exit code of SPEC §7.1.
-fn finish(result: Result<(), Problem>) -> ExitCode {
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(problem) => {
-            let _ignored = writeln!(std::io::stderr().lock(), "{problem}");
-            ExitCode::from(match problem.code.outcome() {
-                Outcome::Usage => 2,
-                Outcome::Surroundings => 3,
-                Outcome::Internal => 5,
-            })
+/// Runs a command with a panic caught as an internal failure, then prints and writes its result
+/// and chooses the exit code (SPEC §7.1, §7.2).
+fn run(
+    command: &'static str,
+    output: &OutputArgs,
+    body: impl FnOnce(&EnvSnapshot) -> Result<Done, Problem>,
+) -> ExitCode {
+    let env = EnvSnapshot::capture();
+    let outcome = guarded(|| env.as_ref().map_err(Clone::clone).and_then(body));
+    let (written, kinds, mut problems) = match outcome {
+        Ok(done) => (done.written, done.kinds, done.warnings),
+        Err(problem) => (Vec::new(), None, vec![problem]),
+    };
+    let mut result = finish(command, written.clone(), kinds.as_ref(), &problems);
+    let result_failure = match (&output.result, &env) {
+        (Some(path), Ok(env)) => output::write_result(path, env, &result).err(),
+        _ => None,
+    };
+    if let Some(problem) = result_failure {
+        problems.push(problem);
+        result = finish(command, written, kinds.as_ref(), &problems);
+    }
+    output::print(output.format, &result, &problems);
+    ExitCode::from(result.exit_code)
+}
+
+fn finish(
+    command: &'static str,
+    written: Vec<String>,
+    kinds: Option<&Kinds>,
+    problems: &[Problem],
+) -> RunResult {
+    RunResult::new(
+        command,
+        exit_code(RunOutcome::of(problems)),
+        written,
+        kinds,
+        problems,
+    )
+}
+
+/// Runs `body`, turning a panic into an `internal` problem, so a bug exits 5 with a message
+/// rather than with the code the runtime picks.
+fn guarded<T>(body: impl FnOnce() -> Result<T, Problem>) -> Result<T, Problem> {
+    panic::catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|payload| {
+        let message = payload
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "no message".to_owned());
+        Err(Problem::error(
+            Code::Internal,
+            format!("arz failed unexpectedly ({message}); this is a bug in arz, please report it"),
+        ))
+    })
+}
+
+/// The exit code of each outcome (SPEC §7.1).
+const fn exit_code(outcome: RunOutcome) -> u8 {
+    match outcome {
+        RunOutcome::Success => 0,
+        RunOutcome::Rejected => 1,
+        RunOutcome::Usage => 2,
+        RunOutcome::Surroundings => 3,
+        RunOutcome::Refused => 4,
+        RunOutcome::Internal => 5,
+    }
+}
+
+fn schema() -> ExitCode {
+    match Facts::json_schema() {
+        Ok(schema) => match std::io::stdout().lock().write_all(schema.as_bytes()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::from(exit_code(RunOutcome::Surroundings)),
+        },
+        Err(error) => {
+            let _ignored = writeln!(
+                std::io::stderr().lock(),
+                "{}",
+                Problem::error(Code::Internal, format!("cannot print the schema: {error}"))
+            );
+            ExitCode::from(exit_code(RunOutcome::Internal))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use arz_core::result::RunOutcome;
+    use arz_core::{Code, Problem};
+
+    use super::{exit_code, guarded};
+
+    // AC #8 (SPEC §7.1): a panic is caught and becomes an internal failure, which exits 5.
+    #[test]
+    fn a_panic_becomes_an_internal_failure_that_exits_5() {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let caught = guarded::<()>(|| panic!("boom"));
+        std::panic::set_hook(previous);
+        let problem = caught.unwrap_err();
+        assert_eq!(problem.code, Code::Internal);
+        assert!(problem.message.contains("boom"), "{}", problem.message);
+        assert_eq!(exit_code(RunOutcome::of(&[problem])), 5);
+    }
+
+    #[test]
+    fn exit_codes_follow_the_table() {
+        let codes = [
+            RunOutcome::Success,
+            RunOutcome::Rejected,
+            RunOutcome::Usage,
+            RunOutcome::Surroundings,
+            RunOutcome::Refused,
+            RunOutcome::Internal,
+        ]
+        .map(exit_code);
+        assert_eq!(codes, [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn a_usage_problem_outranks_one_with_the_surroundings() {
+        let problems = [
+            Problem::error(Code::ToolMissing, "x"),
+            Problem::error(Code::RefNotFound, "y"),
+        ];
+        assert_eq!(exit_code(RunOutcome::of(&problems)), 2);
     }
 }

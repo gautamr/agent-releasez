@@ -1,0 +1,955 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "agent-releasez facts file, schema version 1",
+  "description": "The facts for one range and component.",
+  "type": "object",
+  "properties": {
+    "board": {
+      "description": "The board read; null without a board.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BoardFacts"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cliff": {
+      "description": "The git-cliff configuration that classified the commits; `path` is null for arz's\nembedded default.",
+      "$ref": "#/$defs/FileFacts"
+    },
+    "component": {
+      "description": "The component the facts cover.",
+      "$ref": "#/$defs/ComponentFacts"
+    },
+    "config": {
+      "description": "The configuration file read; null when none was read.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileFacts"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kinds": {
+      "description": "Every delta kind, produced or not.",
+      "$ref": "#/$defs/Kinds"
+    },
+    "range": {
+      "description": "The range and how each end was found.",
+      "$ref": "#/$defs/RangeFacts"
+    },
+    "schema_version": {
+      "description": "Always 1 in this version.",
+      "type": "integer",
+      "format": "uint32",
+      "maximum": 1,
+      "minimum": 1
+    },
+    "tools": {
+      "description": "The pinned versions of the tools that ran; a tool that did not run is absent.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "component",
+    "range",
+    "cliff",
+    "tools",
+    "kinds"
+  ],
+  "$defs": {
+    "BoardFacts": {
+      "description": "The board the tasks and decisions were read from.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit the board was read at.",
+          "$ref": "#/$defs/ObjectId"
+        },
+        "path": {
+          "description": "The board folder inside its repository.",
+          "type": "string"
+        },
+        "repository": {
+          "description": "The configured repository label, or null for this repository.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "commit"
+      ]
+    },
+    "CommitItem": {
+      "description": "A commit in the facts.",
+      "type": "object",
+      "properties": {
+        "breaking": {
+          "description": "Marked breaking with `!` or a `BREAKING CHANGE` footer.",
+          "type": "boolean"
+        },
+        "breaking_note": {
+          "description": "The breaking-change footer, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "committed_at": {
+          "description": "Committer time, in UTC, as RFC 3339 with seconds and `Z`.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "delivery": {
+          "description": "How far the commit has travelled.",
+          "$ref": "#/$defs/Delivery"
+        },
+        "group": {
+          "description": "The git-cliff group, or null when git-cliff gave none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The commit id.",
+          "$ref": "#/$defs/ObjectId"
+        },
+        "scope": {
+          "description": "The Conventional Commit scope, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "The description of a Conventional Commit, otherwise the subject line.",
+          "type": "string"
+        },
+        "tasks": {
+          "description": "The task ids found in the message, in byte order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "description": "The Conventional Commit type, lowercase, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "committed_at",
+        "breaking",
+        "summary",
+        "tasks",
+        "delivery"
+      ]
+    },
+    "ComponentFacts": {
+      "description": "`component` in the facts.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Its name in the configuration.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Its path prefix; `\"\"` for the whole repository.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ]
+    },
+    "ConsumerItem": {
+      "description": "What consumers must do, from a path hint.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "What to do.",
+          "type": "string"
+        },
+        "audiences": {
+          "description": "The audiences the hint is for.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "commits": {
+          "description": "The commits that changed them, in byte order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObjectId"
+          }
+        },
+        "hint": {
+          "description": "The hint's name; `contract` and `migrations` for the implicit hints.",
+          "type": "string"
+        },
+        "paths": {
+          "description": "The changed paths that matched, in byte order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "hint",
+        "action",
+        "audiences",
+        "paths",
+        "commits"
+      ]
+    },
+    "ContractItem": {
+      "description": "An API contract change between the two refs.",
+      "type": "object",
+      "properties": {
+        "commits": {
+          "description": "The commits of the range that changed the file, in byte order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObjectId"
+          }
+        },
+        "id": {
+          "description": "The oasdiff rule id.",
+          "type": "string"
+        },
+        "impact": {
+          "description": "`breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`.",
+          "$ref": "#/$defs/Impact"
+        },
+        "level": {
+          "description": "The level oasdiff reports.",
+          "$ref": "#/$defs/Level"
+        },
+        "operation": {
+          "description": "The operation, for example `GET /v1/items`, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "oasdiff's text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "impact",
+        "level",
+        "text",
+        "commits"
+      ]
+    },
+    "DecisionItem": {
+      "description": "A decision added in the range.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The first commit of the range that added it, or null (SPEC §4.1).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "description": "The decision id.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Its status.",
+          "type": "string"
+        },
+        "title": {
+          "description": "Its title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status"
+      ]
+    },
+    "Delivery": {
+      "description": "How far a change has travelled, ordered from least to furthest.\n\nThe three states stay distinct in every fact and note: a change that is only committed or\npushed is never described as deployed. Merging two observations of the same change keeps the\nfurther one, so evidence can only move a change forward (a join on this order).\n\n```\nuse arz_core::Delivery;\n\nassert_eq!(Delivery::Pushed.merge(Delivery::Committed), Delivery::Pushed);\nassert!(!Delivery::Pushed.is_deployed());\n```",
+      "oneOf": [
+        {
+          "description": "In a commit in the range; the least a change in a release delta can be.",
+          "type": "string",
+          "const": "committed"
+        },
+        {
+          "description": "On the remote branch the environment deploys from.",
+          "type": "string",
+          "const": "pushed"
+        },
+        {
+          "description": "Running in the environment, confirmed by the owner or by CI.",
+          "type": "string",
+          "const": "deployed"
+        }
+      ]
+    },
+    "End": {
+      "description": "One end of the range.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The resolved commit.",
+          "$ref": "#/$defs/ObjectId"
+        },
+        "ref": {
+          "description": "The flag value for `ref`; the tag name for `release`, `sprint`, `deploy-tag` and\n`build`; the URL for `endpoint`.",
+          "type": "string"
+        },
+        "source": {
+          "description": "How the end was found.",
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "required": [
+        "ref",
+        "commit",
+        "source"
+      ]
+    },
+    "FileFacts": {
+      "description": "A file the facts depend on: its repository-relative path and git blob id.",
+      "type": "object",
+      "properties": {
+        "blob": {
+          "description": "The git blob id of its bytes.",
+          "$ref": "#/$defs/ObjectId"
+        },
+        "path": {
+          "description": "The path, or null for a file embedded in arz.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "blob"
+      ]
+    },
+    "Impact": {
+      "description": "The impact of an API contract change, ordered from harmless to breaking.\n\nA change set is as breaking as its most breaking change, so merging keeps the greater\n(a join on this order): one breaking change marks the whole set breaking, and no later\nchange can mark it compatible again.\n\n```\nuse arz_core::Impact;\n\nassert_eq!(Impact::Breaking.merge(Impact::Compatible), Impact::Breaking);\n```",
+      "oneOf": [
+        {
+          "description": "Existing consumers keep working.",
+          "type": "string",
+          "const": "compatible"
+        },
+        {
+          "description": "At least one existing consumer must change.",
+          "type": "string",
+          "const": "breaking"
+        }
+      ]
+    },
+    "KindOfCommitItem": {
+      "description": "One delta kind: whether it was produced, and its items in canonical order.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The items; always empty when unavailable.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CommitItem"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "description": "The items were gathered, possibly none.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "produced"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "The repository content does not allow the kind.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Why.",
+              "$ref": "#/$defs/Reason"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
+      ],
+      "required": [
+        "items"
+      ]
+    },
+    "KindOfConsumerItem": {
+      "description": "One delta kind: whether it was produced, and its items in canonical order.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The items; always empty when unavailable.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConsumerItem"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "description": "The items were gathered, possibly none.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "produced"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "The repository content does not allow the kind.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Why.",
+              "$ref": "#/$defs/Reason"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
+      ],
+      "required": [
+        "items"
+      ]
+    },
+    "KindOfContractItem": {
+      "description": "One delta kind: whether it was produced, and its items in canonical order.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The items; always empty when unavailable.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContractItem"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "description": "The items were gathered, possibly none.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "produced"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "The repository content does not allow the kind.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Why.",
+              "$ref": "#/$defs/Reason"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
+      ],
+      "required": [
+        "items"
+      ]
+    },
+    "KindOfDecisionItem": {
+      "description": "One delta kind: whether it was produced, and its items in canonical order.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The items; always empty when unavailable.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DecisionItem"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "description": "The items were gathered, possibly none.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "produced"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "The repository content does not allow the kind.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Why.",
+              "$ref": "#/$defs/Reason"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
+      ],
+      "required": [
+        "items"
+      ]
+    },
+    "KindOfMigrationItem": {
+      "description": "One delta kind: whether it was produced, and its items in canonical order.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The items; always empty when unavailable.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MigrationItem"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "description": "The items were gathered, possibly none.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "produced"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "The repository content does not allow the kind.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Why.",
+              "$ref": "#/$defs/Reason"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
+      ],
+      "required": [
+        "items"
+      ]
+    },
+    "KindOfTaskItem": {
+      "description": "One delta kind: whether it was produced, and its items in canonical order.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "description": "The items; always empty when unavailable.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskItem"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "description": "The items were gathered, possibly none.",
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "produced"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "description": "The repository content does not allow the kind.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "description": "Why.",
+              "$ref": "#/$defs/Reason"
+            },
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
+      ],
+      "required": [
+        "items"
+      ]
+    },
+    "Kinds": {
+      "description": "Every delta kind. None is ever omitted (SPEC §4.1).",
+      "type": "object",
+      "properties": {
+        "commits": {
+          "description": "The commits of the range that belong to the component.",
+          "$ref": "#/$defs/KindOfCommitItem"
+        },
+        "consumers": {
+          "description": "What consumers must do, from path hints and contract changes.",
+          "$ref": "#/$defs/KindOfConsumerItem"
+        },
+        "contract": {
+          "description": "The API contract changes between the two refs.",
+          "$ref": "#/$defs/KindOfContractItem"
+        },
+        "decisions": {
+          "description": "The decisions added in the range.",
+          "$ref": "#/$defs/KindOfDecisionItem"
+        },
+        "migrations": {
+          "description": "The files added under a migrations folder.",
+          "$ref": "#/$defs/KindOfMigrationItem"
+        },
+        "tasks": {
+          "description": "The tasks named in commit messages.",
+          "$ref": "#/$defs/KindOfTaskItem"
+        }
+      },
+      "required": [
+        "commits",
+        "tasks",
+        "decisions",
+        "migrations",
+        "contract",
+        "consumers"
+      ]
+    },
+    "Level": {
+      "description": "How oasdiff rates a change.",
+      "oneOf": [
+        {
+          "description": "oasdiff's `ERR`.",
+          "type": "string",
+          "const": "error"
+        },
+        {
+          "description": "oasdiff's `WARN`.",
+          "type": "string",
+          "const": "warning"
+        },
+        {
+          "description": "oasdiff's `INFO`.",
+          "type": "string",
+          "const": "info"
+        }
+      ]
+    },
+    "MigrationItem": {
+      "description": "A file added under a migrations folder.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The first commit of the range that added it, or null (SPEC §4.1).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "description": "The repository-relative path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "ObjectId": {
+      "description": "A full git object id: 40 lowercase hex digits, or 64 in a SHA-256 repository",
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "PushedFacts": {
+      "description": "The configured `pushed` ref and the commit it resolved to.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit it resolved to.",
+          "$ref": "#/$defs/ObjectId"
+        },
+        "ref": {
+          "description": "The ref, as configured.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "commit"
+      ]
+    },
+    "RangeFacts": {
+      "description": "`range` in the facts.",
+      "type": "object",
+      "properties": {
+        "dropped": {
+          "description": "The number of commits in `to..from`; 0 for a linear range.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "environment": {
+          "description": "The environment whose anchor gave `to`, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The from end, excluded from the range.",
+          "$ref": "#/$defs/End"
+        },
+        "merge_base": {
+          "description": "Set only for a diverged range whose histories share a commit.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pushed": {
+          "description": "The configured `pushed` ref; null when none is configured.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PushedFacts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shape": {
+          "description": "How the ends relate.",
+          "$ref": "#/$defs/Shape"
+        },
+        "to": {
+          "description": "The to end, included in the range.",
+          "$ref": "#/$defs/End"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "shape",
+        "dropped"
+      ]
+    },
+    "Reason": {
+      "description": "Why a kind could not be produced.",
+      "oneOf": [
+        {
+          "description": "The configuration names no board, `openapi` file or migrations folder for it.",
+          "type": "string",
+          "const": "not-configured"
+        },
+        {
+          "description": "The `OpenAPI` file is missing at one of the two refs.",
+          "type": "string",
+          "const": "no-openapi-file"
+        }
+      ]
+    },
+    "Shape": {
+      "description": "How the two ends of a range relate.",
+      "oneOf": [
+        {
+          "description": "`from` is an ancestor of `to`, or equal to it.",
+          "type": "string",
+          "const": "linear"
+        },
+        {
+          "description": "`to` is a proper ancestor of `from`: an environment moved back.",
+          "type": "string",
+          "const": "rollback"
+        },
+        {
+          "description": "Neither is an ancestor of the other: a rebase, a force-push, or another branch.",
+          "type": "string",
+          "const": "diverged"
+        }
+      ]
+    },
+    "Source": {
+      "description": "How one end of the range was found.",
+      "oneOf": [
+        {
+          "description": "A ref given as a flag.",
+          "type": "string",
+          "const": "ref"
+        },
+        {
+          "description": "A release tag (ARZ-9).",
+          "type": "string",
+          "const": "release"
+        },
+        {
+          "description": "A sprint tag (ARZ-9).",
+          "type": "string",
+          "const": "sprint"
+        },
+        {
+          "description": "A deploy tag (ARZ-7).",
+          "type": "string",
+          "const": "deploy-tag"
+        },
+        {
+          "description": "An endpoint that reports the running commit (ARZ-7).",
+          "type": "string",
+          "const": "endpoint"
+        },
+        {
+          "description": "The deploy tag of an uploaded build (ARZ-7).",
+          "type": "string",
+          "const": "build"
+        }
+      ]
+    },
+    "TaskItem": {
+      "description": "A task named in a commit message.",
+      "type": "object",
+      "properties": {
+        "commits": {
+          "description": "The commits of the range that name it, in byte order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObjectId"
+          }
+        },
+        "final_summary": {
+          "description": "The final summary of a task that reached Done, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The task id, in the board's case.",
+          "type": "string"
+        },
+        "on_board": {
+          "description": "Whether the board holds it.",
+          "type": "boolean"
+        },
+        "status": {
+          "description": "Its status; null when it is not on the board.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "Its title; null when it is not on the board.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "commits",
+        "on_board"
+      ]
+    }
+  }
+}

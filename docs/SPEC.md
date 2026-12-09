@@ -229,6 +229,10 @@ Rules for values:
   clone happens to have. A configured `pushed` ref that does not resolve, the usual case after a
   default `actions/checkout`, exits 3 with the fetch to run, and its walk is part of the shallow
   check (§2.2); it is never treated as unset.
+- Until the task that builds a kind lands, configuring it is a usage error (`config-unsupported`,
+  exit 2) that names the key and the task: `board` (ARZ-4), and a component's `openapi`,
+  `migrations` and `hints` (ARZ-5). The facts then never mark a configured kind as produced
+  with no items, or as unavailable for a reason that is not true.
 - `output` is created if missing. Facts go to
   `<output>/<component>/<from12>..<to12>/facts.json` and notes to `<audience>.md` beside it, where
   `<from12>` and `<to12>` are the first twelve hex digits of the resolved commits. Ref names are
@@ -320,7 +324,8 @@ with oasdiff and a runner without it would write different facts for the same re
 
 The file is UTF-8 JSON without a byte order mark, indented by two spaces, with `\n` line endings
 and a final newline. Object keys appear in the order this section lists them. `arz schema` prints
-the JSON Schema (draft 2020-12) of the current version; `arz facts` writes and `arz render`,
+the JSON Schema (draft 2020-12) of the current version, derived from the types that write and
+read the file, so the two cannot drift (snapshot: `fixtures/expected/schema-v1.json`); `arz facts` writes and `arz render`,
 `arz check` and `arz write` read only that version.
 
 ```json
@@ -561,8 +566,8 @@ on input that was read in full. Every problem still appears in the output.
 
 A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-citation`,
 `unsupported-deployed`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
-`grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`,
-`tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
+`grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`, `config-unsupported`,
+`pushed-missing`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
 severity (`error`, `warning` or `info`). New codes may be added without a schema change; the exit
 code of an outcome never changes.
 
@@ -621,7 +626,7 @@ See [algebra.md](algebra.md).
 
 ## 10. Open questions
 
-Each is deferred to the task that needs it; none blocks ARZ-3, the next task.
+Each is deferred to the task that needs it; none blocks ARZ-4, the next task.
 
 - One note for a release or sprint that spans several repositories sharing a hub board: each
   repository writes its own facts today; whether `arz render` merges several facts files (fact

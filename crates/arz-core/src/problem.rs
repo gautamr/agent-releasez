@@ -11,6 +11,17 @@ pub enum Severity {
     Warning,
 }
 
+impl Severity {
+    /// The severity as written.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+        }
+    }
+}
+
 /// The outcome a failing problem leads to; the binary maps each to its exit code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Outcome {
@@ -29,12 +40,18 @@ pub enum Code {
     RefNotFound,
     /// A configuration that cannot be read or breaks a rule of SPEC §3.1.
     ConfigInvalid,
+    /// A configuration key for a delta kind this arz cannot produce yet.
+    ConfigUnsupported,
+    /// A facts file that is not JSON, does not match the schema, or is of another version.
+    FactsInvalid,
     /// `--component` names no component, or is missing when there are several.
     ComponentUnknown,
     /// The clone is shallow and the range needs history it lacks.
     ShallowHistory,
     /// A ref does not resolve and the clone has no tags.
     TagsMissing,
+    /// The configured `pushed` ref does not resolve in this clone.
+    PushedMissing,
     /// The repository has a grafts file, which git-cliff would follow.
     GraftsPresent,
     /// git, or a pinned tool, is not on `PATH`.
@@ -62,9 +79,12 @@ impl Code {
         match self {
             Self::RefNotFound => "ref-not-found",
             Self::ConfigInvalid => "config-invalid",
+            Self::ConfigUnsupported => "config-unsupported",
+            Self::FactsInvalid => "facts-invalid",
             Self::ComponentUnknown => "component-unknown",
             Self::ShallowHistory => "shallow-history",
             Self::TagsMissing => "tags-missing",
+            Self::PushedMissing => "pushed-missing",
             Self::GraftsPresent => "grafts-present",
             Self::ToolMissing => "tool-missing",
             Self::ToolVersion => "tool-version",
@@ -82,9 +102,14 @@ impl Code {
     #[must_use]
     pub const fn outcome(self) -> Outcome {
         match self {
-            Self::RefNotFound | Self::ConfigInvalid | Self::ComponentUnknown => Outcome::Usage,
+            Self::RefNotFound
+            | Self::ConfigInvalid
+            | Self::ConfigUnsupported
+            | Self::FactsInvalid
+            | Self::ComponentUnknown => Outcome::Usage,
             Self::ShallowHistory
             | Self::TagsMissing
+            | Self::PushedMissing
             | Self::GraftsPresent
             | Self::ToolMissing
             | Self::ToolVersion
@@ -133,13 +158,10 @@ impl Problem {
 
 impl fmt::Display for Problem {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let severity = match self.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
         write!(
             formatter,
-            "{severity}[{}]: {}",
+            "{}[{}]: {}",
+            self.severity.as_str(),
             self.code.as_str(),
             self.message
         )
