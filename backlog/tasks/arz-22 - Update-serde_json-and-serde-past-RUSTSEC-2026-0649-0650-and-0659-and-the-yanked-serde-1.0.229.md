@@ -3,11 +3,11 @@ id: ARZ-22
 title: >-
   Update serde_json and serde past RUSTSEC-2026-0649, -0650 and -0659 and the
   yanked serde 1.0.229
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09T16:40:00Z'
-updated_date: '2026-12-09T16:41:00Z'
+updated_date: '2026-12-09T16:44:00Z'
 labels:
   - severity:S3
   - discovered
@@ -34,4 +34,12 @@ Found by ARZ-19 running mise run rust:ci on 2026-12-09: cargo deny fails on thre
 
 <!-- SECTION:NOTES:BEGIN -->
 cargo update -p serde_json -p serde: serde, serde_core, serde_derive 1.0.229 -> 1.0.230; serde_json 1.0.154 -> 1.0.157. Workspace minimums raised to match. mise run rust:ci: 73 tests passed, 0 failed; rust:deny 'advisories ok, bans ok, licenses ok, sources ok'; rust:audit clean (1630 advisories, 74 crates). Fixture snapshots unchanged (command tests pass).
+
+Fresh-context security review (with ARZ-19): approve; both criteria met.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+serde_json 1.0.154 -> 1.0.157 and serde/serde_core/serde_derive 1.0.229 -> 1.0.230, with workspace minimums raised. Clears RUSTSEC-2026-0649, -0650, -0659 and the yanked crates; rust:ci passes, 73 tests.
+<!-- SECTION:FINAL_SUMMARY:END -->

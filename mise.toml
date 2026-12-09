@@ -7,6 +7,11 @@ rust = { version = "1.100.0", profile = "minimal", components = "rustfmt,clippy"
 "git-cliff" = "2.14.2"
 # The version the gr-api-design skill pins (GR_OASDIFF_VERSION in scripts/api-diff.sh).
 "github:oasdiff/oasdiff" = "1.38.0"
+# GitHub Actions workflow linters, the versions agent-layerz pins (ARZ-19).
+"aqua:rhysd/actionlint" = "1.7.12"
+"aqua:zizmorcore/zizmor" = "1.32.0"
+# actionlint runs shellcheck on every run: step, so it is pinned too.
+"aqua:koalaman/shellcheck" = "0.11.0"
 
 [tasks.lint]
 description = "Rust format check and clippy with -D warnings"
@@ -90,6 +95,12 @@ run = [
 description = "Build the arz release binary from the locked dependency graph"
 run = "cargo build --release --locked --package arz"
 
+[tasks."workflows:lint"]
+description = "Lint GitHub Actions workflows: actionlint for syntax and types, zizmor for security (pedantic persona)"
+run = """
+actionlint
+zizmor --pedantic --offline .github/workflows
+"""
 
 [tasks."alz:build"]
 description = "Rebuild this repo's agent config from .layer/ and the personal layer"

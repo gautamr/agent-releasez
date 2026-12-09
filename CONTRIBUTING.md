@@ -37,6 +37,7 @@ mise run test
 | The full local set: check, doc, MSRV, deny, audit | `mise run rust:ci` |
 | Release binary | `mise run rust:build` |
 | Check the generated agent configuration is current (needs `alz`) | `mise run alz:check` |
+| Lint the GitHub Actions workflows (actionlint, zizmor) | `mise run workflows:lint` |
 
 ## What good changes look like
 
@@ -63,7 +64,8 @@ mise run test
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), for
   example `feat(range): ...` or `fix(facts): ...`, and end with the board task ID when there is
   one, such as `(ARZ-3)`.
-- CI runs `mise run rust:ci` and `mise run alz:check` on Linux and macOS. A pull request merges
+- CI (`.github/workflows/ci.yml`) runs lint and tests on Linux and macOS, and the docs, MSRV,
+  supply-chain, workflow and agent configuration checks on Linux. A pull request merges
   when CI passes and the maintainer has reviewed it.
 - Add a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) for anything a user of
   arz would notice.

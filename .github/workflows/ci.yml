@@ -1,0 +1,217 @@
+name: ci
+
+# Checks of every pull request and of main (ARZ-19), adapted from agent-layerz's rust.yml. Every
+# job runs the `mise run` tasks a developer runs locally, so mise.toml is the single source of the
+# tool versions and the commands. Nothing here needs a secret, and no job can write to the
+# repository.
+#
+# There is deliberately no `paths:` filter: a workflow skipped by a path filter leaves its required
+# checks pending and blocks the merge of every pull request that does not touch Rust.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Weekly run of the supply-chain job only, so a new advisory surfaces without a pull request.
+  schedule:
+    - cron: "29 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  # The schedule has its own group so a scheduled run never replaces a pending push run on main.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule' || github.ref }}
+  # Supersede earlier runs of a pull request; never cancel a run on main.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  # Each job installs only the tools it needs (install_args below); a missing tool then fails the
+  # job instead of being fetched silently.
+  MISE_AUTO_INSTALL: "false"
+  # The mise binary is pinned, because its version also decides the registry snapshot that
+  # resolves the tool names. The sha256 is that of the extracted binary, from the official
+  # v2026.9.1 release (the same pin as agent-layerz). Change the version and both hashes together.
+  PINNED_MISE_VERSION: "2026.9.1"
+  PINNED_MISE_SHA256_LINUX_X64: c98423c8470d6dc416d9f7036d0646d8ef5ae92ad9186907f8fcc84cbe7db4ea
+  PINNED_MISE_SHA256_MACOS_ARM64: 3cfbe3295dba1a7e43bd02653517a8cc21135ba91f0635b45c98f1ebecc5513f
+  # alz is pinned by version, by the SHA-256 of its release archive (from the release's SHA256SUMS)
+  # and by the commit its tag points to; the build attestation must match all three. The same pin
+  # as agent-layerz-personal's CI. Change the three together.
+  ALZ_VERSION: "0.6.0"
+  ALZ_SHA256_LINUX_X64: b47a1aa8b62f6d59bd0e4d278c2f38f90da209dd95fcc35439eb44808e1fdad2
+  ALZ_COMMIT: cda8870167b50775702c6c7accb0ccdda3dea2d4
+
+jobs:
+  # Format check, clippy with -D warnings, and every test: unit, law, doc and command tests. The
+  # command tests build the fixture repositories and compare the facts arz writes with
+  # fixtures/expected byte for byte, so a difference between a terminal and a runner, or between
+  # Linux and macOS, fails here (SPEC §7). git-cliff is installed because arz runs it.
+  rust:
+    name: rust (${{ matrix.os }})
+    if: github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # cache is off: mise's Rust is a symlink into rustup's directory, which the mise cache does
+      # not hold. persist_github_token is false: the action uses the workflow token only for its
+      # own downloads, so build scripts and proc macros in later steps never see it.
+      - name: Install the pinned Rust toolchain and git-cliff through mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: ${{ env.PINNED_MISE_VERSION }}
+          sha256: ${{ matrix.os == 'macos-latest' && env.PINNED_MISE_SHA256_MACOS_ARM64 || env.PINNED_MISE_SHA256_LINUX_X64 }}
+          install_args: rust git-cliff
+          cache: false
+          persist_github_token: "false"
+
+      # Pull requests restore the cache saved by main and do not save.
+      - name: Cache cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: "false"
+
+      - name: Format and clippy
+        run: mise run lint
+
+      - name: Tests
+        run: mise run test
+
+  # The API docs with rustdoc warnings as errors, and the guard that rust-version in Cargo.toml and
+  # the mise toolchain rise together. Neither depends on the OS.
+  docs:
+    name: docs and MSRV
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain through mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: ${{ env.PINNED_MISE_VERSION }}
+          sha256: ${{ env.PINNED_MISE_SHA256_LINUX_X64 }}
+          install_args: rust
+          cache: false
+          persist_github_token: "false"
+
+      - name: Cache cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: "false"
+
+      - name: Docs
+        run: mise run rust:doc
+
+      - name: MSRV equals the pinned toolchain
+        run: mise run rust:msrv
+
+  # cargo-deny (advisories, licences, bans, sources) and cargo-audit. Linux only: both read
+  # Cargo.lock and the advisory databases, not the compiled code, and the cargo-audit release is
+  # built for Intel macOS only. The only job that also runs on the weekly schedule.
+  supply-chain:
+    name: supply chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain, cargo-deny and cargo-audit through mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: ${{ env.PINNED_MISE_VERSION }}
+          sha256: ${{ env.PINNED_MISE_SHA256_LINUX_X64 }}
+          install_args: rust aqua:EmbarkStudios/cargo-deny aqua:rustsec/rustsec/cargo-audit
+          cache: false
+          persist_github_token: "false"
+
+      - name: cargo-deny
+        run: mise run rust:deny
+
+      - name: cargo-audit
+        run: mise run rust:audit
+
+  # actionlint (syntax and types) and zizmor --pedantic (security, including unpinned `uses:`),
+  # offline, through the same task a developer runs.
+  workflows:
+    name: workflows
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint, shellcheck and zizmor through mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: ${{ env.PINNED_MISE_VERSION }}
+          sha256: ${{ env.PINNED_MISE_SHA256_LINUX_X64 }}
+          install_args: aqua:rhysd/actionlint aqua:koalaman/shellcheck aqua:zizmorcore/zizmor
+          cache: false
+          persist_github_token: "false"
+
+      - name: Lint the workflows
+        run: mise run workflows:lint
+
+  # The generated agent configuration (AGENTS.md, CLAUDE.md, .claude/, .mcp.json, layer.lock) must
+  # match what alz builds from .layer/ and the public personal layer it stacks. `alz check`
+  # rebuilds in memory and writes nothing; `--skip-identity` because a runner has no owner
+  # identity.
+  agent-config:
+    name: agent config is current
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install alz, checked against its pinned SHA-256 and its build attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="alz-${ALZ_VERSION}-x86_64-unknown-linux-musl"
+          curl -sSfL -o "$RUNNER_TEMP/$name.tar.gz" \
+            "https://github.com/gautamr/agent-layerz/releases/download/v${ALZ_VERSION}/$name.tar.gz"
+          echo "$ALZ_SHA256_LINUX_X64  $RUNNER_TEMP/$name.tar.gz" | sha256sum --check
+          gh attestation verify "$RUNNER_TEMP/$name.tar.gz" \
+            --repo gautamr/agent-layerz \
+            --signer-workflow gautamr/agent-layerz/.github/workflows/release.yml \
+            --source-ref "refs/tags/v${ALZ_VERSION}" \
+            --source-digest "$ALZ_COMMIT" \
+            --deny-self-hosted-runners
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP" "$name/alz"
+          mv "$RUNNER_TEMP/$name/alz" "$RUNNER_TEMP/alz"
+          "$RUNNER_TEMP/alz" --version
+
+      - name: Check the generated agent configuration and layer.lock
+        run: |
+          "$RUNNER_TEMP/alz" check --skip-identity
