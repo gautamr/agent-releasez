@@ -1,9 +1,10 @@
 ---
 id: ARZ-23
 title: Decide whether schemars meets the dependency intake bar
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-09T17:08:00Z'
+updated_date: '2026-12-10T19:41:00Z'
 labels:
   - owner:human
   - needs:owner-approval
@@ -24,5 +25,17 @@ ARZ-3 added schemars 1.2.3 (MIT) to derive the facts file's JSON Schema, used on
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The owner records keep or replace as a decision, linked from this task
+- [x] #1 The owner records keep or replace as a decision, linked from this task
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Owner, 2026-12-11: go with the recommendation, keep schemars. Recorded as decision-4 (accepted). Also accepted the same day: config-unsupported for kinds not built yet (SPEC §3.1) and the SPEC §7.2 rule that an unparsable command line exits 2 with no result.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Owner kept schemars (decision-4). The snapshot fixtures/expected/schema-v1.json stays the guard against changes in derived output.
+<!-- SECTION:FINAL_SUMMARY:END -->
