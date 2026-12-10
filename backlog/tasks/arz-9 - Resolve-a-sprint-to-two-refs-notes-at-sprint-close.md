@@ -1,11 +1,11 @@
 ---
 id: ARZ-9
 title: 'Resolve a sprint to two refs: notes at sprint close'
-status: In Progress
+status: Done
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-10T20:29:00Z'
+updated_date: '2026-12-10T20:39:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -44,6 +44,8 @@ AC1 every_commit_lands_in_exactly_one_sprint: the commit at 23:59 released at 00
 AC2 release_and_sprint_ranges_come_from_tags (source release, sprint, and ref for an explicit --from-ref); release_and_sprint_mistakes_say_what_to_do.
 AC3 release_law::the_releases_of_a_sprint_add_up_to_the_sprint (24 generated histories with side-branch merges: each release starts at the one before, releases are disjoint, their union is the sprint).
 Decisions: --from-ref with --release/--sprint replaces the previous end (source ref); sprint 0 needs --from-ref; a tag not matching the glob is flag-invalid; a release and a sprint over the same commits share the facts path (SPEC §2.3).
+
+Review 2026-12-11 (architect-review): no blocker. Fixed: (1) the fixture now has a commit made at 23:59 before the sprint 2 close was tagged (23:59:30) and released after it; the test asserts it is in sprint 3 and not sprint 2, which a date window would get wrong. (2, 3) SPEC corrected: refs and source differ when a release and a sprint share a path, and a release range is always linear with the hotfix-merge limit stated; both go to the owner as ARZ-25. (4) the release glob is matched in the core (tag_glob.rs, wildmatch without the path flag) before git runs, so a wrong tag is exit 2 even in a shallow clone; release_globs_match_as_git_does compares it with git tag --list. (5) release_and_sprint_in_shallow_and_tagless_clones covers exit 3 (shallow-history, tags-missing). (6) git tag --list is no longer used. (7) messages mention git fetch --tags and git tag -a ... -m. (8) a root release resolves its parent before describe. (11) stale SPEC open question removed, algebra links release_law.rs. (12) the remaining clap conflicts are tested. mise run rust:ci exit 0 (172 tests).
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -67,3 +69,9 @@ Owner approved the proposed criteria on 2026-12-05: old #1 replaced by #2, #3 ad
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+arz facts --release <tag> runs from the nearest earlier release matching the component's tags glob, --sprint <n> from sprint/<c>/<n-1> to sprint/<c>/<n>; both record source release or sprint, and --from-ref replaces the previous end for a first release or sprint. Dates never decide a range: a commit made before midnight and released after lands in one sprint (fixture test), and the releases of a sprint add up to the sprint (property test on generated histories). Reviewed; findings fixed; ARZ-25 holds two owner questions (hotfix releases merged back, shared facts path).
+<!-- SECTION:FINAL_SUMMARY:END -->

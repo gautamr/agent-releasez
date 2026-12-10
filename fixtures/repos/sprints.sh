@@ -35,14 +35,17 @@ write src/c.txt "c"
 at 90000
 commit "feat: add c"
 tag app-v1.2.0
-tag sprint/app/2
 
-# Sprint 3: one release, from a merged side branch.
+# Sprint 3: one release, from a merged side branch. Its commit is made at 23:59, before the
+# sprint 2 close is tagged at 23:59:30 and before midnight, yet it belongs to sprint 3: the close
+# is on app-v1.2.0, and the commit is released after it.
 git switch -q -c side
 write src/d.txt "d"
 at 172740 # 2026-01-02T23:59:00Z
 commit "feat: d on a side branch"
 git switch -q main
+at 172770 # 2026-01-02T23:59:30Z
+tag sprint/app/2
 at 172800
 merge side "Merge branch 'side'"
 at 172860 # 2026-01-03T00:01:00Z

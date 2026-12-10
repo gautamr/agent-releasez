@@ -211,21 +211,22 @@ fn range_ends(
                 ),
             )
         })?;
-        let to = RangeEnd::tag(tag, Source::Release);
-        // A tag that does not resolve is reported when the range is resolved, like any ref.
-        if git.resolve_commit(&to.revision)?.is_none() {
-            return Ok((
-                given_from.unwrap_or_else(|| RangeEnd::tag(tag, Source::Release)),
-                to,
-            ));
-        }
-        if !git.tags_matching(glob)?.contains(tag) {
+        // A usage problem, found before git is asked anything (SPEC §7.1).
+        if !arz_core::tag_glob::matches(glob, tag) {
             return Err(Problem::error(
                 Code::FlagInvalid,
                 format!(
                     "{:?} does not match the release tags of component {component_name} ({glob:?})",
                     arz_core::untrusted_text(tag.as_bytes())
                 ),
+            ));
+        }
+        let to = RangeEnd::tag(tag, Source::Release);
+        // A tag that does not resolve is reported when the range is resolved, like any ref.
+        if git.resolve_commit(&to.revision)?.is_none() {
+            return Ok((
+                given_from.unwrap_or_else(|| RangeEnd::tag(tag, Source::Release)),
+                to,
             ));
         }
         let from = match given_from {
@@ -236,7 +237,7 @@ fn range_ends(
                     Problem::error(
                         Code::RefNotFound,
                         format!(
-                            "{:?} is the first release matching {glob:?}; pass --from-ref with the commit its range starts after",
+                            "{:?} is the first release matching {glob:?} in this clone; if earlier releases exist, fetch them with `git fetch --tags`, otherwise pass --from-ref with the commit its range starts after",
                             arz_core::untrusted_text(tag.as_bytes())
                         ),
                     )
@@ -260,8 +261,8 @@ fn range_ends(
                     return Err(Problem::error(
                         Code::RefNotFound,
                         format!(
-                            "sprint {sprint} starts after tag {}, which does not exist; tag the commit of the previous sprint's last release (`git tag -a {} <commit>`) or pass --from-ref",
-                            from.recorded, from.recorded
+                            "sprint {sprint} starts after tag {}, which is not in this clone; fetch it with `git fetch --tags` if it exists, otherwise tag the commit of the previous sprint's last release (`git tag -a {} -m {} <commit>`) or pass --from-ref",
+                            from.recorded, from.recorded, from.recorded
                         ),
                     ));
                 }

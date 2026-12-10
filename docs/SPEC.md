@@ -119,7 +119,10 @@ arz facts --component api --release api-v1.4.0
 
 `to` is the release tag, and `from` the nearest earlier release:
 `git describe --tags --abbrev=0 --match <tags glob> <release>^`, the closest tag matching the
-component's `tags` glob in the history before the release. Both ends are recorded with `source`
+component's `tags` glob in the history before the release. git's describe walks back from the
+release's first parent and picks the tag that needs the fewest commits; when several tags match on
+one commit, the newest tag object wins. Tag and commit times are inside the objects, so the
+choice is the same on every machine; a date is never an input. Both ends are recorded with `source`
 `release`. A component without a `tags` glob cannot use `--release`, and neither can a tag that
 does not match the glob (`flag-invalid`, exit 2); a first release, which has no earlier one, is a
 usage error that says to pass `--from-ref`, which then replaces the previous release and is
@@ -141,7 +144,8 @@ the same commit as the sprint before and has an empty range. The first sprint ne
 `sprint/<component>/<n − 1>` on its starting commit, or `--from-ref` (sprint 0 always needs it).
 A missing sprint tag is a missing ref (§2.2); in a complete clone with tags the message names the
 tag to create. A release and a sprint that cover the same two commits write the same facts path,
-so the later run's facts replace the earlier's; only `source` differs.
+so the later run's facts replace the earlier's, with their own refs and `source` (ARZ-25 asks the
+owner whether the path should tell them apart).
 
 The owner or the sprint-close workflow writes the sprint tag on the last release's commit
 (`git tag -a sprint/api/12 api-v1.4.0^{commit}`); like deploy tags it is never moved or deleted
@@ -151,8 +155,11 @@ a sprint holds.
 During a sprint, the first release's previous release is the last release of the sprint before,
 which carries that sprint's tag, so the release ranges of a sprint follow one another and their
 union is the sprint range. For linear ranges the range law of [algebra.md](algebra.md) then
-makes the sprint note's commits exactly those of its release notes. A release cut from a side
-branch gives a `diverged` range, which the note states (§2.2).
+makes the sprint note's commits exactly those of its release notes (property test:
+`crates/arz-io/tests/release_law.rs`). A release range is always linear, since the previous
+release is found in the tag's own history. One limit: describe walks from the release's first
+parent, so a release tagged on a side branch (a hotfix `v1.0.1` merged into `v1.1.0`) is not the
+previous release of the merge, and the hotfix's commits appear in both release notes (ARZ-25).
 
 ## 3. Configuration
 
@@ -721,8 +728,6 @@ Each is deferred to the task that needs it; none blocks the first version's chec
 - One note for a release or sprint that spans several repositories sharing a hub board: each
   repository writes its own facts today; whether `arz render` merges several facts files (fact
   sets merge as a join-semilattice, §8) or a note links one per repository: ARZ-6 with ARZ-9.
-- The sprint-close workflow through the Action (ARZ-9's third criterion) needs ARZ-14, which comes
-  after the first version's check-in: ARZ-9 proposes how to split it.
 - The flag names that resolve a range end from an anchor, and the confirmation input of
   `arz tag`: ARZ-7.
 - Whether the facts say that oasdiff's default stability threshold left out `draft` and `alpha`

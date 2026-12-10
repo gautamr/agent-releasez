@@ -418,19 +418,6 @@ impl Git {
         }
     }
 
-    /// The tags whose names match `glob`, as git matches them for `describe --match`.
-    ///
-    /// # Errors
-    ///
-    /// git fails or prints a name that is not UTF-8.
-    pub fn tags_matching(&self, glob: &str) -> Result<BTreeSet<String>, Problem> {
-        let output = self.output(&["tag", "--list", "--", glob], None)?;
-        Ok(String::from_utf8_lossy(&output)
-            .lines()
-            .map(str::to_owned)
-            .collect())
-    }
-
     /// The id of the empty tree in this repository's object format.
     fn empty_tree(&self) -> Result<ObjectId, Problem> {
         let output = self.output(&["hash-object", "-t", "tree", "--stdin"], Some(b""))?;

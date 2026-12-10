@@ -1194,6 +1194,10 @@ mod tests {
             commits_of(&["--sprint", "2"]),
             commits_of(&["--sprint", "3"]),
         ];
+        // Made before the sprint 2 close was tagged and before midnight, released after the
+        // close: sprint 3 holds it, which no date window would give.
+        assert!(sprints[1].iter().any(|s| s == "d on a side branch"));
+        assert!(!sprints[0].iter().any(|s| s == "d on a side branch"));
         let all: Vec<&String> = sprints.iter().flatten().collect();
         let after_sprint_1 = git(
             &repo,
@@ -1221,14 +1225,18 @@ mod tests {
             (
                 vec!["--release", "app-v1.0.0"],
                 2,
-                "is the first release matching \"app-v*\"; pass --from-ref",
+                "is the first release matching \"app-v*\" in this clone",
             ),
             (
                 vec!["--release", "other-v1.0.0"],
                 2,
                 "does not match the release tags of component app",
             ),
-            (vec!["--sprint", "1"], 2, "git tag -a sprint/app/0 <commit>"),
+            (
+                vec!["--sprint", "1"],
+                2,
+                "git tag -a sprint/app/0 -m sprint/app/0 <commit>",
+            ),
             (vec!["--sprint", "0"], 2, "sprint 0 has no sprint before it"),
             (vec!["--release", "app-v9"], 2, "refs/tags/app-v9"),
             (vec!["--sprint", "9"], 2, "refs/tags/sprint/app/8"),
@@ -1258,5 +1266,102 @@ mod tests {
             Some(2),
             "clap refuses --to-ref with --release"
         );
+        for conflict in [
+            ["--release", "v1.1.0", "--sprint", "2"],
+            ["--sprint", "2", "--to-ref", "v1.1.0"],
+        ] {
+            let output = arz(&single).args(conflict).output().unwrap();
+            assert_eq!(output.status.code(), Some(2), "{conflict:?}");
+        }
+    }
+
+    // SPEC §7.1 on clones a workflow often has: a shallow clone exits 3 with shallow-history,
+    // a clone without tags with tags-missing, and a tag outside the glob is a usage error (2)
+    // before any of that.
+    #[test]
+    fn release_and_sprint_in_shallow_and_tagless_clones() {
+        let (dir, repo) = fixture("sprints");
+        let url = format!("file://{}", repo.display());
+        let shallow = dir.path().join("shallow");
+        let tagless = dir.path().join("tagless");
+        git(
+            dir.path(),
+            &[
+                "clone",
+                "-q",
+                "--depth",
+                "1",
+                "--no-single-branch",
+                &url,
+                shallow.to_str().unwrap(),
+            ],
+        );
+        git(
+            dir.path(),
+            &["clone", "-q", "--no-tags", &url, tagless.to_str().unwrap()],
+        );
+        std::fs::copy(repo.join(".arz.toml"), shallow.join(".arz.toml")).unwrap();
+        for (clone, args, code, expected) in [
+            (
+                &shallow,
+                vec!["--release", "app-v1.3.0"],
+                3,
+                "error[shallow-history]",
+            ),
+            (&shallow, vec!["--sprint", "3"], 3, "error[shallow-history]"),
+            (
+                &shallow,
+                vec!["--release", "other-v1.0.0"],
+                2,
+                "error[flag-invalid]",
+            ),
+            (&tagless, vec!["--sprint", "3"], 3, "error[tags-missing]"),
+            (
+                &tagless,
+                vec!["--release", "app-v1.3.0"],
+                3,
+                "error[tags-missing]",
+            ),
+        ] {
+            let (output, _) = app_facts(clone, &args);
+            assert_eq!(
+                output.status.code(),
+                Some(code),
+                "{args:?}: {}",
+                stderr(&output)
+            );
+            assert!(
+                stderr(&output).contains(expected),
+                "{args:?}: {}",
+                stderr(&output)
+            );
+        }
+    }
+
+    // The core's glob matching agrees with git's on the fixture's tags.
+    #[test]
+    fn release_globs_match_as_git_does() {
+        let (_dir, repo) = fixture("sprints");
+        let all = git(&repo, &["tag", "--list", "--no-column"]);
+        for glob in [
+            "app-v*",
+            "*",
+            "sprint/*",
+            "app-v1.[12].0",
+            "?pp-v1.?.0",
+            "*/app/[!2]",
+        ] {
+            let listed = git(&repo, &["tag", "--list", "--no-column", glob]);
+            let by_git: BTreeSet<&str> = listed
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect();
+            let by_core: BTreeSet<&str> = all
+                .lines()
+                .filter(|tag| arz_core::tag_glob::matches(glob, tag))
+                .collect();
+            assert_eq!(by_core, by_git, "{glob}");
+        }
     }
 }

@@ -130,7 +130,12 @@ fn pushed_end(git: &Git, reference: &str) -> Result<ObjectId, Problem> {
 /// `shallow-history` when the clone is shallow and no earlier release is found, since it may be
 /// beyond the boundary; git failing.
 pub fn previous_release(git: &Git, tag: &str, glob: &str) -> Result<Option<String>, Problem> {
-    let previous = git.nearest_tag(&format!("refs/tags/{tag}^"), glob)?;
+    let parent = format!("refs/tags/{tag}^");
+    // A root commit has no parent and so no earlier release; describe would fail on it.
+    let previous = match git.resolve_commit(&parent)? {
+        Some(_) => git.nearest_tag(&parent, glob)?,
+        None => None,
+    };
     if previous.is_none() && !git.shallow_commits()?.is_empty() {
         return Err(Problem::error(
             Code::ShallowHistory,

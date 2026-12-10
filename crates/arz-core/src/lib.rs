@@ -31,6 +31,7 @@ pub mod problem;
 pub mod range;
 pub mod render;
 pub mod result;
+pub mod tag_glob;
 mod text;
 mod time;
 mod yaml;

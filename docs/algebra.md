@@ -27,7 +27,8 @@ files a commit changes, so two sets agree on every id they share.
 
 ### Fact sets
 
-Tested since ARZ-3 (first table). A sprint is the case that uses the merge most: the release
+Tested since ARZ-3 (first table); since ARZ-9, `release_law.rs` checks on generated histories
+that the release ranges of a sprint are disjoint and add up to the sprint range. A sprint is the case that uses the merge most: the release
 ranges of a sprint follow one another from the previous sprint's tag to this sprint's tag (SPEC
 §2.3), so the sprint's facts are the merge of its releases' facts. A diverged range is detected
 and stated, never merged as if linear. Git fixes a commit's fields, so two observations of a
