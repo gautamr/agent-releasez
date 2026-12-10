@@ -12,3 +12,6 @@
 | `single-v1.0.0..v1.1.0.json` | `single.sh` | `arz facts --from-ref v1.0.0 --to-ref v1.1.0` |
 | `monorepo-api-start..end.json` | `monorepo.sh` | `arz facts --component api --from-ref start --to-ref end` |
 | `monorepo-web-start..end.json` | `monorepo.sh` | `arz facts --component web --from-ref start --to-ref end` |
+| `board-v1.0.0..v1.1.0.json` | `board.sh` | `arz facts --from-ref v1.0.0 --to-ref v1.1.0` |
+| `hub-v1.0.0..v1.1.0.json` | `hub.sh` (the hub in `../board-hub`) | `arz facts --from-ref v1.0.0 --to-ref v1.1.0 --board-checkout ../board-hub` |
+| `schema-v1.json` | none | `arz schema` |

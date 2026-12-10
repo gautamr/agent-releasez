@@ -5,6 +5,8 @@
 //! effect is reached only through a value that grants it, so a function that is not handed the
 //! capability cannot perform the effect. The pure decisions live in `arz-core`.
 
+pub mod added;
+pub mod board;
 mod cliff;
 pub mod commits;
 mod env;

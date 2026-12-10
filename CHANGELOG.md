@@ -6,13 +6,18 @@ All notable changes to this project are recorded here, in the format of
 
 ## Unreleased
 
+- `arz facts` reads a Backlog.md board (ARZ-4): task ids in the range's commit messages, with
+  each task's title, status and final summary, and the decisions the range adds. The board is
+  read through git at the to-commit, or, for a board in a hub repository, from
+  `--board-checkout <dir>` at `--board-ref <ref>`. An id the board lacks is kept with
+  `on_board: false` and reported; `board.committed_at` orders board text when facts merge.
 - `arz facts` writes the complete facts file of schema version 1 (ARZ-3): every kind, with
   `status` and, when a kind cannot be produced, its `reason`; `range.pushed` and each commit's
   `delivery` from a configured `pushed` ref; `board` and each commit's `tasks`, empty until
   ARZ-4. `--format text|json|github` and `--result <path>` report the run; a panic exits 5.
 - `arz schema` prints the facts file's JSON Schema (draft 2020-12), derived from its types.
-- Configuring `board`, `openapi`, `migrations` or `hints` is a usage error, `config-unsupported`,
-  until ARZ-4 and ARZ-5 build those kinds.
+- Configuring `openapi`, `migrations` or `hints` is a usage error, `config-unsupported`, until
+  ARZ-5 builds those kinds.
 - `arz facts --from-ref <ref> --to-ref <ref> [--component <name>] [--config <path>]` resolves a
   ref range for a repository or a component of a monorepo and writes its commits, each with its
   git-cliff group, to `<output>/<component>/<from12>..<to12>/facts.json`. A shallow clone, missing

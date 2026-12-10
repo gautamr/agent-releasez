@@ -16,6 +16,12 @@ impl RepoPath {
     pub const fn new(bytes: Vec<u8>) -> Self {
         Self(bytes)
     }
+
+    /// The path's bytes.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
 }
 
 /// The files a commit changes against its first parent (the empty tree for a root commit).

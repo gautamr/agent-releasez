@@ -42,6 +42,9 @@ pub enum Code {
     ConfigInvalid,
     /// A configuration key for a delta kind this arz cannot produce yet.
     ConfigUnsupported,
+    /// A flag that does not fit the configuration, such as `--board-checkout` without a board
+    /// in another repository.
+    FlagInvalid,
     /// A facts file that is not JSON, does not match the schema, or is of another version.
     FactsInvalid,
     /// `--component` names no component, or is missing when there are several.
@@ -52,6 +55,9 @@ pub enum Code {
     TagsMissing,
     /// The configured `pushed` ref does not resolve in this clone.
     PushedMissing,
+    /// A board in another repository with no checkout to read it from, or a checkout that does
+    /// not hold the board at `--board-ref`.
+    BoardMissing,
     /// The repository has a grafts file, which git-cliff would follow.
     GraftsPresent,
     /// git, or a pinned tool, is not on `PATH`.
@@ -68,6 +74,12 @@ pub enum Code {
     DivergedRange,
     /// The to-ref is a proper ancestor of the from-ref.
     RollbackRange,
+    /// A commit message names a task id the board does not hold.
+    TaskNotOnBoard,
+    /// A commit message names a decision id the board does not hold.
+    DecisionNotOnBoard,
+    /// A board file arz cannot read, which is left out of the facts.
+    BoardFileUnreadable,
     /// A tool printed output arz cannot read.
     Internal,
 }
@@ -80,11 +92,13 @@ impl Code {
             Self::RefNotFound => "ref-not-found",
             Self::ConfigInvalid => "config-invalid",
             Self::ConfigUnsupported => "config-unsupported",
+            Self::FlagInvalid => "flag-invalid",
             Self::FactsInvalid => "facts-invalid",
             Self::ComponentUnknown => "component-unknown",
             Self::ShallowHistory => "shallow-history",
             Self::TagsMissing => "tags-missing",
             Self::PushedMissing => "pushed-missing",
+            Self::BoardMissing => "board-missing",
             Self::GraftsPresent => "grafts-present",
             Self::ToolMissing => "tool-missing",
             Self::ToolVersion => "tool-version",
@@ -93,23 +107,29 @@ impl Code {
             Self::PathAccess => "path-access",
             Self::DivergedRange => "diverged-range",
             Self::RollbackRange => "rollback-range",
+            Self::TaskNotOnBoard => "task-not-on-board",
+            Self::DecisionNotOnBoard => "decision-not-on-board",
+            Self::BoardFileUnreadable => "board-file-unreadable",
             Self::Internal => "internal",
         }
     }
 
-    /// The outcome when this problem is an error. `diverged-range` and `rollback-range` are only
-    /// ever warnings, which leave the exit code at 0; their row here is never used.
+    /// The outcome when this problem is an error. `diverged-range`, `rollback-range`,
+    /// `task-not-on-board`, `decision-not-on-board` and `board-file-unreadable` are only ever
+    /// warnings, which leave the exit code at 0; their row here is never used.
     #[must_use]
     pub const fn outcome(self) -> Outcome {
         match self {
             Self::RefNotFound
             | Self::ConfigInvalid
             | Self::ConfigUnsupported
+            | Self::FlagInvalid
             | Self::FactsInvalid
             | Self::ComponentUnknown => Outcome::Usage,
             Self::ShallowHistory
             | Self::TagsMissing
             | Self::PushedMissing
+            | Self::BoardMissing
             | Self::GraftsPresent
             | Self::ToolMissing
             | Self::ToolVersion
@@ -117,7 +137,10 @@ impl Code {
             | Self::NotARepository
             | Self::PathAccess
             | Self::DivergedRange
-            | Self::RollbackRange => Outcome::Surroundings,
+            | Self::RollbackRange
+            | Self::TaskNotOnBoard
+            | Self::DecisionNotOnBoard
+            | Self::BoardFileUnreadable => Outcome::Surroundings,
             Self::Internal => Outcome::Internal,
         }
     }

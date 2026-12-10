@@ -25,7 +25,17 @@ impl Git {
     ///
     /// git missing or older than 2.34, or a working directory outside a repository.
     pub fn discover(env: &EnvSnapshot) -> Result<Self, Problem> {
-        let version = process::run(env, "git", &["version"], &env.working_dir, None)?;
+        Self::open(env, &env.working_dir)
+    }
+
+    /// Finds the repository that holds `dir`, after checking git's version; for a repository
+    /// other than the working directory's, such as a board's checkout.
+    ///
+    /// # Errors
+    ///
+    /// git missing or older than 2.34, or `dir` outside a repository (`not-a-repository`).
+    pub fn open(env: &EnvSnapshot, dir: &Path) -> Result<Self, Problem> {
+        let version = process::run(env, "git", &["version"], dir, None)?;
         match git_output::git_version(&version.stdout) {
             Some(found) if found >= MINIMUM_GIT => {}
             _ => {
@@ -40,20 +50,11 @@ impl Git {
                 ));
             }
         }
-        let top = process::run(
-            env,
-            "git",
-            &["rev-parse", "--show-toplevel"],
-            &env.working_dir,
-            None,
-        )?;
+        let top = process::run(env, "git", &["rev-parse", "--show-toplevel"], dir, None)?;
         if !top.success {
             return Err(Problem::error(
                 Code::NotARepository,
-                format!(
-                    "{} is not inside a git repository",
-                    env.working_dir.display()
-                ),
+                format!("{} is not inside a git repository", dir.display()),
             ));
         }
         let root = String::from_utf8(top.stdout.trim_ascii_end().to_vec()).map_err(|error| {
@@ -262,6 +263,137 @@ impl Git {
             Some(&lines(ids)),
         )?;
         git_output::changed_paths(&output).map_err(internal)
+    }
+
+    /// The files under `dirs` at `commit`, repository-relative, in byte order; names that are
+    /// not UTF-8 or hold a line break are left out (`git_output::utf8_paths`).
+    ///
+    /// # Errors
+    ///
+    /// git fails.
+    pub fn files_at(&self, commit: &ObjectId, dirs: &[String]) -> Result<Vec<String>, Problem> {
+        let args: Vec<&str> = [
+            "ls-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--full-tree",
+            "--end-of-options",
+            commit.as_str(),
+            "--",
+        ]
+        .into_iter()
+        .chain(dirs.iter().map(String::as_str))
+        .collect();
+        let mut files = git_output::utf8_paths(&self.output(&args, None)?);
+        files.sort();
+        Ok(files)
+    }
+
+    /// The bytes of each of `paths` at `commit`, in order; `None` for a path that is missing
+    /// there or is not a file.
+    ///
+    /// # Errors
+    ///
+    /// git fails or prints what arz cannot read.
+    pub fn files_content_at(
+        &self,
+        commit: &ObjectId,
+        paths: &[String],
+    ) -> Result<Vec<Option<Vec<u8>>>, Problem> {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let requests: Vec<u8> = paths
+            .iter()
+            .flat_map(|path| format!("{commit}:{path}\n").into_bytes())
+            .collect();
+        let output = self.output(&["cat-file", "--batch"], Some(&requests))?;
+        let blobs = git_output::blobs(&output).map_err(internal)?;
+        if blobs.len() == paths.len() {
+            Ok(blobs)
+        } else {
+            Err(internal(Unreadable(format!(
+                "cat-file answered {} of {} requests",
+                blobs.len(),
+                paths.len()
+            ))))
+        }
+    }
+
+    /// The files under `dir` present at `to` and absent at `base` (the empty tree when `None`),
+    /// renames counted as additions (SPEC §4.1).
+    ///
+    /// # Errors
+    ///
+    /// git fails.
+    pub fn added_between(
+        &self,
+        base: Option<&ObjectId>,
+        to: &ObjectId,
+        dir: &str,
+    ) -> Result<BTreeSet<String>, Problem> {
+        let base = match base {
+            Some(base) => base.clone(),
+            None => self.empty_tree()?,
+        };
+        let output = self.output(
+            &[
+                "diff-tree",
+                "-r",
+                "-z",
+                "--name-only",
+                "--no-renames",
+                "--diff-filter=A",
+                "--end-of-options",
+                base.as_str(),
+                to.as_str(),
+                "--",
+                dir,
+            ],
+            None,
+        )?;
+        Ok(git_output::utf8_paths(&output).into_iter().collect())
+    }
+
+    /// The files under `dir` each commit adds against its first parent (the empty tree for a
+    /// root commit); a commit that adds none is absent.
+    ///
+    /// # Errors
+    ///
+    /// git fails or prints what arz cannot read.
+    pub fn added_by_commit(
+        &self,
+        ids: &BTreeSet<ObjectId>,
+        dir: &str,
+    ) -> Result<BTreeMap<ObjectId, ChangedPaths>, Problem> {
+        if ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let output = self.output(
+            &[
+                "diff-tree",
+                "--stdin",
+                "-r",
+                "-z",
+                "--raw",
+                "--no-renames",
+                "--root",
+                "--diff-merges=first-parent",
+                "--diff-filter=A",
+                "--",
+                dir,
+            ],
+            Some(&lines(ids)),
+        )?;
+        git_output::changed_paths(&output).map_err(internal)
+    }
+
+    /// The id of the empty tree in this repository's object format.
+    fn empty_tree(&self) -> Result<ObjectId, Problem> {
+        let output = self.output(&["hash-object", "-t", "tree", "--stdin"], Some(b""))?;
+        ObjectId::parse_bytes(output.trim_ascii())
+            .ok_or_else(|| internal(Unreadable("hash-object printed no object id".to_owned())))
     }
 
     /// The git blob id of `bytes`, in this repository's object format.

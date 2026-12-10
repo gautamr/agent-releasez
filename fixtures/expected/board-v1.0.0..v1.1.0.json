@@ -1,0 +1,208 @@
+{
+  "schema_version": 1,
+  "component": {
+    "name": "default",
+    "path": ""
+  },
+  "range": {
+    "from": {
+      "ref": "v1.0.0",
+      "commit": "57e6dcab4169d9b552491623b4967c0ba62d46ab",
+      "source": "ref"
+    },
+    "to": {
+      "ref": "v1.1.0",
+      "commit": "62e83bf1974a0316fe488ea1f8ed116dd3ac4e11",
+      "source": "ref"
+    },
+    "shape": "linear",
+    "merge_base": null,
+    "dropped": 0,
+    "environment": null,
+    "pushed": null
+  },
+  "config": {
+    "path": ".arz.toml",
+    "blob": "c1c1470d77dd1debd960509a0f1f3b7230752408"
+  },
+  "cliff": {
+    "path": null,
+    "blob": "c559c8895702b04dd9ec6312158401295bed4e02"
+  },
+  "board": {
+    "repository": null,
+    "path": "backlog",
+    "commit": "62e83bf1974a0316fe488ea1f8ed116dd3ac4e11",
+    "committed_at": "2026-01-01T08:00:00Z"
+  },
+  "tools": {
+    "git-cliff": "2.14.2"
+  },
+  "kinds": {
+    "commits": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "b024d3c9abd3f4ce2a530d43c42676411c0b07cf",
+          "committed_at": "2026-01-01T03:00:00Z",
+          "type": "chore",
+          "scope": "board",
+          "breaking": false,
+          "summary": "add two tasks",
+          "breaking_note": null,
+          "group": "Chores",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "7b7b59b808c027ba0a619bb70692aa04d025330d",
+          "committed_at": "2026-01-01T04:00:00Z",
+          "type": "feat",
+          "scope": "core",
+          "breaking": false,
+          "summary": "add a (ARZ-1)",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [
+            "ARZ-1"
+          ],
+          "delivery": "committed"
+        },
+        {
+          "id": "8300aa7a69049f2145db3635953c0671ea42a540",
+          "committed_at": "2026-01-01T05:00:00Z",
+          "type": "fix",
+          "scope": null,
+          "breaking": false,
+          "summary": "b for arz-2, and ARZ-99 that the board never had",
+          "breaking_note": null,
+          "group": "Bug Fixes",
+          "tasks": [
+            "ARZ-2",
+            "ARZ-99"
+          ],
+          "delivery": "committed"
+        },
+        {
+          "id": "0b4b4668c55a851bca8cec532fd7eef70dc9eed6",
+          "committed_at": "2026-01-01T06:00:00Z",
+          "type": "docs",
+          "scope": null,
+          "breaking": false,
+          "summary": "record decision-2",
+          "breaking_note": null,
+          "group": "Documentation",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "4ab6aba0ad93ca4b38b179880e7ba5c299024505",
+          "committed_at": "2026-01-01T07:00:00Z",
+          "type": "chore",
+          "scope": null,
+          "breaking": false,
+          "summary": "a task file arz cannot read",
+          "breaking_note": null,
+          "group": "Chores",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "62e83bf1974a0316fe488ea1f8ed116dd3ac4e11",
+          "committed_at": "2026-01-01T08:00:00Z",
+          "type": "feat",
+          "scope": null,
+          "breaking": false,
+          "summary": "c for ARZ-3.1 and ARZ-3, not XARZ-2",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [
+            "ARZ-3",
+            "ARZ-3.1"
+          ],
+          "delivery": "committed"
+        }
+      ]
+    },
+    "tasks": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "ARZ-1",
+          "title": "Add the first thing",
+          "status": "Done",
+          "final_summary": "Added the first thing; [ARZ-9] in a summary is only text.",
+          "commits": [
+            "7b7b59b808c027ba0a619bb70692aa04d025330d"
+          ],
+          "on_board": true
+        },
+        {
+          "id": "ARZ-2",
+          "title": "Add the second thing, a title folded over two lines",
+          "status": "In Progress",
+          "final_summary": null,
+          "commits": [
+            "8300aa7a69049f2145db3635953c0671ea42a540"
+          ],
+          "on_board": true
+        },
+        {
+          "id": "ARZ-3",
+          "title": "Third �[31mred�[0m and �reversed",
+          "status": "Done",
+          "final_summary": "Done without section markers.",
+          "commits": [
+            "62e83bf1974a0316fe488ea1f8ed116dd3ac4e11"
+          ],
+          "on_board": true
+        },
+        {
+          "id": "ARZ-3.1",
+          "title": null,
+          "status": null,
+          "final_summary": null,
+          "commits": [
+            "62e83bf1974a0316fe488ea1f8ed116dd3ac4e11"
+          ],
+          "on_board": false
+        },
+        {
+          "id": "ARZ-99",
+          "title": null,
+          "status": null,
+          "final_summary": null,
+          "commits": [
+            "8300aa7a69049f2145db3635953c0671ea42a540"
+          ],
+          "on_board": false
+        }
+      ]
+    },
+    "decisions": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "decision-2",
+          "title": "Keep things simple",
+          "status": "accepted",
+          "commit": "0b4b4668c55a851bca8cec532fd7eef70dc9eed6"
+        }
+      ]
+    },
+    "migrations": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "contract": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "consumers": {
+      "status": "produced",
+      "items": []
+    }
+  }
+}

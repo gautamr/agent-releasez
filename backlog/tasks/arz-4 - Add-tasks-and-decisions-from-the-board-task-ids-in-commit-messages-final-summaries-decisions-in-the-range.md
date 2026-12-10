@@ -3,10 +3,11 @@ id: ARZ-4
 title: >-
   Add tasks and decisions from the board: task ids in commit messages, final
   summaries, decisions in the range
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-09T17:08:00Z'
+updated_date: '2026-12-10T19:55:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -24,14 +25,20 @@ From TASK-162: notes cite tasks and decisions, not only commits. Task ids are fo
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Tasks named in commit messages of the range appear in the facts with title, status and final summary (fixture board, command test)
-- [ ] #2 Decisions recorded between the two refs appear in the facts (test)
-- [ ] #3 A task id that is not on the board is reported, not invented (test)
-- [ ] #4 Control and format characters in board text are escaped in the facts and notes (test)
-- [ ] #5 The board is read from the checked-out repository only, so a runner needs no extra access (fixture test with no network)
-- [ ] #6 A board in another repository is read through git from --board-checkout at --board-ref (default HEAD), and the facts record its repository label, path and commit (fixture test with a hub repository)
-- [ ] #7 A configured hub board without --board-checkout exits 3 with board-missing and the flag to pass (command test)
+- [x] #1 Tasks named in commit messages of the range appear in the facts with title, status and final summary (fixture board, command test)
+- [x] #2 Decisions recorded between the two refs appear in the facts (test)
+- [x] #3 A task id that is not on the board is reported, not invented (test)
+- [x] #4 Control and format characters in board text are escaped in the facts and notes (test)
+- [x] #5 The board is read from the checked-out repository only, so a runner needs no extra access (fixture test with no network)
+- [x] #6 A board in another repository is read through git from --board-checkout at --board-ref (default HEAD), and the facts record its repository label, path and commit (fixture test with a hub repository)
+- [x] #7 A configured hub board without --board-checkout exits 3 with board-missing and the flag to pass (command test)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Pure parsing in arz-core (board.rs: front matter, ids, snapshot; yaml.rs: the scalar forms Backlog.md writes); git reads in arz-io (files_at, files_content_at, added_between, added_by_commit; board.rs, added.rs); wiring and flags in arz/src/facts.rs. Fact sets order board text by board commit (board.committed_at added to schema v1, unreleased). Fixtures board.sh and hub.sh with snapshots; command tests per AC.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -43,6 +50,18 @@ ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): ta
 From the ARZ-3 review (S1): FactSet merges a task's title, status and final_summary and a decision's status by the greater value, which is lawful but not the latest board state ("In Progress" > "Done" in byte order). ARZ-4 reads the board at each range's to-commit, so it must order these fields by board commit (last writer wins on a chain of board commits) and extend the fixture law facts(a..c) = facts(a..b) ⊕ facts(b..c) to them (docs/algebra.md, crates/arz-core/src/fact_set.rs).
 
 From the ARZ-3 re-review: last-writer-wins by board commit does not by itself make facts(a..c) = facts(a..b) ⊕ facts(b..c) hold for a task named only in a..b: facts(a..b) reads its status at b, facts(a..c) at c. ARZ-4 should either state the weaker law (ids and commit fields only for board items) or re-read board fields at the last board commit when merging.
+
+Owner, 2026-12-11: go with the recommendations and build the first version for local use.
+Decisions taken in this task (SPEC §4.1, §4.2): task files from tasks/ and completed/; subtask ids <prefix>-<n>.<m>; final_summary is the task's Final Summary section whenever present (not only for Done), since handover writes it at In Review; a hub board's decisions are those the range's messages name (commit null), as a hub shares no history with the range; board.committed_at added so merges keep the latest board text; unreadable board files and ids not on the board are warnings; --board-checkout/--board-ref without board.repository is flag-invalid (exit 2).
+Evidence (mise run rust:ci, exit 0: fmt, clippy -D warnings, 139 tests, doc, MSRV, cargo deny, cargo audit):
+AC1 a_board_in_the_repository_gives_tasks_and_decisions (snapshot fixtures/expected/board-v1.0.0..v1.1.0.json).
+AC2 same test: decision-2 added in the range with its commit; decision-1, added before, absent.
+AC3 same test and board::tests::task_items_mark_ids_not_on_the_board: ARZ-99 and ARZ-3.1 kept with on_board false and reported as task-not-on-board.
+AC4 board::tests::cleans_control_and_format_characters and the fixture title with ESC and U+202E. Notes escaping is ARZ-6.
+AC5 the_board_is_read_at_the_to_commit_not_from_the_working_tree (fixture has no remote; working-tree edits change nothing).
+AC6 a_hub_board_is_read_from_its_checkout_at_the_board_ref (snapshot hub-v1.0.0..v1.1.0.json; relative and absolute checkout, --board-ref).
+AC7 a_hub_board_without_a_usable_checkout_is_board_missing (exit 3, names --board-checkout).
+Law: consecutive_ranges_with_a_board_merge_to_the_whole_range and fact_set::tests::the_later_board_commit_gives_the_status.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

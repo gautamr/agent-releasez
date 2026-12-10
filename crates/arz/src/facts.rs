@@ -4,10 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use arz_core::cliff::DEFAULT_CONFIG;
 use arz_core::component::is_relative_path;
-use arz_core::config::{Component, Config};
-use arz_core::facts::{self, ComponentFacts, Facts, FileFacts, Kind, Kinds, RangeFacts, Reason};
+use arz_core::config::{Board, Component, Config};
+use arz_core::facts::{
+    self, ComponentFacts, DecisionItem, Facts, FileFacts, Kind, Kinds, RangeFacts, Reason, TaskItem,
+};
 use arz_core::range::{Range, Shape};
 use arz_core::{Code, Problem};
+use arz_io::board::BoardRead;
 use arz_io::{Cliff, EnvSnapshot, Git, Workspace};
 
 use crate::output::OutputArgs;
@@ -27,6 +30,13 @@ pub(crate) struct FactsArgs {
     /// The configuration file, relative to the repository root [default: .arz.toml].
     #[arg(long)]
     config: Option<String>,
+    /// A checkout of the repository that holds a board configured in another repository
+    /// (board.repository); a relative path is taken from the working directory.
+    #[arg(long, value_name = "DIR")]
+    board_checkout: Option<String>,
+    /// The commit to read that board at, as any git revision of its checkout [default: HEAD].
+    #[arg(long, value_name = "REF")]
+    board_ref: Option<String>,
     /// How the result is printed, and where it is also written.
     #[command(flatten)]
     pub(crate) output: OutputArgs,
@@ -52,19 +62,9 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
     let (component_name, component) = config
         .component(args.component.as_deref())
         .map_err(|invalid| Problem::error(Code::ComponentUnknown, invalid.0))?;
-    refuse_unbuilt_kinds(&config, component_name, component)?;
-    let (cliff_path, cliff_config) = match &config.cliff {
-        Some(path) => {
-            let bytes = workspace.read(path)?.ok_or_else(|| {
-                Problem::error(
-                    Code::ConfigInvalid,
-                    format!("cliff names {path}, which does not exist"),
-                )
-            })?;
-            (Some(path.clone()), bytes)
-        }
-        None => (None, DEFAULT_CONFIG.as_bytes().to_vec()),
-    };
+    refuse_unbuilt_kinds(component_name, component)?;
+    refuse_unused_board_flags(args, config.board.as_ref())?;
+    let (cliff_path, cliff_config) = load_cliff_config(&config, &workspace)?;
     // Usage problems come before problems with the surroundings (SPEC §7.1): the refs are
     // resolved before the pushed ref and git-cliff are looked for.
     let (range, pushed) = arz_io::range::resolve_with_pushed(
@@ -74,18 +74,28 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
         config.pushed.as_deref(),
     )?;
     let cliff = Cliff::pinned(env)?;
+    let board = config
+        .board
+        .as_ref()
+        .map(|board| read_board(args, env, &git, &range, board))
+        .transpose()?;
     let pushed_commits = match &pushed {
         Some(commit) => arz_io::range::pushed_commits(&git, &range, commit)?,
         None => BTreeSet::new(),
     };
-    let (items, cliff_ran) = arz_io::commits::gather(
+    let gathered = arz_io::commits::gather(
         &git,
         &cliff,
         &range,
         &component.path,
         &cliff_config,
         &pushed_commits,
+        board.as_ref().map(|board| &board.snapshot),
     )?;
+    let from_board = match (&board, &config.board) {
+        (Some(read), Some(configured)) => board_kinds(&git, &range, read, configured, &gathered)?,
+        _ => BoardKinds::not_configured(),
+    };
     let facts = Facts {
         schema_version: facts::SCHEMA_VERSION,
         component: ComponentFacts {
@@ -103,18 +113,17 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
             path: cliff_path,
             blob: git.hash_blob(&cliff_config)?,
         },
-        board: None,
-        tools: if cliff_ran {
+        board: board.as_ref().map(|board| board.facts.clone()),
+        tools: if gathered.cliff_ran {
             facts::tools_with_cliff()
         } else {
             BTreeMap::new()
         },
         kinds: Kinds {
-            commits: Kind::produced(items),
-            // Without a board no message is searched (SPEC §4.1); a configured board is
-            // refused above until ARZ-4 reads it.
-            tasks: Kind::unavailable(Reason::NotConfigured),
-            decisions: Kind::unavailable(Reason::NotConfigured),
+            commits: Kind::produced(gathered.items),
+            // Without a board no message is searched (SPEC §4.1).
+            tasks: from_board.tasks,
+            decisions: from_board.decisions,
             migrations: Kind::unavailable(Reason::NotConfigured),
             contract: Kind::unavailable(Reason::NotConfigured),
             // No hints and no contract or migrations: nothing for consumers to do.
@@ -137,19 +146,149 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
     Ok(Report {
         written,
         kinds: facts.kinds,
-        warnings: warnings(&range, &args.from_ref, &args.to_ref),
+        warnings: warnings(&range, &args.from_ref, &args.to_ref)
+            .into_iter()
+            .chain(board.into_iter().flat_map(|board| board.warnings))
+            .chain(from_board.warnings)
+            .collect(),
+    })
+}
+
+/// `--board-checkout` and `--board-ref` name where a board in another repository is checked
+/// out; with any other configuration they are a usage error rather than silently ignored.
+fn refuse_unused_board_flags(args: &FactsArgs, board: Option<&Board>) -> Result<(), Problem> {
+    let in_another = board.is_some_and(|board| board.repository.is_some());
+    let given = [
+        ("--board-checkout", args.board_checkout.is_some()),
+        ("--board-ref", args.board_ref.is_some()),
+    ];
+    match given.iter().find(|(_, set)| *set) {
+        Some((flag, _)) if !in_another => Err(Problem::error(
+            Code::FlagInvalid,
+            format!(
+                "{flag} is only for a board in another repository (board.repository in the configuration), and this configuration has none"
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Reads the configured board: in this repository at the range's to-commit, or in another
+/// repository from `--board-checkout` at `--board-ref` (SPEC §4.1).
+fn read_board(
+    args: &FactsArgs,
+    env: &EnvSnapshot,
+    git: &Git,
+    range: &Range,
+    board: &Board,
+) -> Result<BoardRead, Problem> {
+    let Some(label) = board.repository.as_deref() else {
+        return arz_io::board::read(git, &range.to, &board.path, None);
+    };
+    let checkout = args.board_checkout.as_deref().ok_or_else(|| {
+        Problem::error(
+            Code::BoardMissing,
+            format!(
+                "the board is in the {label} repository; pass --board-checkout <dir> with a clone of it (and --board-ref <ref> to read it at a commit other than its HEAD)"
+            ),
+        )
+    })?;
+    let dir = env.working_dir().join(checkout);
+    let board_git = Git::open(env, &dir).map_err(|problem| {
+        if problem.code == Code::NotARepository {
+            Problem::error(
+                Code::BoardMissing,
+                format!(
+                    "--board-checkout {:?} is not a clone of the {label} repository: {}",
+                    arz_core::untrusted_text(checkout.as_bytes()),
+                    problem.message
+                ),
+            )
+        } else {
+            problem
+        }
+    })?;
+    let reference = args.board_ref.as_deref().unwrap_or("HEAD");
+    let commit = board_git.resolve_commit(reference)?.ok_or_else(|| {
+        Problem::error(
+            Code::BoardMissing,
+            format!(
+                "--board-ref {:?} does not resolve in the {label} checkout; fetch it there first",
+                arz_core::untrusted_text(reference.as_bytes())
+            ),
+        )
+    })?;
+    arz_io::board::read(&board_git, &commit, &board.path, Some(label))
+}
+
+/// The kinds a board gives, and the warnings about ids it does not hold.
+struct BoardKinds {
+    tasks: Kind<TaskItem>,
+    decisions: Kind<DecisionItem>,
+    warnings: Vec<Problem>,
+}
+
+impl BoardKinds {
+    /// Without a board no message is searched (SPEC §4.1).
+    const fn not_configured() -> Self {
+        Self {
+            tasks: Kind::unavailable(Reason::NotConfigured),
+            decisions: Kind::unavailable(Reason::NotConfigured),
+            warnings: Vec::new(),
+        }
+    }
+}
+
+/// The tasks and decisions kinds from the board, and a warning for each id the commits name
+/// that the board does not hold (SPEC §4.1). Decisions of a board in this repository are the
+/// decision files the range adds; a board in another repository shares no history with the
+/// range, so its decisions are those the commit messages name.
+fn board_kinds(
+    git: &Git,
+    range: &Range,
+    read: &BoardRead,
+    configured: &Board,
+    gathered: &arz_io::commits::Gathered,
+) -> Result<BoardKinds, Problem> {
+    let tasks = read.snapshot.task_items(&gathered.items);
+    let missing_tasks = tasks.iter().filter(|task| !task.on_board).map(|task| {
+        Problem::warning(
+            Code::TaskNotOnBoard,
+            format!(
+                "{} is named in a commit message but is not on the board; it is listed with on_board false",
+                task.id
+            ),
+        )
+    });
+    let (decisions, missing_decisions) = if configured.repository.is_some() {
+        read.snapshot.decisions_named(&gathered.decisions_named)
+    } else {
+        let added = arz_io::added::added_files(
+            git,
+            range,
+            &arz_io::board::under(&configured.path, "decisions"),
+        )?;
+        (read.snapshot.decisions_added(&added), Vec::new())
+    };
+    let missing_decisions = missing_decisions.into_iter().map(|number| {
+        Problem::warning(
+            Code::DecisionNotOnBoard,
+            format!(
+                "decision-{number} is named in a commit message but is not on the board; it is left out"
+            ),
+        )
+    });
+    Ok(BoardKinds {
+        warnings: missing_tasks.chain(missing_decisions).collect(),
+        tasks: Kind::produced(tasks),
+        decisions: Kind::produced(decisions),
     })
 }
 
 /// Refuses configuration for a kind this arz cannot produce yet, so the facts never mark a
 /// configured kind as produced with no items, or as unavailable for a reason that is not true.
-fn refuse_unbuilt_kinds(
-    config: &Config,
-    component_name: &str,
-    component: &Component,
-) -> Result<(), Problem> {
+fn refuse_unbuilt_kinds(component_name: &str, component: &Component) -> Result<(), Problem> {
     let unbuilt = [
-        (config.board.is_some(), "board".to_owned(), "ARZ-4"),
         (
             component.openapi.is_some(),
             format!("components.{component_name}.openapi"),
@@ -177,6 +316,25 @@ fn refuse_unbuilt_kinds(
                 ),
             ))
         })
+}
+
+/// The git-cliff configuration: the configured file, or arz's embedded default.
+fn load_cliff_config(
+    config: &Config,
+    workspace: &Workspace,
+) -> Result<(Option<String>, Vec<u8>), Problem> {
+    match &config.cliff {
+        Some(path) => {
+            let bytes = workspace.read(path)?.ok_or_else(|| {
+                Problem::error(
+                    Code::ConfigInvalid,
+                    format!("cliff names {path}, which does not exist"),
+                )
+            })?;
+            Ok((Some(path.clone()), bytes))
+        }
+        None => Ok((None, DEFAULT_CONFIG.as_bytes().to_vec())),
+    }
 }
 
 fn load_config(

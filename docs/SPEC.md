@@ -72,7 +72,9 @@ first version does not close a door they need.
 - `--config <path>`: the configuration file (§3), relative to the repository root like every
   other path; default `.arz.toml`.
 - `--board-checkout <dir>` and `--board-ref <ref>`: where a board kept in another repository is
-  checked out, and the commit to read it at (default `HEAD` of that checkout) (ARZ-4, §4.1).
+  checked out (a relative path is taken from the working directory), and the commit to read it
+  at, as any revision of that checkout (default its `HEAD`) (ARZ-4, §4.1). Either flag without a
+  `board.repository` in the configuration is a usage error, `flag-invalid`.
 - `--format text|json|github` and `--result <path>`: presentation only (§7.2).
 - Dates are not an input in schema version 1. A range is always two commits; the facts record how
   each end was found (`source`, §4.2), so a later date fallback can be added and said plainly.
@@ -231,8 +233,8 @@ Rules for values:
   default `actions/checkout`, exits 3 with the fetch to run, and its walk is part of the shallow
   check (§2.2); it is never treated as unset.
 - Until the task that builds a kind lands, configuring it is a usage error (`config-unsupported`,
-  exit 2) that names the key and the task: `board` (ARZ-4), and a component's `openapi`,
-  `migrations` and `hints` (ARZ-5). The facts then never mark a configured kind as produced
+  exit 2) that names the key and the task: a component's `openapi`, `migrations` and `hints`
+  (ARZ-5). The facts then never mark a configured kind as produced
   with no items, or as unavailable for a reason that is not true.
 - `output` is created if missing. Facts go to
   `<output>/<component>/<from12>..<to12>/facts.json` and notes to `<audience>.md` beside it, where
@@ -295,9 +297,25 @@ a checkout of that repository given with `--board-checkout <dir>`, at `--board-r
 a sibling clone; on a runner the workflow checks it out as a second step (ARZ-14). The facts
 record the board's repository label, path and resolved commit (`board`, §4.2), so the same commit
 gives the same tasks everywhere. A configured board in another repository without
-`--board-checkout` exits 3 with `board-missing` and the flag to pass. The hub's task ids are
-matched in this repository's commit messages; when several repositories share the hub, each writes
-its own facts for a release or sprint (§10 for one note across them).
+`--board-checkout` exits 3 with `board-missing` and the flag to pass, and so does a checkout that
+is not a repository, a `--board-ref` that does not resolve in it, or a board folder without
+`config.yml` at that commit. The hub's task ids are matched in this repository's commit messages;
+when several repositories share the hub, each writes its own facts for a release or sprint (§10
+for one note across them). A hub shares no history with the range, so "added between the base and
+the to-commit" has no meaning there: a hub board's decisions are those whose ids
+(`decision-<n>`, in any case, on word boundaries) the commit messages of the range name, each
+with `commit` null; a named decision the hub does not hold is reported (`decision-not-on-board`,
+a warning) and left out.
+
+A board is Backlog.md's folder: `config.yml`, task files under `tasks/` and `completed/`, and
+decision files under `decisions/`, each a Markdown file with YAML front matter. arz reads only
+the front matter's top-level `id`, `title` and `status` (plain, quoted and folded or literal block
+scalars) and a task's Final Summary section (between Backlog.md's `SECTION:FINAL_SUMMARY` markers,
+or under a `## Final Summary` heading up to the next heading). A file it cannot read (no front
+matter, a missing field, an id that is not one of the board's) is reported
+(`board-file-unreadable`, a warning) and left out; two files with one id keep the first in byte
+order of their paths. A board in this repository without `config.yml` at the to-commit is a usage
+error (`config-invalid`).
 
 "Added" means present at the to-commit and absent at the base (`git diff --no-renames
 --diff-filter=A <base> <to>`, so a file renamed into a migrations folder counts as added), where the base is the from-commit of a linear range and the merge base of a
@@ -306,9 +324,15 @@ the first commit of the range, in the order of §4.2, that added it, or `null` i
 where no commit of the range did (it arrived through another merge base).
 
 Task ids are found in commit messages with the board's own prefix, read from the board's
-configuration at the commit it is read at (`task_prefix` in `backlog/config.yml` for Backlog.md), matched
-case-insensitively as `<prefix>-<number>` on word boundaries and written in the board's case.
-Without a board no message is searched, and the tasks and decisions kinds are `not-configured`.
+configuration at the commit it is read at (`task_prefix` in `backlog/config.yml` for Backlog.md,
+`task` when it sets none, ASCII letters and digits only), matched case-insensitively as
+`<prefix>-<number>`, or `<prefix>-<number>.<number>…` for a subtask, on word boundaries (a letter,
+digit or `_` on either side is no boundary; a `.` not followed by a digit ends the id). A number
+is read without leading zeros, so `arz-007` is `ARZ-7`. An id the board holds is written as the
+board writes it; one it does not hold is written with the prefix of the board's first task id,
+or the configured prefix in capitals on a board without tasks, and is reported
+(`task-not-on-board`, a warning). Without a board no message is searched, and the tasks and
+decisions kinds are `not-configured`.
 
 Every kind appears in every facts file with a `status`:
 
@@ -370,7 +394,7 @@ Fields:
 | `range.environment` | string or null | the environment whose anchor gave `to`, if any |
 | `range.pushed` | object or null | the configured `pushed` ref and its resolved commit; `null` when none is configured |
 | `config`, `cliff` | object or null | the path and git blob id of `.arz.toml` and of the git-cliff configuration. `config` is `null` when no file was read; `cliff` is always set, with `path` null and the blob id of arz's embedded default when no file is named, so the facts show which classification ran |
-| `board` | object or null | the board read: `repository` (the configured label, or null for this repository), `path`, and the commit it was read at; `null` without a board |
+| `board` | object or null | the board read: `repository` (the configured label, or null for this repository), `path`, the `commit` it was read at and that commit's `committed_at` (UTC, as for commits), which orders board text when facts merge ([algebra.md](algebra.md)); `null` without a board |
 | `tools` | object | the pinned versions of the tools that ran; a tool that did not run is absent |
 | `kinds.<kind>` | object | `status`, `reason` (only when `unavailable`), `items` |
 
@@ -379,7 +403,7 @@ Items, by kind:
 | Kind | Item fields |
 | --- | --- |
 | commits | `id`, `committed_at` (committer time), `type` (Conventional Commit type, lowercase, or null), `scope` (string or null), `breaking` (bool), `summary` (the description of a Conventional Commit, otherwise the subject line), `breaking_note` (string or null), `group` (the git-cliff group, or null), `tasks` (task ids found in the message), `delivery` (`committed`, `pushed` or `deployed`) |
-| tasks | `id`, `title`, `status`, `final_summary` (string or null), `commits` (ids), `on_board` (bool; `false` for an id found in a message but not on the board, whose title and status are then null) |
+| tasks | `id`, `title`, `status`, `final_summary` (the task's Final Summary section, or null when it has none), `commits` (the ids of the range's commits of the component whose messages name it), `on_board` (bool; `false` for an id found in a message but not on the board, whose title, status and final summary are then null) |
 | decisions | `id`, `title`, `status`, `commit` (the commit that added it, or null, §4.1) |
 | migrations | `path`, `commit` (or null, §4.1) |
 | contract | `id` (the oasdiff rule id), `impact` (`breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`), `level` (`error`, `warning` or `info`, as oasdiff reports it), `operation` (for example `GET /v1/items`, or null), `text`, `commits` (commits in the range that changed the file) |
@@ -392,7 +416,8 @@ Determinism rules:
 - Every path is repository-relative with `/`; no absolute path appears.
 - Every object id is written in full, lowercase: 40 hex digits, or 64 in a SHA-256 repository.
 - Order: commits by `committed_at`, then `id`; tasks and decisions by id, comparing the number
-  after the prefix numerically (`ARZ-2` before `ARZ-10`); migrations and consumers' `paths` by
+  after the prefix numerically, a subtask's part by part (`ARZ-2` before `ARZ-2.1` before
+  `ARZ-10`); migrations and consumers' `paths` by
   byte order; contract changes by `operation`, then `id`, then `text`; every id list by byte
   order. A canonical order, not git's traversal order, is what lets fact sets merge (§8).
 - Commits belong to a component by the files they change under its path prefix, as
@@ -568,7 +593,8 @@ on input that was read in full. Every problem still appears in the output.
 A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-citation`,
 `unsupported-deployed`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
 `grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`, `config-unsupported`,
-`pushed-missing`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
+`flag-invalid`, `pushed-missing`, `board-missing`, `task-not-on-board`, `decision-not-on-board`,
+`board-file-unreadable`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
 severity (`error`, `warning` or `info`). New codes may be added without a schema change; the exit
 code of an outcome never changes.
 
@@ -632,7 +658,7 @@ See [algebra.md](algebra.md).
 
 ## 10. Open questions
 
-Each is deferred to the task that needs it; none blocks ARZ-4, the next task.
+Each is deferred to the task that needs it; none blocks ARZ-6, the next task.
 
 - One note for a release or sprint that spans several repositories sharing a hub board: each
   repository writes its own facts today; whether `arz render` merges several facts files (fact

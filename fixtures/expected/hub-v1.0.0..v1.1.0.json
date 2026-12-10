@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "component": {
+    "name": "default",
+    "path": ""
+  },
+  "range": {
+    "from": {
+      "ref": "v1.0.0",
+      "commit": "636ede67d113512591a88208fdf5ec056ec9cdb8",
+      "source": "ref"
+    },
+    "to": {
+      "ref": "v1.1.0",
+      "commit": "860b786e3b3bcfa825b26c01de769e584ab2fdd8",
+      "source": "ref"
+    },
+    "shape": "linear",
+    "merge_base": null,
+    "dropped": 0,
+    "environment": null,
+    "pushed": null
+  },
+  "config": {
+    "path": ".arz.toml",
+    "blob": "84e84559595328f3462437d3273713bfb138c631"
+  },
+  "cliff": {
+    "path": null,
+    "blob": "c559c8895702b04dd9ec6312158401295bed4e02"
+  },
+  "board": {
+    "repository": "hub",
+    "path": "backlog",
+    "commit": "c80104e27a8498b2cbcf68697540eddfe7610302",
+    "committed_at": "2026-01-01T01:00:00Z"
+  },
+  "tools": {
+    "git-cliff": "2.14.2"
+  },
+  "kinds": {
+    "commits": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "860b786e3b3bcfa825b26c01de769e584ab2fdd8",
+          "committed_at": "2026-01-01T04:00:00Z",
+          "type": "feat",
+          "scope": null,
+          "breaking": false,
+          "summary": "a (WEB-1), per decision-1 and decision-7",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [
+            "WEB-1"
+          ],
+          "delivery": "committed"
+        }
+      ]
+    },
+    "tasks": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "WEB-1",
+          "title": "A task the hub tracks",
+          "status": "In Progress",
+          "final_summary": null,
+          "commits": [
+            "860b786e3b3bcfa825b26c01de769e584ab2fdd8"
+          ],
+          "on_board": true
+        }
+      ]
+    },
+    "decisions": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "decision-1",
+          "title": "A decision the hub recorded",
+          "status": "accepted",
+          "commit": null
+        }
+      ]
+    },
+    "migrations": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "contract": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "consumers": {
+      "status": "produced",
+      "items": []
+    }
+  }
+}

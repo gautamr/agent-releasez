@@ -222,7 +222,12 @@ pub(crate) fn facts() -> impl Strategy<Value = Facts> {
         range(),
         prop::option::of(file()),
         file(),
-        prop::option::of((prop::option::of(small_text()), text(), object_id())),
+        prop::option::of((
+            prop::option::of(small_text()),
+            text(),
+            object_id(),
+            prop::sample::select(vec!["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"]),
+        )),
         prop::collection::btree_map(small_text(), small_text(), 0..3),
     );
     let kinds = (
@@ -250,10 +255,11 @@ pub(crate) fn facts() -> impl Strategy<Value = Facts> {
             range,
             config,
             cliff,
-            board: board.map(|(repository, path, commit)| BoardFacts {
+            board: board.map(|(repository, path, commit, time)| BoardFacts {
                 repository,
                 path,
                 commit,
+                committed_at: time.to_owned(),
             }),
             tools: tools.into_iter().collect::<BTreeMap<_, _>>(),
             kinds,

@@ -18,6 +18,8 @@ mod tests {
     use serde_json::Value;
 
     const SINGLE_FACTS: &str = "release-notes/default/c155d56a77b0..3af1708333ef/facts.json";
+    const BOARD_FACTS: &str = "release-notes/default/57e6dcab4169..62e83bf1974a/facts.json";
+    const HUB_FACTS: &str = "release-notes/default/636ede67d113..860b786e3b3b/facts.json";
 
     /// A new folder under the system's temporary folder, removed when dropped.
     struct TestDir(PathBuf);
@@ -631,11 +633,6 @@ mod tests {
     fn configuration_for_a_kind_not_built_yet_is_a_usage_error() {
         for (config, key, task) in [
             (
-                "version = 1\nboard = { path = \"backlog\" }\n",
-                "board",
-                "ARZ-4",
-            ),
-            (
                 "version = 1\n[components.app]\nopenapi = \"openapi.yaml\"\n",
                 "components.app.openapi",
                 "ARZ-5",
@@ -902,5 +899,205 @@ mod tests {
         let second = facts_of("v1.1.0~3", "v1.1.0");
         assert!(!first.commits().is_empty() && !second.commits().is_empty());
         assert_eq!(first.merge(second), whole);
+    }
+
+    fn board_args() -> [&'static str; 4] {
+        ["--from-ref", "v1.0.0", "--to-ref", "v1.1.0"]
+    }
+
+    // ARZ-4 AC #1, #2, #3 and #4: tasks named in the range's messages with their board text,
+    // the decisions the range adds, ids the board lacks kept with on_board false and reported,
+    // and board text cleaned of control and format characters.
+    #[test]
+    fn a_board_in_the_repository_gives_tasks_and_decisions() {
+        let (_dir, repo) = fixture("board");
+        let output = arz(&repo).args(board_args()).output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("{BOARD_FACTS}\n")
+        );
+        let message = stderr(&output);
+        for expected in [
+            "warning[task-not-on-board]: ARZ-3.1 ",
+            "warning[task-not-on-board]: ARZ-99 ",
+            "warning[board-file-unreadable]: backlog/tasks/broken.md: no front matter",
+        ] {
+            assert!(message.contains(expected), "{expected} in {message}");
+        }
+        assert_eq!(
+            std::fs::read(repo.join(BOARD_FACTS)).unwrap(),
+            expected("board-v1.0.0..v1.1.0.json")
+        );
+        let facts = json(&repo.join(BOARD_FACTS));
+        let tasks = &facts["kinds"]["tasks"]["items"];
+        let ids: Vec<&str> = tasks
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|task| task["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["ARZ-1", "ARZ-2", "ARZ-3", "ARZ-3.1", "ARZ-99"]);
+        assert_eq!(
+            tasks[2]["title"],
+            "Third \u{FFFD}[31mred\u{FFFD}[0m and \u{FFFD}reversed"
+        );
+        assert_eq!(tasks[4]["on_board"], false);
+        assert_eq!(tasks[4]["title"], Value::Null);
+        let decisions = facts["kinds"]["decisions"]["items"].as_array().unwrap();
+        assert_eq!(decisions.len(), 1, "decision-1 was added before the range");
+        assert_eq!(decisions[0]["id"], "decision-2");
+        assert_eq!(
+            decisions[0]["commit"],
+            git(&repo, &["rev-parse", "v1.1.0~2"]).as_str()
+        );
+    }
+
+    // ARZ-4 AC #5: the board is read through git at the to-commit, never from the working tree,
+    // so a runner needs nothing beyond the clone; the fixture has no remote at all.
+    #[test]
+    fn the_board_is_read_at_the_to_commit_not_from_the_working_tree() {
+        let (_dir, repo) = fixture("board");
+        assert_eq!(git(&repo, &["remote"]), "");
+        std::fs::remove_dir_all(repo.join("backlog/completed")).unwrap();
+        std::fs::write(
+            repo.join("backlog/tasks/arz-1 - First.md"),
+            "---\nid: ARZ-1\ntitle: Changed in the working tree\nstatus: To Do\n---\n",
+        )
+        .unwrap();
+        arz(&repo).args(board_args()).assert().success();
+        assert_eq!(
+            std::fs::read(repo.join(BOARD_FACTS)).unwrap(),
+            expected("board-v1.0.0..v1.1.0.json")
+        );
+    }
+
+    // ARZ-4 AC #6: a board in another repository is read through git from --board-checkout at
+    // --board-ref, and the facts record its label, path and commit.
+    #[test]
+    fn a_hub_board_is_read_from_its_checkout_at_the_board_ref() {
+        let (dir, repo) = fixture("hub");
+        let hub = dir.path().join("board-hub");
+        let output = arz(&repo)
+            .args(board_args())
+            .args(["--board-checkout", "../board-hub"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("warning[decision-not-on-board]: decision-7 "),
+            "{}",
+            stderr(&output)
+        );
+        assert_eq!(
+            std::fs::read(repo.join(HUB_FACTS)).unwrap(),
+            expected("hub-v1.0.0..v1.1.0.json")
+        );
+        let facts = json(&repo.join(HUB_FACTS));
+        assert_eq!(facts["board"]["repository"], "hub");
+        assert_eq!(facts["board"]["path"], "backlog");
+        assert_eq!(
+            facts["board"]["commit"],
+            git(&hub, &["rev-parse", "HEAD"]).as_str()
+        );
+        assert_eq!(facts["kinds"]["tasks"]["items"][0]["id"], "WEB-1");
+        assert_eq!(facts["kinds"]["decisions"]["items"][0]["id"], "decision-1");
+        assert_eq!(
+            facts["kinds"]["decisions"]["items"][0]["commit"],
+            Value::Null
+        );
+        // The same board commit named by a ref, with an absolute checkout path, gives the same
+        // bytes.
+        arz(&repo)
+            .args(board_args())
+            .args(["--board-checkout", hub.to_str().unwrap()])
+            .args(["--board-ref", "board-start"])
+            .assert()
+            .success();
+        assert_eq!(
+            std::fs::read(repo.join(HUB_FACTS)).unwrap(),
+            expected("hub-v1.0.0..v1.1.0.json")
+        );
+    }
+
+    // ARZ-4 AC #7: a hub board without a checkout, or with one that cannot give the board,
+    // exits 3 with board-missing and says what to pass.
+    #[test]
+    fn a_hub_board_without_a_usable_checkout_is_board_missing() {
+        let (dir, repo) = fixture("hub");
+        let not_a_repository = dir.path().join("empty");
+        std::fs::create_dir_all(&not_a_repository).unwrap();
+        for (extra, expected) in [
+            (vec![], "pass --board-checkout <dir>"),
+            (
+                vec!["--board-checkout", "../board-hub", "--board-ref", "nope"],
+                "--board-ref \"nope\" does not resolve",
+            ),
+            (
+                vec!["--board-checkout", not_a_repository.to_str().unwrap()],
+                "is not a clone of the hub repository",
+            ),
+        ] {
+            let output = arz(&repo).args(board_args()).args(&extra).output().unwrap();
+            assert_eq!(output.status.code(), Some(3), "{extra:?}");
+            let message = stderr(&output);
+            assert!(message.contains("error[board-missing]"), "{message}");
+            assert!(message.contains(expected), "{message}");
+            assert!(!repo.join("release-notes").exists());
+        }
+    }
+
+    #[test]
+    fn board_flags_without_a_board_in_another_repository_are_a_usage_error() {
+        let (_dir, repo) = fixture("board");
+        for flag in ["--board-checkout", "--board-ref"] {
+            let output = arz(&repo)
+                .args(board_args())
+                .args([flag, "x"])
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(2), "{flag}");
+            let message = stderr(&output);
+            assert!(message.contains("error[flag-invalid]"), "{message}");
+            assert!(message.contains(flag), "{message}");
+        }
+    }
+
+    // ARZ-4 and docs/algebra.md: with a board, consecutive ranges still merge to the whole
+    // range, and the merged board text is the latest read: ARZ-2 is In Progress at v1.1.0 and
+    // Done at v1.2.0, where the second range names it again.
+    #[test]
+    fn consecutive_ranges_with_a_board_merge_to_the_whole_range() {
+        use arz_core::fact_set::FactSet;
+        use arz_core::facts::Facts;
+
+        let (_dir, repo) = fixture("board");
+        let facts_of = |from: &str, to: &str| {
+            let output = arz(&repo)
+                .args(["--from-ref", from, "--to-ref", to, "--format", "json"])
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(0), "{from}..{to}");
+            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let path = repo.join(result["written"][0].as_str().unwrap());
+            FactSet::of(&Facts::parse(&std::fs::read_to_string(path).unwrap()).unwrap())
+        };
+        let whole = facts_of("v1.0.0", "v1.2.0");
+        let first = facts_of("v1.0.0", "v1.1.0");
+        let second = facts_of("v1.1.0", "v1.2.0");
+        let in_progress = first.tasks().into_iter().find(|t| t.id == "ARZ-2").unwrap();
+        assert_eq!(in_progress.status.as_deref(), Some("In Progress"));
+        // Merged in either order.
+        for merged in [first.clone().merge(second.clone()), second.merge(first)] {
+            assert_eq!(merged.commits(), whole.commits());
+            assert_eq!(merged.tasks(), whole.tasks());
+            assert_eq!(merged.decisions(), whole.decisions());
+            let done = merged
+                .tasks()
+                .into_iter()
+                .find(|t| t.id == "ARZ-2")
+                .unwrap();
+            assert_eq!(done.status.as_deref(), Some("Done"));
+        }
     }
 }

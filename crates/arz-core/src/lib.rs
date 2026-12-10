@@ -11,6 +11,7 @@
 
 #[cfg(test)]
 mod arbitrary;
+pub mod board;
 pub mod cliff;
 pub mod component;
 pub mod config;
@@ -28,6 +29,7 @@ pub mod range;
 pub mod result;
 mod text;
 mod time;
+mod yaml;
 
 pub use component::PathPrefix;
 pub use config::Config;

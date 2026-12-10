@@ -143,6 +143,61 @@ pub fn changed_paths(output: &[u8]) -> Result<BTreeMap<ObjectId, ChangedPaths>, 
     Ok(changed)
 }
 
+/// Parses `git cat-file --batch` for `<rev>:<path>` requests, in the order they were asked:
+/// each blob's bytes, or `None` for a path that is missing or is not a file.
+///
+/// # Errors
+///
+/// Output that does not follow the batch format.
+pub fn blobs(output: &[u8]) -> Result<Vec<Option<Vec<u8>>>, Unreadable> {
+    let mut rest = output;
+    let mut blobs = Vec::new();
+    while !rest.is_empty() {
+        let (header, after_header) = split_once(rest, b'\n')
+            .ok_or_else(|| Unreadable("cat-file output ends inside a header".to_owned()))?;
+        // A missing object echoes the request, which may hold spaces; a found one never ends
+        // with a word, only with its size.
+        if header.ends_with(b" missing") || header.ends_with(b" ambiguous") {
+            blobs.push(None);
+            rest = after_header;
+            continue;
+        }
+        let header_text = String::from_utf8_lossy(header);
+        let mut fields = header_text.split(' ');
+        let (Some(_id), Some(kind), Some(size), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(Unreadable(format!(
+                "unexpected cat-file header {header_text:?}"
+            )));
+        };
+        let size: usize = size
+            .parse()
+            .map_err(|error| Unreadable(format!("cat-file size in {header_text:?}: {error}")))?;
+        let body = after_header
+            .get(..size)
+            .ok_or_else(|| Unreadable("cat-file output is cut short".to_owned()))?;
+        rest = after_header
+            .get(size..)
+            .and_then(|tail| tail.strip_prefix(b"\n"))
+            .ok_or_else(|| Unreadable("cat-file output has no terminator".to_owned()))?;
+        blobs.push((kind == "blob").then(|| body.to_vec()));
+    }
+    Ok(blobs)
+}
+
+/// The paths of NUL-separated output (`git ls-tree -z --name-only`, `git diff-tree -z
+/// --name-only`) that are UTF-8 and hold no line break; others cannot be named to git again on a
+/// line of input, and no board or migration file has such a name.
+#[must_use]
+pub fn utf8_paths(output: &[u8]) -> Vec<String> {
+    output
+        .split(|&byte| byte == 0)
+        .filter(|name| !name.is_empty() && !name.contains(&b'\n'))
+        .filter_map(|name| String::from_utf8(name.to_vec()).ok())
+        .collect()
+}
+
 /// Whether `git rev-parse --is-shallow-repository` said the clone is shallow.
 #[must_use]
 pub fn is_true(output: &[u8]) -> bool {
@@ -251,6 +306,25 @@ mod tests {
             vec![RepoPath::new(B.into()), RepoPath::new("dir/file".into())]
         );
         assert_eq!(changed[&id(B)].len(), 1);
+    }
+
+    #[test]
+    fn reads_blobs_and_missing_paths_in_order() {
+        let output = format!("{A} blob 3\nabc\nHEAD:a path missing\n{B} tree 0\n\n{A} blob 0\n\n");
+        let read = super::blobs(output.as_bytes()).unwrap();
+        assert_eq!(
+            read,
+            vec![Some(b"abc".to_vec()), None, None, Some(Vec::new())]
+        );
+        assert!(super::blobs(format!("{A} blob 9\nabc\n").as_bytes()).is_err());
+    }
+
+    #[test]
+    fn utf8_paths_skips_names_git_cannot_take_back() {
+        assert_eq!(
+            super::utf8_paths(b"a/b.md\0bad\nname\0\xff.md\0c d.md\0"),
+            vec!["a/b.md".to_owned(), "c d.md".to_owned()]
+        );
     }
 
     #[test]

@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::ObjectId;
+use crate::board::BoardSnapshot;
 use crate::cliff;
 use crate::contract::Impact;
 use crate::conventional;
@@ -133,6 +134,10 @@ pub struct BoardFacts {
     pub path: String,
     /// The commit the board was read at.
     pub commit: ObjectId,
+    /// That commit's committer time, in UTC, as RFC 3339 with seconds and `Z`; merging facts
+    /// keeps the board text of the latest board commit (docs/algebra.md).
+    #[schemars(pattern(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))]
+    pub committed_at: String,
 }
 
 /// Every delta kind. None is ever omitted (SPEC §4.1).
@@ -396,7 +401,13 @@ impl Facts {
                 "commit {} has committed_at {:?}, not a UTC time like 2026-12-04T10:15:00Z",
                 item.id, item.committed_at
             ))),
-            None => Ok(facts),
+            None => match &facts.board {
+                Some(board) if !is_utc_time(&board.committed_at) => Err(FactsInvalid(format!(
+                    "board.committed_at is {:?}, not a UTC time like 2026-12-04T10:15:00Z",
+                    board.committed_at
+                ))),
+                _ => Ok(facts),
+            },
         }
     }
 
@@ -507,13 +518,20 @@ impl Kinds {
 }
 
 /// The canonical order of task and decision ids: the prefix by bytes, then the number after the
-/// last `-` numerically, so `ARZ-2` comes before `ARZ-10`. An id without a number after a `-`
+/// last `-` numerically, so `ARZ-2` comes before `ARZ-10`; a subtask's dotted number part by
+/// part, so `ARZ-3` < `ARZ-3.1` < `ARZ-3.2` < `ARZ-10`. An id without a number after a `-`
 /// sorts by its bytes.
 #[must_use]
 pub fn id_order(a: &str, b: &str) -> Ordering {
-    fn split(id: &str) -> (&str, Option<u64>) {
+    fn split(id: &str) -> (&str, Option<Vec<u64>>) {
         id.rsplit_once('-')
-            .and_then(|(prefix, number)| number.parse().ok().map(|number| (prefix, Some(number))))
+            .and_then(|(prefix, number)| {
+                number
+                    .split('.')
+                    .map(|part| part.parse().ok())
+                    .collect::<Option<Vec<u64>>>()
+                    .map(|number| (prefix, Some(number)))
+            })
             .unwrap_or((id, None))
     }
     let (a_prefix, a_number) = split(a);
@@ -526,7 +544,8 @@ pub fn id_order(a: &str, b: &str) -> Ordering {
 
 /// The commit items for `objects`, in canonical order: committer time, then id. Each commit
 /// takes its group from `groups` (a commit git-cliff skipped has none) and is `pushed` when it is
-/// in `pushed`, otherwise `committed`. No message is searched for task ids without a board.
+/// in `pushed`, otherwise `committed`. Its `tasks` are the ids its message names on `board`; no
+/// message is searched without a board (SPEC §4.1).
 ///
 /// # Errors
 ///
@@ -535,6 +554,7 @@ pub fn commit_items(
     objects: Vec<CommitObject>,
     groups: &BTreeMap<ObjectId, Option<String>>,
     pushed: &BTreeSet<ObjectId>,
+    board: Option<&BoardSnapshot>,
 ) -> Result<Vec<CommitItem>, Unreadable> {
     let mut objects = objects;
     objects.sort_by(|a, b| (a.committed_at, &a.id).cmp(&(b.committed_at, &b.id)));
@@ -548,6 +568,7 @@ pub fn commit_items(
                 ))
             })?;
             let message = String::from_utf8_lossy(&object.message);
+            let tasks = board.map_or_else(Vec::new, |board| board.task_ids_in(&message));
             let parsed = conventional::parse(&message);
             let subject = message.lines().next().unwrap_or_default().trim_end();
             let group = groups.get(&object.id).cloned().flatten();
@@ -566,7 +587,7 @@ pub fn commit_items(
                     summary: clean(&parsed.description),
                     breaking_note: parsed.breaking_note.as_deref().map(clean),
                     group,
-                    tasks: Vec::new(),
+                    tasks,
                     delivery,
                 },
                 None => CommitItem {
@@ -578,7 +599,7 @@ pub fn commit_items(
                     summary: clean(subject),
                     breaking_note: None,
                     group,
-                    tasks: Vec::new(),
+                    tasks,
                     delivery,
                 },
             })
@@ -658,7 +679,7 @@ mod tests {
             object(1, 20, "fix(api)!: drop v1\n\nBREAKING CHANGE: v1 is gone"),
         ];
         let groups = BTreeMap::from([(id(1), Some("Bug Fixes".to_owned())), (id(3), None)]);
-        let items = commit_items(objects, &groups, &BTreeSet::new()).unwrap();
+        let items = commit_items(objects, &groups, &BTreeSet::new(), None).unwrap();
         let order: Vec<_> = items.iter().map(|item| item.id.clone()).collect();
         assert_eq!(order, [id(2), id(1), id(3)]);
         assert_eq!(items[0].summary, "random\u{FFFD}[2J message");
@@ -675,7 +696,7 @@ mod tests {
     fn a_commit_is_pushed_only_when_the_pushed_ref_reaches_it() {
         let objects = vec![object(1, 10, "feat: a\n"), object(2, 20, "feat: b\n")];
         let pushed = BTreeSet::from([id(1)]);
-        let items = commit_items(objects, &BTreeMap::new(), &pushed).unwrap();
+        let items = commit_items(objects, &BTreeMap::new(), &pushed, None).unwrap();
         let delivery: Vec<_> = items.iter().map(|item| item.delivery).collect();
         assert_eq!(delivery, [Delivery::Pushed, Delivery::Committed]);
         assert!(items.iter().all(|item| item.tasks.is_empty()));
@@ -687,7 +708,9 @@ mod tests {
             "ARZ-10",
             "ARZ-2",
             "ABC-3",
+            "ARZ-2.10",
             "ARZ-1",
+            "ARZ-2.2",
             "decision-12",
             "decision-2",
         ];
@@ -698,6 +721,8 @@ mod tests {
                 "ABC-3",
                 "ARZ-1",
                 "ARZ-2",
+                "ARZ-2.2",
+                "ARZ-2.10",
                 "ARZ-10",
                 "decision-2",
                 "decision-12"
