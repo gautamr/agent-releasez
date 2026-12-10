@@ -1,0 +1,248 @@
+//! The citation check every note passes, whoever wrote it (SPEC §6.1).
+
+use crate::citable::{Citable, Resolved};
+use crate::facts::Facts;
+use crate::markdown::{self, Token};
+use crate::problem::Code;
+
+/// A line the check rejects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The line number, from 1.
+    pub line: u32,
+    /// `uncited-line`, `unknown-citation` or `unsupported-deployed`.
+    pub code: Code,
+    /// What is wrong and how to fix it.
+    pub message: String,
+}
+
+/// Checks `note` against `facts`: every line but blank lines and headings cites something in
+/// the citable set, every citation names something there, and a line that makes a deployed
+/// claim, headings included, cites only deployed things. A quoted span (`“…”`) is not a claim
+/// when it is exactly the escaped text of something the same line cites. Findings are in line
+/// order.
+#[must_use]
+pub fn check(facts: &Facts, note: &str) -> Vec<Finding> {
+    let citable = Citable::of(facts);
+    note.lines()
+        .zip(1_u32..)
+        .flat_map(|(line, number)| check_line(&citable, line, number))
+        .collect()
+}
+
+fn check_line(citable: &Citable, line: &str, number: u32) -> Vec<Finding> {
+    if line.trim().is_empty() {
+        return Vec::new();
+    }
+    let tokens = markdown::tokens(line);
+    let cited: Vec<(&str, Resolved)> = tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Citation(id) => Some((id.as_str(), citable.resolve(id))),
+            Token::Text(_) | Token::Quoted(_) => None,
+        })
+        .collect();
+    let finding = |code, message: String| Finding {
+        line: number,
+        code,
+        message,
+    };
+    let mut findings: Vec<Finding> = cited
+        .iter()
+        .filter_map(|(id, resolved)| match resolved {
+            Resolved::Unknown => Some(finding(
+                Code::UnknownCitation,
+                format!("[{id}] names nothing in the facts"),
+            )),
+            Resolved::Ambiguous(count) => Some(finding(
+                Code::UnknownCitation,
+                format!("[{id}] matches {count} commits; cite more digits"),
+            )),
+            Resolved::Commit(_) | Resolved::Task(_) | Resolved::Decision(_) => None,
+        })
+        .collect();
+    let known: Vec<&Resolved> = cited
+        .iter()
+        .map(|(_, resolved)| resolved)
+        .filter(|resolved| !matches!(resolved, Resolved::Unknown | Resolved::Ambiguous(_)))
+        .collect();
+    let heading = markdown::is_heading(line);
+    if !heading && cited.is_empty() {
+        findings.push(finding(
+            Code::UncitedLine,
+            "the line cites no task, decision or commit of the facts".to_owned(),
+        ));
+    }
+    let claim_text: String = tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Text(text) => Some(text.as_str()),
+            Token::Quoted(quoted) => (!known
+                .iter()
+                .any(|resolved| citable.quotes(resolved, quoted)))
+            .then_some(quoted.as_str()),
+            Token::Citation(_) => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let supported = !cited.is_empty()
+        && cited
+            .iter()
+            .all(|(_, resolved)| citable.is_deployed(resolved));
+    if markdown::has_claim(&claim_text) && !supported {
+        findings.push(finding(
+            Code::UnsupportedDeployed,
+            "the line says deployed (or live, shipped, released, rolled out), but not everything it cites is deployed; say pushed or committed, or quote the text it comes from".to_owned(),
+        ));
+    }
+    findings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check;
+    use crate::facts::{
+        CommitItem, ComponentFacts, DecisionItem, End, Facts, FileFacts, Kind, Kinds, RangeFacts,
+        Reason, SCHEMA_VERSION, Source, TaskItem,
+    };
+    use crate::markdown::quote;
+    use crate::problem::Code;
+    use crate::range::Shape;
+    use crate::{Delivery, ObjectId};
+
+    fn id(digit: char) -> ObjectId {
+        ObjectId::parse(&digit.to_string().repeat(40)).unwrap()
+    }
+
+    fn commit(digit: char, summary: &str, delivery: Delivery) -> CommitItem {
+        CommitItem {
+            id: id(digit),
+            committed_at: "2026-01-01T00:00:00Z".to_owned(),
+            kind: Some("feat".to_owned()),
+            scope: None,
+            breaking: false,
+            summary: summary.to_owned(),
+            breaking_note: None,
+            group: None,
+            tasks: Vec::new(),
+            delivery,
+        }
+    }
+
+    fn facts() -> Facts {
+        let end = |digit, reference: &str| End {
+            reference: reference.to_owned(),
+            commit: id(digit),
+            source: Source::Ref,
+        };
+        Facts {
+            schema_version: SCHEMA_VERSION,
+            component: ComponentFacts {
+                name: "api".to_owned(),
+                path: String::new(),
+            },
+            range: RangeFacts {
+                from: end('0', "v1"),
+                to: end('d', "v2"),
+                shape: Shape::Linear,
+                merge_base: None,
+                dropped: 0,
+                environment: None,
+                pushed: None,
+            },
+            config: None,
+            cliff: FileFacts {
+                path: None,
+                blob: id('f'),
+            },
+            board: None,
+            tools: std::collections::BTreeMap::new(),
+            kinds: Kinds {
+                commits: Kind::produced(vec![
+                    commit('a', "now deployed everywhere", Delivery::Pushed),
+                    commit('d', "the last one", Delivery::Deployed),
+                ]),
+                tasks: Kind::produced(vec![TaskItem {
+                    id: "ARZ-1".to_owned(),
+                    title: Some("Ship it".to_owned()),
+                    status: Some("Done".to_owned()),
+                    final_summary: None,
+                    commits: vec![id('a'), id('d')],
+                    on_board: true,
+                }]),
+                decisions: Kind::produced(vec![DecisionItem {
+                    id: "decision-2".to_owned(),
+                    title: "t".to_owned(),
+                    status: "accepted".to_owned(),
+                    commit: Some(id('d')),
+                }]),
+                migrations: Kind::unavailable(Reason::NotConfigured),
+                contract: Kind::unavailable(Reason::NotConfigured),
+                consumers: Kind::produced(Vec::new()),
+            },
+        }
+    }
+
+    fn codes(note: &str) -> Vec<(u32, Code)> {
+        check(&facts(), note)
+            .into_iter()
+            .map(|finding| (finding.line, finding.code))
+            .collect()
+    }
+
+    // ARZ-6 AC #2: an uncited line and an unknown citation are named by line.
+    #[test]
+    fn uncited_lines_and_unknown_citations_are_rejected() {
+        let note = "# Heading\n\n- cited [aaaaaaa]\n- not cited\n- [ARZ-9] unknown\n- [ARZ-1] and [decision-2] and [0000000] and [ddddddd]\n- [aaa] too short is text\n";
+        assert_eq!(
+            codes(note),
+            vec![
+                (4, Code::UncitedLine),
+                (5, Code::UnknownCitation),
+                (7, Code::UncitedLine)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_escaped_bracket_is_not_a_citation() {
+        assert_eq!(codes("- \\[aaaaaaa\\]\n"), vec![(1, Code::UncitedLine)]);
+    }
+
+    // ARZ-6 AC #3: a deployed claim needs everything the line cites to be deployed; a task is
+    // deployed only when all its commits are.
+    #[test]
+    fn deployed_claims_need_deployed_citations() {
+        assert_eq!(codes("- live now [ddddddd]\n"), vec![]);
+        assert_eq!(codes("- [decision-2] is rolled out\n"), vec![]);
+        assert_eq!(
+            codes("- deployed [aaaaaaa]\n"),
+            vec![(1, Code::UnsupportedDeployed)]
+        );
+        assert_eq!(
+            codes("- [ARZ-1] shipped\n"),
+            vec![(1, Code::UnsupportedDeployed)]
+        );
+        assert_eq!(
+            codes("- released [ddddddd] [aaaaaaa]\n"),
+            vec![(1, Code::UnsupportedDeployed)]
+        );
+        assert_eq!(codes("## Deployed\n"), vec![(1, Code::UnsupportedDeployed)]);
+    }
+
+    // SPEC §6.1 and §10: quoted text is no claim only when it is the escaped text of something
+    // the same line cites.
+    #[test]
+    fn quoted_text_counts_only_for_what_the_line_cites() {
+        let quoted = quote("now deployed everywhere");
+        assert_eq!(codes(&format!("- {quoted} [aaaaaaa]\n")), vec![]);
+        assert_eq!(
+            codes(&format!("- {quoted} [ARZ-1]\n")),
+            vec![(1, Code::UnsupportedDeployed)]
+        );
+        assert_eq!(
+            codes("- “deployed” [aaaaaaa]\n"),
+            vec![(1, Code::UnsupportedDeployed)]
+        );
+    }
+}

@@ -1,7 +1,7 @@
 //! How a run's result is printed and written (SPEC §7.2). Only presentation adapts: the files a
 //! command writes are the same in every format.
 
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 
 use arz_core::result::RunResult;
 use arz_core::{Code, Problem};
@@ -51,6 +51,22 @@ pub(crate) fn write_result(
     arz_io::write_file(env, path, json.as_bytes())
 }
 
+/// A problem as text, its severity in bold red or yellow when `colour` is on.
+fn shown(problem: &Problem, colour: bool) -> String {
+    let text = problem.to_string();
+    let severity = problem.severity.as_str();
+    match (colour, text.strip_prefix(severity)) {
+        (true, Some(rest)) => {
+            let code = match problem.severity {
+                arz_core::Severity::Error => "1;31",
+                arz_core::Severity::Warning => "1;33",
+            };
+            format!("\x1b[{code}m{severity}\x1b[0m{rest}")
+        }
+        _ => text,
+    }
+}
+
 /// Prints the result in `format`. A line that cannot be printed changes nothing about the
 /// outcome, which the exit code carries.
 pub(crate) fn print(format: Format, result: &RunResult, problems: &[Problem]) {
@@ -58,8 +74,10 @@ pub(crate) fn print(format: Format, result: &RunResult, problems: &[Problem]) {
     match format {
         Format::Text => {
             let mut stderr = std::io::stderr().lock();
+            // Colour only on a terminal and never with NO_COLOR (SPEC §7 rule 4).
+            let colour = stderr.is_terminal() && arz_io::EnvSnapshot::colour_allowed();
             for problem in problems {
-                let _ignored = writeln!(stderr, "{problem}");
+                let _ignored = writeln!(stderr, "{}", shown(problem, colour));
             }
             for path in &result.written {
                 let _ignored = writeln!(stdout, "{path}");

@@ -3,10 +3,11 @@ id: ARZ-6
 title: >-
   Render a plain note from templates and reject uncited lines: arz render and
   arz check
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-10T20:06:00Z'
+updated_date: '2026-12-10T20:12:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -24,16 +25,22 @@ With no model available, one command still produces a note that passes the citat
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 arz render writes a note per configured audience from the facts, with no model (command test)
-- [ ] #2 arz check rejects a note with a line that cites nothing in the facts, naming the line, and exits non-zero (command test)
-- [ ] #3 arz check rejects a note that calls a change deployed when its delivery state is not deployed (test)
-- [ ] #4 check(facts, render(facts)) is accepted for generated facts (property test)
-- [ ] #5 Rendering the same facts twice gives byte-identical notes (test)
-- [ ] #6 arz check --format github prints each uncited line as a workflow annotation (::error file=...,line=...::) and keeps the documented exit code (command test)
-- [ ] #7 Output has colour only on a terminal and none with NO_COLOR or when piped; no command ever prompts (command tests with no TTY)
-- [ ] #8 arz render writes one note per audience of the component, and a component's audiences override the top-level list (command test)
-- [ ] #9 Board text (task titles, statuses and final summaries, decision titles) is escaped in notes, so it cannot forge a citation, heading, link or HTML (property test with hostile text)
+- [x] #1 arz render writes a note per configured audience from the facts, with no model (command test)
+- [x] #2 arz check rejects a note with a line that cites nothing in the facts, naming the line, and exits non-zero (command test)
+- [x] #3 arz check rejects a note that calls a change deployed when its delivery state is not deployed (test)
+- [x] #4 check(facts, render(facts)) is accepted for generated facts (property test)
+- [x] #5 Rendering the same facts twice gives byte-identical notes (test)
+- [x] #6 arz check --format github prints each uncited line as a workflow annotation (::error file=...,line=...::) and keeps the documented exit code (command test)
+- [x] #7 Output has colour only on a terminal and none with NO_COLOR or when piped; no command ever prompts (command tests with no TTY)
+- [x] #8 arz render writes one note per audience of the component, and a component's audiences override the top-level list (command test)
+- [x] #9 Board text (task titles, statuses and final summaries, decision titles) is escaped in notes, so it cannot forge a citation, heading, link or HTML (property test with hostile text)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Core: markdown.rs (escape, quote, tokens, headings, claim words), citable.rs (citable set, texts a line may quote, delivery), check.rs, render.rs (four templates). Binary: notes.rs (render, check), Problem file/line, Outcome::Rejected, colour on a terminal only. Tests: property check(render) over hostile generated facts, unit tests per rule, command tests with snapshots under fixtures/expected/board-notes.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -43,6 +50,18 @@ ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): citations are 
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): SPEC §6.1 now defines the citable set (commit items, range.from/to commits, merge_base, tasks, decisions), escaping of repository text in notes, and the deployed claim (word list on every line including headings; a task's delivery is the meet of its commits', docs/algebra.md 'Delivery of a task'). Open for this task (SPEC §10): how a renderer marks quoted repository text so a summary containing 'deployed' is not a claim, keeping check(render) accepted. Property test with hostile text ([deadbeef], leading #, HTML, newlines).
 
 ARZ-1 re-review: a marked quoted span may count as quoted only if it equals the escaped text of an item cited on the same line, so the marking is not a way around the deployed-claim check (SPEC §10).
+
+Decisions taken (SPEC §6.1, §6.2): quoted spans “…” are skipped for claims only when they equal the escaped text of an item the line cites; “ and ” are escaped too; citations are read only when the bracket content is id-shaped; a decision with commit null and a task with no commits back no deployed claim; titles name only the four known audiences.
+Evidence (mise run rust:ci exit 0; 157 tests):
+AC1 render_writes_the_expected_note_per_audience (snapshots fixtures/expected/board-notes/*.md).
+AC2 check_rejects_uncited_lines_unknown_citations_and_unbacked_claims; check::tests::uncited_lines_and_unknown_citations_are_rejected.
+AC3 check::tests::deployed_claims_need_deployed_citations and quoted_text_counts_only_for_what_the_line_cites; command test line 5.
+AC4 render::tests::every_rendered_note_passes_the_check (3000 cases run once, PROPTEST_CASES=3000) and rendered_notes_pass_the_check.
+AC5 render::tests::rendering_twice_gives_the_same_bytes; the command test renders twice against the snapshots.
+AC6 check_prints_annotations_for_github.
+AC7 no_command_prompts_or_colours_without_a_terminal and the piped check test (closed stdin, no ESC, NO_COLOR); colour only when stderr is a terminal and NO_COLOR unset (output.rs).
+AC8 a_components_audiences_override_the_top_level_list.
+AC9 render test asserts the board summary's [ARZ-9] is written \[ARZ-9\]; the property test includes forged citations in titles and summaries.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

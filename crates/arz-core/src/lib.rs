@@ -12,6 +12,8 @@
 #[cfg(test)]
 mod arbitrary;
 pub mod board;
+pub mod check;
+pub mod citable;
 pub mod cliff;
 pub mod component;
 pub mod config;
@@ -23,9 +25,11 @@ pub mod facts;
 pub mod git_output;
 #[cfg(test)]
 mod laws;
+pub mod markdown;
 mod object_id;
 pub mod problem;
 pub mod range;
+pub mod render;
 pub mod result;
 mod text;
 mod time;

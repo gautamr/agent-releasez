@@ -25,6 +25,8 @@ impl Severity {
 /// The outcome a failing problem leads to; the binary maps each to its exit code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Outcome {
+    /// Exit 1: a note the check rejects.
+    Rejected,
     /// Exit 2: an unknown flag or ref, an invalid configuration.
     Usage,
     /// Exit 3: history, tags, tools or files the run needs are missing or wrong.
@@ -80,6 +82,12 @@ pub enum Code {
     DecisionNotOnBoard,
     /// A board file arz cannot read, which is left out of the facts.
     BoardFileUnreadable,
+    /// A note line that cites nothing in the facts.
+    UncitedLine,
+    /// A citation that names nothing in the facts, or several commits.
+    UnknownCitation,
+    /// A deployed claim the facts do not back.
+    UnsupportedDeployed,
     /// A tool printed output arz cannot read.
     Internal,
 }
@@ -110,6 +118,9 @@ impl Code {
             Self::TaskNotOnBoard => "task-not-on-board",
             Self::DecisionNotOnBoard => "decision-not-on-board",
             Self::BoardFileUnreadable => "board-file-unreadable",
+            Self::UncitedLine => "uncited-line",
+            Self::UnknownCitation => "unknown-citation",
+            Self::UnsupportedDeployed => "unsupported-deployed",
             Self::Internal => "internal",
         }
     }
@@ -141,6 +152,9 @@ impl Code {
             | Self::TaskNotOnBoard
             | Self::DecisionNotOnBoard
             | Self::BoardFileUnreadable => Outcome::Surroundings,
+            Self::UncitedLine | Self::UnknownCitation | Self::UnsupportedDeployed => {
+                Outcome::Rejected
+            }
             Self::Internal => Outcome::Internal,
         }
     }
@@ -155,6 +169,10 @@ pub struct Problem {
     pub severity: Severity,
     /// What happened and, when there is one, the fix.
     pub message: String,
+    /// The file it is about, relative to the repository root, if any.
+    pub file: Option<String>,
+    /// The line in that file, from 1, if any.
+    pub line: Option<u32>,
 }
 
 impl Problem {
@@ -165,6 +183,8 @@ impl Problem {
             code,
             severity: Severity::Error,
             message: message.into(),
+            file: None,
+            line: None,
         }
     }
 
@@ -175,15 +195,32 @@ impl Problem {
             code,
             severity: Severity::Warning,
             message: message.into(),
+            file: None,
+            line: None,
+        }
+    }
+
+    /// The same problem, about `line` of `file`.
+    #[must_use]
+    pub fn at(self, file: &str, line: Option<u32>) -> Self {
+        Self {
+            file: Some(file.to_owned()),
+            line,
+            ..self
         }
     }
 }
 
 impl fmt::Display for Problem {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let place = match (&self.file, self.line) {
+            (Some(file), Some(line)) => format!("{file}:{line}: "),
+            (Some(file), None) => format!("{file}: "),
+            (None, _) => String::new(),
+        };
         write!(
             formatter,
-            "{}[{}]: {}",
+            "{}[{}]: {place}{}",
             self.severity.as_str(),
             self.code.as_str(),
             self.message

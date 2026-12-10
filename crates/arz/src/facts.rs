@@ -53,7 +53,7 @@ pub(crate) struct Report {
     pub(crate) warnings: Vec<Problem>,
 }
 
-const DEFAULT_CONFIG_PATH: &str = ".arz.toml";
+pub(crate) const DEFAULT_CONFIG_PATH: &str = ".arz.toml";
 
 pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem> {
     let git = Git::discover(env)?;
@@ -336,7 +336,7 @@ fn load_cliff_config(
     }
 }
 
-fn load_config(
+pub(crate) fn load_config(
     git: &Git,
     workspace: &Workspace,
     requested: Option<&str>,

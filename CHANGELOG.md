@@ -6,6 +6,12 @@ All notable changes to this project are recorded here, in the format of
 
 ## Unreleased
 
+- `arz render --facts <path>` writes a plain note per audience of the component from the facts,
+  with no model, and `arz check --facts <path> <note>…` rejects a note with an uncited line, an
+  unknown citation or a deployed claim the facts do not back, naming file and line (exit 1;
+  workflow annotations with `--format github`). Repository text in a note is escaped and quoted,
+  and every rendered note passes the check (ARZ-6). Problems on a terminal are coloured unless
+  `NO_COLOR` is set.
 - `arz facts` reads a Backlog.md board (ARZ-4): task ids in the range's commit messages, with
   each task's title, status and final summary, and the decisions the range records. The board is
   read through git at the to-commit, or, for a board in a hub repository, from

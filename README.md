@@ -8,9 +8,10 @@ or a person, may write friendlier prose from the facts; the same check applies t
 
 Status: in development, not yet released. `arz facts --from-ref <ref> --to-ref <ref>` writes the
 facts file of schema version 1 for a component, with tasks and decisions from a Backlog.md board
-in the repository or in a hub (ARZ-2, ARZ-3, ARZ-4), and `arz schema` prints its JSON Schema. The
-rest of the first version is on the board in `backlog/`, next ARZ-6 (notes from templates and the
-citation check). [docs/SPEC.md](docs/SPEC.md) is the contract.
+in the repository or in a hub (ARZ-2, ARZ-3, ARZ-4); `arz render` writes a note per audience from
+it and `arz check` rejects any line that cites nothing (ARZ-6); `arz schema` prints the facts'
+JSON Schema. The rest of the first version is on the board in `backlog/`, next ARZ-9 (release and
+sprint ranges). [docs/SPEC.md](docs/SPEC.md) is the contract.
 
 ## What it is for
 

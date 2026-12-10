@@ -39,6 +39,13 @@ impl EnvSnapshot {
         &self.working_dir
     }
 
+    /// Whether colour is allowed: `NO_COLOR` is unset or empty (no-color.org). The caller also
+    /// checks that the stream is a terminal.
+    #[must_use]
+    pub fn colour_allowed() -> bool {
+        std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+    }
+
     /// A snapshot with a given working directory, for tests.
     #[must_use]
     pub fn at(working_dir: PathBuf) -> Self {

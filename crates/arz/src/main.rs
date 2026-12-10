@@ -2,6 +2,7 @@
 //! code. Only this crate decides the exit code.
 
 mod facts;
+mod notes;
 mod output;
 
 use std::io::Write;
@@ -33,6 +34,11 @@ enum Command {
     Facts(facts::FactsArgs),
     /// Print the JSON Schema (draft 2020-12) of the facts file arz writes.
     Schema,
+    /// Write a plain note per audience of the component from a facts file, with no model.
+    Render(notes::RenderArgs),
+    /// Reject a note with a line that cites nothing in the facts, or a deployed claim the facts
+    /// do not back; exits 1 when it rejects.
+    Check(notes::CheckArgs),
     /// Panics on purpose, so a command test can prove that a bug exits 5 with a result. Built
     /// only into debug builds; a release binary has no such command.
     #[cfg(debug_assertions)]
@@ -40,12 +46,12 @@ enum Command {
     DebugPanic(OutputArgs),
 }
 
-/// What a command produced: the files it wrote, the kinds of the facts it made, and its
-/// warnings.
-struct Done {
-    written: Vec<String>,
-    kinds: Option<Kinds>,
-    warnings: Vec<Problem>,
+/// What a command produced: the files it wrote, the kinds of the facts it made or read, and the
+/// problems it found without failing to run (warnings, and the lines a check rejects).
+pub(crate) struct Done {
+    pub(crate) written: Vec<String>,
+    pub(crate) kinds: Option<Kinds>,
+    pub(crate) problems: Vec<Problem>,
 }
 
 fn main() -> ExitCode {
@@ -74,10 +80,16 @@ fn dispatch(cli: Cli) -> ExitCode {
             facts::run(&args, env).map(|report| Done {
                 written: vec![report.written],
                 kinds: Some(report.kinds),
-                warnings: report.warnings,
+                problems: report.warnings,
             })
         }),
         Command::Schema => schema(),
+        Command::Render(args) => run("render", &args.output.clone(), |env| {
+            notes::render(&args, env)
+        }),
+        Command::Check(args) => run("check", &args.output.clone(), |env| {
+            notes::check(&args, env)
+        }),
         #[cfg(debug_assertions)]
         Command::DebugPanic(output) => run("debug-panic", &output, |_| {
             panic!("a deliberate panic from debug-panic")
@@ -95,7 +107,7 @@ fn run(
     let env = guarded(EnvSnapshot::capture);
     let outcome = guarded(|| env.as_ref().map_err(Clone::clone).and_then(body));
     let (written, kinds, mut problems) = match outcome {
-        Ok(done) => (done.written, done.kinds, done.warnings),
+        Ok(done) => (done.written, done.kinds, done.problems),
         Err(problem) => (Vec::new(), None, vec![problem]),
     };
     let mut result = finish(command, written.clone(), kinds.as_ref(), &problems);

@@ -516,19 +516,55 @@ each line that fails, with its number.
 A deployed claim is a line, headings included, that contains one of the words `deployed`,
 `live`, `shipped`, `released` or `rolled out`, matched case-insensitively on word
 boundaries. Every citation on such a line must name something deployed: a commit whose
-`delivery` is `deployed`, or a task or decision all of whose commits in the facts are deployed.
+`delivery` is `deployed`, a task that has commits in the facts and all of them deployed, or a
+decision whose adding commit is a deployed commit (a decision with `commit` null, as on a hub
+board, backs no claim). A range end or merge base that is not a commit item backs no claim.
 Otherwise `arz check` rejects the line with `unsupported-deployed`. A task's delivery is the meet
 (the least) of its commits' delivery, not the join: one undeployed commit makes the task
 undeployed. A heading that makes a deployed claim therefore needs a citation too. Repository
 text quoted in a note (a commit summary that says "deployed") must not count as a claim, or a
-rendered note would fail its own check; ARZ-6 settles how a renderer marks quoted text so the
-check can tell it apart, keeping `check(facts, render(facts)) = accepted`.
+rendered note would fail its own check. A renderer therefore marks every piece of repository text
+as a quoted span, `“<escaped text>”`, and the check skips a quoted span only when it is exactly
+the escaped text of something the same line cites: a commit's summary, type, scope, group or
+breaking note; a task's title, status or final summary; a decision's title or status; a range
+end's ref or the component name; and the path, operation, text or action of a migration, contract
+change or consumer item, through the commits it names or, when it names none, the to-commit. Any
+other quoted span is read like plain text, so the marking is no way around the check. Citations
+themselves are never read for claim words, so a board prefix such as `LIVE` makes no claim.
 
 Text from the facts is escaped when a renderer writes it into a note: `\`, `[`, `]`, `<`, `>`,
-`` ` ``, `*`, `_` and `!` are preceded by `\`, a `#` that would start a line is preceded by `\`,
-and a newline becomes a space, so each item stays on its own line and repository text can neither
-forge a citation, nor become a heading that escapes the check, nor inject a link, an image or
-HTML. The exact templates are settled in ARZ-6.
+`` ` ``, `*`, `_`, `!`, `“` and `”` are preceded by `\`, a `#` that would start the text is
+preceded by `\`, and a newline becomes a space, so each item stays on its own line and repository
+text can neither forge a citation, nor end a quoted span, nor become a heading that escapes the
+check, nor inject a link, an image or HTML. The check reads a note the same way: a `\` makes the
+next character plain text; `[…]` is a citation only when its content has the shape of an id (a
+task id `<prefix>-<n>` or `<prefix>-<n>.<m>…`, `decision-<n>`, or 7 to 64 lowercase hex digits),
+and a citation of that shape that names nothing in the facts, or a commit prefix that matches
+several commits, is `unknown-citation`; a full commit id always names that commit. A heading is
+up to three spaces, one to six `#`, then a space or the end of the line.
+
+### 6.2 Templates
+
+`arz render --facts <path>` reads a facts file (repository-relative, as `arz facts` prints it)
+and the configuration, and writes `<audience>.md` beside the facts for each audience of the
+facts' component. Each note starts with a title (`# Release note for <audience>` for the four
+audiences below, `# Release note` for any other, since a configured name could make a claim), then
+the range: the component and both refs with their commits, or the diverged or rollback shape
+citing both ends (§2.2). Sections are left out when empty; headings are fixed words that make no
+claim. Commit sections follow Keep a Changelog 1.1.0 by Conventional Commit type: `feat` Added,
+`perf` and `refactor` Changed, `deprecate` Deprecated, `revert` Removed, `fix` Fixed, `security`
+Security, anything else Other; breaking commits come first, in their own section.
+
+| Audience | Sections |
+| --- | --- |
+| `engineering` (and any audience without a template) | Breaking changes, the change sections, Other, API changes, Migrations, Action required, Tasks (every task, those not on the board said so), Decisions |
+| `stakeholders` | Needs attention (breaking commits), Work (tasks on the board, with status and final summary), Other changes (feature, fix and other user-facing commits no board task names), Decisions |
+| `operations` | Breaking changes, Migrations, Action required |
+| `integrators` | Breaking API changes (contract and commits), API changes, Action required; and why the contract was not compared when it was not |
+
+A note with nothing to say says so in one line citing the to-commit. Rendering is a function of
+the facts, so the same facts give the same bytes. `arz check --facts <path> <note>…` checks each
+note and reports every rejected line with its file and line (exit 1, §7.1).
 
 ## 7. On a terminal and in GitHub Actions
 
@@ -664,7 +700,7 @@ See [algebra.md](algebra.md).
 
 ## 10. Open questions
 
-Each is deferred to the task that needs it; none blocks ARZ-6, the next task.
+Each is deferred to the task that needs it; none blocks ARZ-9, the next task.
 
 - One note for a release or sprint that spans several repositories sharing a hub board: each
   repository writes its own facts today; whether `arz render` merges several facts files (fact
@@ -673,10 +709,6 @@ Each is deferred to the task that needs it; none blocks ARZ-6, the next task.
   after the first version's check-in: ARZ-9 proposes how to split it.
 - The flag names that resolve a range end from an anchor, and the confirmation input of
   `arz tag`: ARZ-7.
-- The note templates per audience and their exact wording, and how quoted repository text is
-  marked so the deployed-claim check skips it (§6.1), without opening a way around the check (a
-  marked span counts as quoted only if it equals the escaped text of an item cited on the same
-  line): ARZ-6.
 - Whether the facts say that oasdiff's default stability threshold left out `draft` and `alpha`
   endpoints: ARZ-5.
 - Which Claude Code credential a runner may use for mode 2: ARZ-12 records it here, from the

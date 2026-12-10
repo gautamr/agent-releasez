@@ -1,0 +1,121 @@
+//! `arz render` and `arz check`: notes from a facts file, and the citation check (SPEC §5,
+//! §6.1).
+
+use arz_core::check::check as check_note;
+use arz_core::facts::Facts;
+use arz_core::render::render as render_note;
+use arz_core::{Code, Problem};
+use arz_io::{EnvSnapshot, Git, Workspace};
+
+use crate::Done;
+use crate::output::OutputArgs;
+
+/// The flags of `arz render`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct RenderArgs {
+    /// The facts file, relative to the repository root, as `arz facts` prints it.
+    #[arg(long, value_name = "PATH")]
+    facts: String,
+    /// The configuration file, relative to the repository root [default: .arz.toml].
+    #[arg(long)]
+    config: Option<String>,
+    /// How the result is printed, and where it is also written.
+    #[command(flatten)]
+    pub(crate) output: OutputArgs,
+}
+
+/// The flags of `arz check`.
+#[derive(Debug, clap::Args)]
+pub(crate) struct CheckArgs {
+    /// The facts file the notes are written from, relative to the repository root.
+    #[arg(long, value_name = "PATH")]
+    facts: String,
+    /// The notes to check, relative to the repository root.
+    #[arg(required = true, value_name = "NOTE")]
+    notes: Vec<String>,
+    /// How the result is printed, and where it is also written.
+    #[command(flatten)]
+    pub(crate) output: OutputArgs,
+}
+
+/// Writes one note per audience of the facts' component, beside the facts file, as
+/// `<audience>.md`.
+pub(crate) fn render(args: &RenderArgs, env: &EnvSnapshot) -> Result<Done, Problem> {
+    let git = Git::discover(env)?;
+    let workspace = Workspace::new(git.root());
+    let facts = read_facts(&workspace, &args.facts)?;
+    let (config, _) = crate::facts::load_config(&git, &workspace, args.config.as_deref())?;
+    let (_, component) = config
+        .component(Some(&facts.component.name))
+        .map_err(|invalid| {
+            Problem::error(
+                Code::ComponentUnknown,
+                format!(
+                    "the facts are for component {:?}, which the configuration does not have: {}",
+                    facts.component.name, invalid.0
+                ),
+            )
+        })?;
+    let folder = args
+        .facts
+        .rsplit_once('/')
+        .map_or_else(String::new, |(folder, _)| format!("{folder}/"));
+    let written = component
+        .audiences
+        .iter()
+        .map(|audience| {
+            let path = format!("{folder}{audience}.md");
+            workspace.write(&path, render_note(&facts, audience).as_bytes())?;
+            Ok(path)
+        })
+        .collect::<Result<Vec<_>, Problem>>()?;
+    Ok(Done {
+        written,
+        kinds: Some(facts.kinds),
+        problems: Vec::new(),
+    })
+}
+
+/// Checks each note against the facts; every rejected line is an error at its file and line.
+pub(crate) fn check(args: &CheckArgs, env: &EnvSnapshot) -> Result<Done, Problem> {
+    let git = Git::discover(env)?;
+    let workspace = Workspace::new(git.root());
+    let facts = read_facts(&workspace, &args.facts)?;
+    let problems = args
+        .notes
+        .iter()
+        .map(|note| {
+            let text = read_text(&workspace, note, "note")?;
+            Ok(check_note(&facts, &text)
+                .into_iter()
+                .map(|finding| {
+                    Problem::error(finding.code, finding.message).at(note, Some(finding.line))
+                })
+                .collect::<Vec<_>>())
+        })
+        .collect::<Result<Vec<_>, Problem>>()?
+        .concat();
+    Ok(Done {
+        written: Vec::new(),
+        kinds: Some(facts.kinds),
+        problems,
+    })
+}
+
+fn read_facts(workspace: &Workspace, path: &str) -> Result<Facts, Problem> {
+    let text = read_text(workspace, path, "facts file")?;
+    Facts::parse(&text)
+        .map_err(|invalid| Problem::error(Code::FactsInvalid, format!("{path}: {}", invalid.0)))
+}
+
+fn read_text(workspace: &Workspace, path: &str, what: &str) -> Result<String, Problem> {
+    let bytes = workspace.read(path)?.ok_or_else(|| {
+        Problem::error(
+            Code::PathAccess,
+            format!("the {what} {path} does not exist; give its path from the repository root"),
+        )
+    })?;
+    String::from_utf8(bytes).map_err(|error| {
+        Problem::error(Code::FactsInvalid, format!("{path} is not UTF-8: {error}"))
+    })
+}

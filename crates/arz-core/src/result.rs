@@ -37,6 +37,7 @@ impl RunOutcome {
             .iter()
             .filter(|problem| problem.severity == Severity::Error)
             .map(|problem| match problem.code.outcome() {
+                Outcome::Rejected => Self::Rejected,
                 Outcome::Usage => Self::Usage,
                 Outcome::Surroundings => Self::Surroundings,
                 Outcome::Internal => Self::Internal,
@@ -206,8 +207,8 @@ impl From<&Problem> for ProblemEntry {
         Self {
             severity: problem.severity.as_str(),
             code: problem.code.as_str(),
-            file: None,
-            line: None,
+            file: problem.file.clone(),
+            line: problem.line,
             message: problem.message.clone(),
         }
     }

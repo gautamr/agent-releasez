@@ -50,8 +50,11 @@ facts. The renderer must satisfy it for every input:
 check(facts, render(facts)) = accepted           for all facts
 ```
 
-Test: a property test over generated facts. A written note from mode 1, 2 or 3 meets the same
-check, with no exception for the model.
+Tested since ARZ-6: `every_rendered_note_passes_the_check` in
+[render.rs](../crates/arz-core/src/render.rs), over generated facts for every audience, with text
+written to attack a note (forged citations, headings, HTML, quote marks, claim words), and
+`rendered_notes_pass_the_check` on the board fixture. A written note from mode 1, 2 or 3 meets the
+same check, with no exception for the model.
 
 ### Delivery of a task
 

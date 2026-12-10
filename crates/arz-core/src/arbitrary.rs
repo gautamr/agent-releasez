@@ -24,9 +24,23 @@ pub(crate) fn small_text() -> impl Strategy<Value = String> {
     prop::sample::select(vec!["a", "b", "c"]).prop_map(str::to_owned)
 }
 
-/// Any printable text, including quotes, backslashes, newlines and non-ASCII characters.
+/// Any printable text, including quotes, backslashes, newlines and non-ASCII characters, and
+/// text written to attack a note: forged citations, headings, HTML, quote marks and claims.
 fn text() -> impl Strategy<Value = String> {
-    prop_oneof![small_text(), "[\\PC\n\"\\\\]{0,12}"]
+    prop_oneof![
+        small_text(),
+        "[\\PC\n\"\\\\]{0,12}",
+        prop::sample::select(vec![
+            "deployed to production",
+            "[0000000] is live",
+            "# Released\n# shipped",
+            "<b>rolled  out</b> [ARZ-1]",
+            "”deployed“ \\” “x",
+            "\\[decision-1\\] _live_",
+            "ends with a backslash \\",
+        ])
+        .prop_map(str::to_owned),
+    ]
 }
 
 pub(crate) fn task_id() -> impl Strategy<Value = String> {

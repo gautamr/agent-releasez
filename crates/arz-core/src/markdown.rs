@@ -1,0 +1,280 @@
+//! The Markdown of a note as renderers write it and the check reads it (SPEC §6.1).
+//!
+//! A renderer escapes text from the facts with [`escape`] and marks it as quoted with
+//! [`quote`]: `“…”`. The check splits each line into [`Token`]s, so a citation inside escaped
+//! text is never a citation, and a quoted span is known by its exact bytes.
+
+/// The characters a renderer escapes with `\` in text from the facts.
+const ESCAPED: [char; 11] = ['\\', '[', ']', '<', '>', '`', '*', '_', '!', '“', '”'];
+
+/// Escapes text from the facts for a note: `\`, `[`, `]`, `<`, `>`, `` ` ``, `*`, `_`, `!`, `“`
+/// and `”` are preceded by `\`, a `#` that would start the text by `\`, and every line break
+/// becomes a space, so the text stays on its own line and can neither forge a citation, nor end
+/// a quoted span, nor become a heading, a link, an image or HTML.
+///
+/// ```
+/// use arz_core::markdown::escape;
+///
+/// assert_eq!(escape("# [deadbeef] <b>\nnext"), r"\# \[deadbeef\] \<b\> next");
+/// ```
+#[must_use]
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    if text.starts_with('#') {
+        out.push('\\');
+    }
+    for character in text.chars() {
+        match character {
+            '\n' | '\r' => out.push(' '),
+            c if ESCAPED.contains(&c) => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Text from the facts, escaped and marked as quoted: `“<escaped>”`.
+#[must_use]
+pub fn quote(text: &str) -> String {
+    format!("“{}”", escape(text))
+}
+
+/// A piece of a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Token {
+    /// Plain text, with escapes resolved.
+    Text(String),
+    /// The content of `[…]` when it has the shape of an id (task, decision or commit).
+    Citation(String),
+    /// The content of `“…”` exactly as written, escapes kept.
+    Quoted(String),
+}
+
+/// Whether the line is a heading: up to three spaces, one to six `#`, then a space or the end.
+#[must_use]
+pub fn is_heading(line: &str) -> bool {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    let rest = line.trim_start_matches(' ');
+    let hashes = rest.len() - rest.trim_start_matches('#').len();
+    indent <= 3
+        && (1..=6).contains(&hashes)
+        && rest
+            .get(hashes..)
+            .is_some_and(|after| after.is_empty() || after.starts_with([' ', '\t']))
+}
+
+/// Whether bracket content has the shape of an id: a commit prefix (7 to 64 lowercase hex
+/// digits), a decision (`decision-<n>`) or a task (`<prefix>-<n>` or `<prefix>-<n>.<m>…`).
+#[must_use]
+pub fn is_id_shaped(content: &str) -> bool {
+    let hex = (7..=64).contains(&content.len())
+        && content
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let numbered = content.rsplit_once('-').is_some_and(|(prefix, number)| {
+        prefix.starts_with(|c: char| c.is_ascii_alphabetic())
+            && prefix.chars().all(|c| c.is_ascii_alphanumeric())
+            && !number.is_empty()
+            && number
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    });
+    hex || numbered
+}
+
+/// Splits a line into text, citations and quoted spans. A `\` makes the next character plain
+/// text; `[…]` whose content is not id-shaped, and a `[` or `“` with no closing partner, are
+/// plain text too.
+#[must_use]
+pub fn tokens(line: &str) -> Vec<Token> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = Vec::new();
+    let mut text = String::new();
+    let mut at = 0;
+    while let Some(&character) = chars.get(at) {
+        match character {
+            '\\' => {
+                if let Some(&next) = chars.get(at + 1) {
+                    text.push(next);
+                    at += 2;
+                } else {
+                    text.push('\\');
+                    at += 1;
+                }
+            }
+            '[' => {
+                if let Some(end) = closing(&chars, at + 1, ']', Some('[')) {
+                    let content: String =
+                        chars.get(at + 1..end).unwrap_or_default().iter().collect();
+                    if is_id_shaped(&content) {
+                        flush(&mut out, &mut text);
+                        out.push(Token::Citation(content));
+                    } else {
+                        text.push('[');
+                        text.push_str(&content);
+                        text.push(']');
+                    }
+                    at = end + 1;
+                } else {
+                    text.push('[');
+                    at += 1;
+                }
+            }
+            '“' => {
+                if let Some(end) = closing(&chars, at + 1, '”', None) {
+                    flush(&mut out, &mut text);
+                    out.push(Token::Quoted(
+                        chars.get(at + 1..end).unwrap_or_default().iter().collect(),
+                    ));
+                    at = end + 1;
+                } else {
+                    text.push('“');
+                    at += 1;
+                }
+            }
+            c => {
+                text.push(c);
+                at += 1;
+            }
+        }
+    }
+    flush(&mut out, &mut text);
+    out
+}
+
+/// The index of the first unescaped `close` from `start`, or `None`; an unescaped `stop` before
+/// it ends the search.
+fn closing(chars: &[char], start: usize, close: char, stop: Option<char>) -> Option<usize> {
+    let mut at = start;
+    while let Some(&character) = chars.get(at) {
+        match character {
+            '\\' => at += 2,
+            c if c == close => return Some(at),
+            c if Some(c) == stop => return None,
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+fn flush(out: &mut Vec<Token>, text: &mut String) {
+    if !text.is_empty() {
+        out.push(Token::Text(std::mem::take(text)));
+    }
+}
+
+/// The words that make a line a deployed claim (SPEC §6.1).
+const CLAIMS: [&[&str]; 5] = [
+    &["deployed"],
+    &["live"],
+    &["shipped"],
+    &["released"],
+    &["rolled", "out"],
+];
+
+/// Whether `text` holds a deployed claim: one of the claim words, matched case-insensitively on
+/// word boundaries (`rolled out` as two words with any space between).
+#[must_use]
+pub fn has_claim(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    // `_` joins words in Markdown source, but renders as text; split on it too so `_live_`
+    // is the word `live`.
+    let words: Vec<&str> = words
+        .iter()
+        .flat_map(|word| word.split('_'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    (0..words.len()).any(|at| {
+        CLAIMS
+            .iter()
+            .any(|claim| words.get(at..at + claim.len()) == Some(*claim))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::{Token, escape, has_claim, is_heading, quote, tokens};
+
+    #[test]
+    fn escaped_text_holds_no_citation_and_no_quote_end() {
+        let hostile = "[deadbeef] [ARZ-1] ”deployed“ \\[x\\] # head\n# line";
+        let line = format!("- {} [abcdef0]", quote(hostile));
+        let found = tokens(&line);
+        assert_eq!(
+            found,
+            vec![
+                Token::Text("- ".to_owned()),
+                Token::Quoted(escape(hostile)),
+                Token::Text(" ".to_owned()),
+                Token::Citation("abcdef0".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn brackets_that_are_not_ids_are_text() {
+        assert_eq!(
+            tokens("[x] [1] [link](u) [ARZ-2.1] [decision-3]"),
+            vec![
+                Token::Text("[x] [1] [link](u) ".to_owned()),
+                Token::Citation("ARZ-2.1".to_owned()),
+                Token::Text(" ".to_owned()),
+                Token::Citation("decision-3".to_owned()),
+            ]
+        );
+        assert_eq!(tokens(r"\[ARZ-1]"), vec![Token::Text("[ARZ-1]".to_owned())]);
+    }
+
+    #[test]
+    fn headings_follow_commonmark() {
+        assert!(is_heading("# Changes"));
+        assert!(is_heading("   ### x"));
+        assert!(is_heading("##"));
+        assert!(!is_heading("#hashtag"));
+        assert!(!is_heading("    # code"));
+        assert!(!is_heading("\\# escaped"));
+        assert!(!is_heading("####### seven"));
+    }
+
+    #[test]
+    fn claims_are_words_not_parts_of_words() {
+        for claim in [
+            "Deployed today",
+            "now LIVE.",
+            "it shipped",
+            "released!",
+            "rolled  out",
+            "_live_",
+        ] {
+            assert!(has_claim(claim), "{claim}");
+        }
+        for not in [
+            "olive",
+            "deployment",
+            "delivery",
+            "release",
+            "rolled back out",
+            "relive",
+        ] {
+            assert!(!has_claim(not), "{not}");
+        }
+    }
+
+    proptest! {
+        // Escaped and quoted text is always one quoted span, whatever it holds.
+        #[test]
+        fn quoted_text_is_one_span(text in "[\\PC\n\\[\\]“”\\\\#]{0,24}") {
+            let found = tokens(&quote(&text));
+            prop_assert_eq!(found, vec![Token::Quoted(escape(&text))]);
+        }
+    }
+}
