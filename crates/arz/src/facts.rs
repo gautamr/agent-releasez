@@ -6,7 +6,8 @@ use arz_core::cliff::DEFAULT_CONFIG;
 use arz_core::component::is_relative_path;
 use arz_core::config::{Board, Component, Config};
 use arz_core::facts::{
-    self, ComponentFacts, DecisionItem, Facts, FileFacts, Kind, Kinds, RangeFacts, Reason, TaskItem,
+    self, ComponentFacts, DecisionItem, Facts, FileFacts, Kind, Kinds, RangeFacts, Reason, Source,
+    TaskItem,
 };
 use arz_core::range::{Range, Shape};
 use arz_core::{Code, Problem};
@@ -18,12 +19,21 @@ use crate::output::OutputArgs;
 /// The flags of `arz facts`.
 #[derive(Debug, clap::Args)]
 pub(crate) struct FactsArgs {
-    /// The start of the range (excluded), as any git revision.
-    #[arg(long)]
-    from_ref: String,
+    /// The start of the range (excluded), as any git revision; with --release or --sprint, it
+    /// replaces the previous release or sprint (for the first one).
+    #[arg(long, required_unless_present_any = ["release", "sprint"])]
+    from_ref: Option<String>,
     /// The end of the range (included), as any git revision.
-    #[arg(long)]
-    to_ref: String,
+    #[arg(long, required_unless_present_any = ["release", "sprint"], conflicts_with_all = ["release", "sprint"])]
+    to_ref: Option<String>,
+    /// A release tag of the component: the range runs from the release before it (the nearest
+    /// earlier tag matching the component's tags glob) to it.
+    #[arg(long, value_name = "TAG", conflicts_with = "sprint")]
+    release: Option<String>,
+    /// A sprint number N: the range runs from tag sprint/COMPONENT/N-1 to
+    /// sprint/COMPONENT/N.
+    #[arg(long, value_name = "N")]
+    sprint: Option<u32>,
     /// The component; may be left out when the configuration has one.
     #[arg(long)]
     component: Option<String>,
@@ -65,12 +75,13 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
     refuse_unbuilt_kinds(component_name, component)?;
     refuse_unused_board_flags(args, config.board.as_ref())?;
     let (cliff_path, cliff_config) = load_cliff_config(&config, &workspace)?;
+    let (from, to) = range_ends(args, &git, component_name, component)?;
     // Usage problems come before problems with the surroundings (SPEC §7.1): the refs are
     // resolved before the pushed ref and git-cliff are looked for.
     let (range, pushed) = arz_io::range::resolve_with_pushed(
         &git,
-        &args.from_ref,
-        &args.to_ref,
+        &from.revision,
+        &to.revision,
         config.pushed.as_deref(),
     )?;
     // The board before git-cliff: a board path in this repository with no board is a usage
@@ -106,8 +117,8 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
         },
         range: RangeFacts::from_refs(
             &range,
-            &args.from_ref,
-            &args.to_ref,
+            (&from.recorded, from.source),
+            (&to.recorded, to.source),
             config.pushed.as_deref().zip(pushed),
         ),
         config: config_file,
@@ -148,12 +159,131 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
     Ok(Report {
         written,
         kinds: facts.kinds,
-        warnings: warnings(&range, &args.from_ref, &args.to_ref)
+        warnings: warnings(&range, &from.recorded, &to.recorded)
             .into_iter()
             .chain(board.into_iter().flat_map(|board| board.warnings))
             .chain(from_board.warnings)
             .collect(),
     })
+}
+
+/// One end of the range: the revision git resolves, the name the facts record and how it was
+/// found (SPEC §4.2 `source`).
+struct RangeEnd {
+    revision: String,
+    recorded: String,
+    source: Source,
+}
+
+impl RangeEnd {
+    fn flag(value: &str) -> Self {
+        Self {
+            revision: value.to_owned(),
+            recorded: value.to_owned(),
+            source: Source::Ref,
+        }
+    }
+
+    fn tag(name: &str, source: Source) -> Self {
+        Self {
+            revision: format!("refs/tags/{name}"),
+            recorded: name.to_owned(),
+            source,
+        }
+    }
+}
+
+/// The two ends from `--from-ref` and `--to-ref`, `--release` or `--sprint` (SPEC §2.3). An
+/// explicit `--from-ref` replaces the previous release or sprint, for the first one.
+fn range_ends(
+    args: &FactsArgs,
+    git: &Git,
+    component_name: &str,
+    component: &Component,
+) -> Result<(RangeEnd, RangeEnd), Problem> {
+    let given_from = args.from_ref.as_deref().map(RangeEnd::flag);
+    if let Some(tag) = args.release.as_deref() {
+        let glob = component.tags.as_deref().ok_or_else(|| {
+            Problem::error(
+                Code::FlagInvalid,
+                format!(
+                    "--release needs the component's release tags: set components.{component_name}.tags to their glob, such as \"{component_name}-v*\""
+                ),
+            )
+        })?;
+        let to = RangeEnd::tag(tag, Source::Release);
+        // A tag that does not resolve is reported when the range is resolved, like any ref.
+        if git.resolve_commit(&to.revision)?.is_none() {
+            return Ok((
+                given_from.unwrap_or_else(|| RangeEnd::tag(tag, Source::Release)),
+                to,
+            ));
+        }
+        if !git.tags_matching(glob)?.contains(tag) {
+            return Err(Problem::error(
+                Code::FlagInvalid,
+                format!(
+                    "{:?} does not match the release tags of component {component_name} ({glob:?})",
+                    arz_core::untrusted_text(tag.as_bytes())
+                ),
+            ));
+        }
+        let from = match given_from {
+            Some(from) => from,
+            None => arz_io::range::previous_release(git, tag, glob)?
+                .map(|previous| RangeEnd::tag(&previous, Source::Release))
+                .ok_or_else(|| {
+                    Problem::error(
+                        Code::RefNotFound,
+                        format!(
+                            "{:?} is the first release matching {glob:?}; pass --from-ref with the commit its range starts after",
+                            arz_core::untrusted_text(tag.as_bytes())
+                        ),
+                    )
+                })?,
+        };
+        return Ok((from, to));
+    }
+    if let Some(sprint) = args.sprint {
+        let tag = |n: u32| format!("sprint/{component_name}/{n}");
+        let to = RangeEnd::tag(&tag(sprint), Source::Sprint);
+        let from = match (given_from, sprint.checked_sub(1)) {
+            (Some(from), _) => from,
+            (None, Some(previous)) => {
+                let from = RangeEnd::tag(&tag(previous), Source::Sprint);
+                // In a complete clone with tags, name the tag to create; otherwise the range
+                // resolution reports the shallow clone or the missing tags.
+                let fixable = git.resolve_commit(&from.revision)?.is_none()
+                    && git.resolve_commit(&to.revision)?.is_some()
+                    && git.shallow_commits()?.is_empty();
+                if fixable {
+                    return Err(Problem::error(
+                        Code::RefNotFound,
+                        format!(
+                            "sprint {sprint} starts after tag {}, which does not exist; tag the commit of the previous sprint's last release (`git tag -a {} <commit>`) or pass --from-ref",
+                            from.recorded, from.recorded
+                        ),
+                    ));
+                }
+                from
+            }
+            (None, None) => {
+                return Err(Problem::error(
+                    Code::FlagInvalid,
+                    "sprint 0 has no sprint before it; pass --from-ref with the commit it starts after",
+                ));
+            }
+        };
+        return Ok((from, to));
+    }
+    match (given_from, args.to_ref.as_deref()) {
+        (Some(from), Some(to)) => Ok((from, RangeEnd::flag(to))),
+        // clap requires both when neither --release nor --sprint is given.
+        _ => Err(Problem::error(
+            Code::FlagInvalid,
+            "give --from-ref and --to-ref, --release <tag> or --sprint <n>",
+        )),
+    }
 }
 
 /// `--board-checkout` and `--board-ref` name where a board in another repository is checked

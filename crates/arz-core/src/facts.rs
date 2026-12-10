@@ -609,25 +609,25 @@ pub fn commit_items(
 }
 
 impl RangeFacts {
-    /// The range part of the facts, with both ends found from flags and the configured
-    /// `pushed` ref, if any, with its commit.
+    /// The range part of the facts: each end as it was given (the flag value or the tag name)
+    /// and how it was found, and the configured `pushed` ref, if any, with its commit.
     #[must_use]
     pub fn from_refs(
         range: &Range,
-        from_ref: &str,
-        to_ref: &str,
+        from: (&str, Source),
+        to: (&str, Source),
         pushed: Option<(&str, ObjectId)>,
     ) -> Self {
         Self {
             from: End {
-                reference: untrusted_text(from_ref.as_bytes()),
+                reference: untrusted_text(from.0.as_bytes()),
                 commit: range.from.clone(),
-                source: Source::Ref,
+                source: from.1,
             },
             to: End {
-                reference: untrusted_text(to_ref.as_bytes()),
+                reference: untrusted_text(to.0.as_bytes()),
                 commit: range.to.clone(),
-                source: Source::Ref,
+                source: to.1,
             },
             shape: range.shape,
             merge_base: range.merge_base.clone(),

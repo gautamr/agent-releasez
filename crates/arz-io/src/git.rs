@@ -389,6 +389,48 @@ impl Git {
         git_output::changed_paths(&output).map_err(internal)
     }
 
+    /// The nearest tag matching `glob` in the history of `revision` (git's `describe --tags
+    /// --abbrev=0 --match`), or `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// git fails for another reason.
+    pub fn nearest_tag(&self, revision: &str, glob: &str) -> Result<Option<String>, Problem> {
+        let args = [
+            "describe",
+            "--tags",
+            "--abbrev=0",
+            "--match",
+            glob,
+            "--end-of-options",
+            revision,
+        ];
+        let finished = self.run(&args, None)?;
+        if finished.success {
+            let name = String::from_utf8(finished.stdout.trim_ascii_end().to_vec())
+                .map_err(|error| internal(Unreadable(format!("describe printed {error}"))))?;
+            Ok(Some(name))
+        } else if finished.code == Some(128) {
+            // No tag matches, or the revision does not resolve (a root commit's parent).
+            Ok(None)
+        } else {
+            Err(process::failed("git", &args, &finished))
+        }
+    }
+
+    /// The tags whose names match `glob`, as git matches them for `describe --match`.
+    ///
+    /// # Errors
+    ///
+    /// git fails or prints a name that is not UTF-8.
+    pub fn tags_matching(&self, glob: &str) -> Result<BTreeSet<String>, Problem> {
+        let output = self.output(&["tag", "--list", "--", glob], None)?;
+        Ok(String::from_utf8_lossy(&output)
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// The id of the empty tree in this repository's object format.
     fn empty_tree(&self) -> Result<ObjectId, Problem> {
         let output = self.output(&["hash-object", "-t", "tree", "--stdin"], Some(b""))?;

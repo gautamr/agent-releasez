@@ -120,8 +120,12 @@ arz facts --component api --release api-v1.4.0
 `to` is the release tag, and `from` the nearest earlier release:
 `git describe --tags --abbrev=0 --match <tags glob> <release>^`, the closest tag matching the
 component's `tags` glob in the history before the release. Both ends are recorded with `source`
-`release`. A component without a `tags` glob cannot use `--release` (usage error); a first
-release, which has no earlier one, takes `--from-ref` instead.
+`release`. A component without a `tags` glob cannot use `--release`, and neither can a tag that
+does not match the glob (`flag-invalid`, exit 2); a first release, which has no earlier one, is a
+usage error that says to pass `--from-ref`, which then replaces the previous release and is
+recorded with `source` `ref`. In a shallow clone with no earlier release in reach, arz exits 3 with
+`shallow-history` instead, since the earlier release may lie beyond the boundary. `--release` and
+`--sprint` cannot be combined with each other or with `--to-ref`.
 
 A sprint note covers one sprint. Sprint `n` of a component ends at the commit of its last
 release in the sprint, which carries the annotated tag `sprint/<component>/<n>`:
@@ -134,8 +138,10 @@ Both ends are recorded with `source` `sprint`. Because git's `from..to` leaves o
 `from`, a sprint starts just after the previous sprint's last release, and a commit made before
 the close but released after it falls in the next sprint, once. A sprint with no release tags
 the same commit as the sprint before and has an empty range. The first sprint needs a tag
-`sprint/<component>/<n − 1>` on its starting commit, or `--from-ref`. A missing sprint tag is a
-missing ref (§2.2).
+`sprint/<component>/<n − 1>` on its starting commit, or `--from-ref` (sprint 0 always needs it).
+A missing sprint tag is a missing ref (§2.2); in a complete clone with tags the message names the
+tag to create. A release and a sprint that cover the same two commits write the same facts path,
+so the later run's facts replace the earlier's; only `source` differs.
 
 The owner or the sprint-close workflow writes the sprint tag on the last release's commit
 (`git tag -a sprint/api/12 api-v1.4.0^{commit}`); like deploy tags it is never moved or deleted
@@ -710,7 +716,7 @@ See [algebra.md](algebra.md).
 
 ## 10. Open questions
 
-Each is deferred to the task that needs it; none blocks ARZ-9, the next task.
+Each is deferred to the task that needs it; none blocks the first version's check-in (decision-2).
 
 - One note for a release or sprint that spans several repositories sharing a hub board: each
   repository writes its own facts today; whether `arz render` merges several facts files (fact

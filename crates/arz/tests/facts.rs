@@ -1127,4 +1127,136 @@ mod tests {
             assert_eq!(done.status.as_deref(), Some("Done"));
         }
     }
+
+    fn app_facts(repo: &Path, args: &[&str]) -> (std::process::Output, Option<Value>) {
+        let output = arz(repo)
+            .args(["--component", "app"])
+            .args(args)
+            .output()
+            .unwrap();
+        let written = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        let facts = (!written.is_empty()).then(|| json(&repo.join(written)));
+        (output, facts)
+    }
+
+    fn summaries(facts: &Value) -> Vec<String> {
+        facts["kinds"]["commits"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|commit| commit["summary"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    // ARZ-9 AC #2: --release runs from the previous release, --sprint from the previous sprint's
+    // tag, and the facts record each end's tag with source release or sprint.
+    #[test]
+    fn release_and_sprint_ranges_come_from_tags() {
+        let (_dir, repo) = fixture("sprints");
+        let (output, facts) = app_facts(&repo, &["--release", "app-v1.1.0"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let facts = facts.unwrap();
+        for (end, reference) in [("from", "app-v1.0.0"), ("to", "app-v1.1.0")] {
+            assert_eq!(facts["range"][end]["ref"], reference);
+            assert_eq!(facts["range"][end]["source"], "release");
+        }
+        assert_eq!(summaries(&facts), ["add a", "b before midnight"]);
+        let (output, facts) = app_facts(&repo, &["--sprint", "2"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let facts = facts.unwrap();
+        for (end, reference) in [("from", "sprint/app/1"), ("to", "sprint/app/2")] {
+            assert_eq!(facts["range"][end]["ref"], reference);
+            assert_eq!(facts["range"][end]["source"], "sprint");
+        }
+        // A first release takes --from-ref, recorded as a ref.
+        let root = git(&repo, &["rev-list", "--max-parents=0", "HEAD"]);
+        let (output, facts) = app_facts(&repo, &["--release", "app-v1.0.0", "--from-ref", &root]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(facts.unwrap()["range"]["from"]["source"], "ref");
+    }
+
+    // ARZ-9 AC #1: a commit made just before midnight and released just after lands in exactly
+    // one sprint's facts, and the sprints' commits are those of their releases.
+    #[test]
+    fn every_commit_lands_in_exactly_one_sprint() {
+        let (_dir, repo) = fixture("sprints");
+        let commits_of = |args: &[&str]| {
+            let (output, facts) = app_facts(&repo, args);
+            assert_eq!(
+                output.status.code(),
+                Some(0),
+                "{args:?}: {}",
+                stderr(&output)
+            );
+            summaries(&facts.unwrap())
+        };
+        let sprints = [
+            commits_of(&["--sprint", "2"]),
+            commits_of(&["--sprint", "3"]),
+        ];
+        let all: Vec<&String> = sprints.iter().flatten().collect();
+        let after_sprint_1 = git(
+            &repo,
+            &["rev-list", "--count", "sprint/app/1..sprint/app/3"],
+        );
+        assert_eq!(all.len().to_string(), after_sprint_1);
+        assert_eq!(
+            all.iter()
+                .filter(|summary| summary.as_str() == "b before midnight")
+                .count(),
+            1
+        );
+        let releases: Vec<String> = ["app-v1.1.0", "app-v1.2.0"]
+            .iter()
+            .flat_map(|tag| commits_of(&["--release", tag]))
+            .collect();
+        assert_eq!(releases, sprints[0]);
+        assert_eq!(commits_of(&["--release", "app-v1.3.0"]), sprints[1]);
+    }
+
+    #[test]
+    fn release_and_sprint_mistakes_say_what_to_do() {
+        let (_dir, repo) = fixture("sprints");
+        for (args, code, expected) in [
+            (
+                vec!["--release", "app-v1.0.0"],
+                2,
+                "is the first release matching \"app-v*\"; pass --from-ref",
+            ),
+            (
+                vec!["--release", "other-v1.0.0"],
+                2,
+                "does not match the release tags of component app",
+            ),
+            (vec!["--sprint", "1"], 2, "git tag -a sprint/app/0 <commit>"),
+            (vec!["--sprint", "0"], 2, "sprint 0 has no sprint before it"),
+            (vec!["--release", "app-v9"], 2, "refs/tags/app-v9"),
+            (vec!["--sprint", "9"], 2, "refs/tags/sprint/app/8"),
+        ] {
+            let (output, _) = app_facts(&repo, &args);
+            assert_eq!(output.status.code(), Some(code), "{args:?}");
+            assert!(
+                stderr(&output).contains(expected),
+                "{args:?}: {}",
+                stderr(&output)
+            );
+        }
+        let (_dir, single) = fixture("single");
+        let output = arz(&single).args(["--release", "v1.1.0"]).output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(
+            stderr(&output).contains("components.default.tags"),
+            "{}",
+            stderr(&output)
+        );
+        let output = arz(&single)
+            .args(["--release", "v1.1.0", "--to-ref", "v1.1.0"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "clap refuses --to-ref with --release"
+        );
+    }
 }

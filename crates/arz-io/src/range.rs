@@ -121,6 +121,28 @@ fn pushed_end(git: &Git, reference: &str) -> Result<ObjectId, Problem> {
     })
 }
 
+/// The release before `tag` of a component whose release tags match `glob` (SPEC §2.3): the
+/// nearest tag matching `glob` in the history before the tag's commit. `None` for a first
+/// release.
+///
+/// # Errors
+///
+/// `shallow-history` when the clone is shallow and no earlier release is found, since it may be
+/// beyond the boundary; git failing.
+pub fn previous_release(git: &Git, tag: &str, glob: &str) -> Result<Option<String>, Problem> {
+    let previous = git.nearest_tag(&format!("refs/tags/{tag}^"), glob)?;
+    if previous.is_none() && !git.shallow_commits()?.is_empty() {
+        return Err(Problem::error(
+            Code::ShallowHistory,
+            format!(
+                "no release before {:?} is in this shallow clone; {FETCH_HISTORY}",
+                arz_core::untrusted_text(tag.as_bytes())
+            ),
+        ));
+    }
+    Ok(previous)
+}
+
 const FETCH_HISTORY: &str = "fetch it with `git fetch --unshallow --tags`, or check out with `fetch-depth: 0` in actions/checkout";
 
 fn end(git: &Git, reference: &str, shallow: &BTreeSet<ObjectId>) -> Result<ObjectId, Problem> {

@@ -1,10 +1,11 @@
 ---
 id: ARZ-9
 title: 'Resolve a sprint to two refs: notes at sprint close'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T06:17:00Z'
+updated_date: '2026-12-10T20:29:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -22,15 +23,27 @@ From TASK-162: the owner runs two-week sprints on a Backlog.md board and wants n
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A commit made before midnight and deployed after lands in exactly one sprint's note (test)
-- [ ] #2 arz facts --sprint <n> and --release <tag> resolve their ranges from tags and record source sprint or release (fixture tests)
-- [ ] #3 The release ranges of a sprint follow one another and their commits equal the sprint range's (property test)
+- [x] #1 A commit made before midnight and deployed after lands in exactly one sprint's note (test)
+- [x] #2 arz facts --sprint <n> and --release <tag> resolve their ranges from tags and record source sprint or release (fixture tests)
+- [x] #3 The release ranges of a sprint follow one another and their commits equal the sprint range's (property test)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+arz-io: Git::nearest_tag (describe --tags --abbrev=0 --match), Git::tags_matching, range::previous_release (shallow-aware). Binary: --release and --sprint flags (clap conflicts), range_ends recording source release or sprint, actionable errors. Fixture sprints.sh with commits just before midnight released after; command tests; property test over generated histories with side merges (crates/arz-io/tests/release_law.rs).
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): a sprint resolves to two refs recorded with source = sprint in range.from and range.to (SPEC §4.2); dates are never an input in schema version 1 (SPEC §2.1).
+
+Evidence (mise run rust:ci exit 0, 168 tests):
+AC1 every_commit_lands_in_exactly_one_sprint: the commit at 23:59 released at 00:01 appears in exactly one sprint; the sprints' commits count equals sprint/app/1..sprint/app/3.
+AC2 release_and_sprint_ranges_come_from_tags (source release, sprint, and ref for an explicit --from-ref); release_and_sprint_mistakes_say_what_to_do.
+AC3 release_law::the_releases_of_a_sprint_add_up_to_the_sprint (24 generated histories with side-branch merges: each release starts at the one before, releases are disjoint, their union is the sprint).
+Decisions: --from-ref with --release/--sprint replaces the previous end (source ref); sprint 0 needs --from-ref; a tag not matching the glob is flag-invalid; a release and a sprint over the same commits share the facts path (SPEC §2.3).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

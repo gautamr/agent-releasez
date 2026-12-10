@@ -10,8 +10,9 @@ Status: in development, not yet released. `arz facts --from-ref <ref> --to-ref <
 facts file of schema version 1 for a component, with tasks and decisions from a Backlog.md board
 in the repository or in a hub (ARZ-2, ARZ-3, ARZ-4); `arz render` writes a note per audience from
 it and `arz check` rejects any line that cites nothing (ARZ-6); `arz schema` prints the facts'
-JSON Schema. The rest of the first version is on the board in `backlog/`, next ARZ-9 (release and
-sprint ranges). [docs/SPEC.md](docs/SPEC.md) is the contract.
+JSON Schema. `--release <tag>` and `--sprint <n>` give a release's or a sprint's range from tags
+(ARZ-9). That completes the first version (decision-2); the owner now uses it on real sprints
+before the rest on the board in `backlog/` is built. [docs/SPEC.md](docs/SPEC.md) is the contract.
 
 ## What it is for
 

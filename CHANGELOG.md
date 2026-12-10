@@ -6,6 +6,10 @@ All notable changes to this project are recorded here, in the format of
 
 ## Unreleased
 
+- `arz facts --release <tag>` runs from the release before the tag (the nearest earlier tag
+  matching the component's `tags` glob), and `arz facts --sprint <n>` from tag
+  `sprint/<component>/<n-1>` to `sprint/<component>/<n>`; both record `source` `release` or
+  `sprint` (ARZ-9). Dates never decide a range.
 - `arz render --facts <path>` writes a plain note per audience of the component from the facts,
   with no model, and `arz check --facts <path> <note>…` rejects a note with an uncited line, an
   unknown citation or a deployed claim the facts do not back, naming file and line (exit 1;
