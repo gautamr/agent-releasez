@@ -1035,8 +1035,15 @@ mod tests {
             ),
             (
                 vec!["--board-checkout", not_a_repository.to_str().unwrap()],
-                "is not a clone of the hub repository",
+                "is not a git repository",
             ),
+            (
+                vec!["--board-checkout", "../no-such-hub"],
+                "is not a directory",
+            ),
+            (vec!["--board-checkout", ".arz.toml"], "is not a directory"),
+            // A plain folder inside the code's own repository is not taken for the hub.
+            (vec!["--board-checkout", "src"], "is not the top of a clone"),
         ] {
             let output = arz(&repo).args(board_args()).args(&extra).output().unwrap();
             assert_eq!(output.status.code(), Some(3), "{extra:?}");
@@ -1045,6 +1052,26 @@ mod tests {
             assert!(message.contains(expected), "{message}");
             assert!(!repo.join("release-notes").exists());
         }
+    }
+
+    // SPEC §4.1: a board path in this repository with no Backlog.md board at the to-commit is a
+    // usage error, found before git-cliff is looked for.
+    #[test]
+    fn a_board_path_without_a_board_is_a_usage_error() {
+        let (_dir, repo) = fixture("single");
+        with_config(&repo, "version = 1\nboard = { path = \"backlog\" }\n");
+        let output = arz(&repo)
+            .args(single_args())
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        let message = stderr(&output);
+        assert!(message.contains("error[config-invalid]"), "{message}");
+        assert!(
+            message.contains("backlog/config.yml is missing"),
+            "{message}"
+        );
     }
 
     #[test]

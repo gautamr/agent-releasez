@@ -73,12 +73,14 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
         &args.to_ref,
         config.pushed.as_deref(),
     )?;
-    let cliff = Cliff::pinned(env)?;
+    // The board before git-cliff: a board path in this repository with no board is a usage
+    // problem, which comes before a missing tool (SPEC §7.1).
     let board = config
         .board
         .as_ref()
         .map(|board| read_board(args, env, &git, &range, board))
         .transpose()?;
+    let cliff = Cliff::pinned(env)?;
     let pushed_commits = match &pushed {
         Some(commit) => arz_io::range::pushed_commits(&git, &range, commit)?,
         None => BTreeSet::new(),
@@ -193,21 +195,7 @@ fn read_board(
             ),
         )
     })?;
-    let dir = env.working_dir().join(checkout);
-    let board_git = Git::open(env, &dir).map_err(|problem| {
-        if problem.code == Code::NotARepository {
-            Problem::error(
-                Code::BoardMissing,
-                format!(
-                    "--board-checkout {:?} is not a clone of the {label} repository: {}",
-                    arz_core::untrusted_text(checkout.as_bytes()),
-                    problem.message
-                ),
-            )
-        } else {
-            problem
-        }
-    })?;
+    let board_git = arz_io::board::open_checkout(env, &env.working_dir().join(checkout), label)?;
     let reference = args.board_ref.as_deref().unwrap_or("HEAD");
     let commit = board_git.resolve_commit(reference)?.ok_or_else(|| {
         Problem::error(
@@ -268,7 +256,18 @@ fn board_kinds(
             range,
             &arz_io::board::under(&configured.path, "decisions"),
         )?;
-        (read.snapshot.decisions_added(&added), Vec::new())
+        let base = match range.shape {
+            Shape::Linear => Some(&range.from),
+            Shape::Diverged => range.merge_base.as_ref(),
+            Shape::Rollback => None,
+        };
+        let at_base = match base {
+            Some(base) if !added.is_empty() => {
+                arz_io::board::decision_numbers_at(git, base, &configured.path)?
+            }
+            _ => BTreeSet::new(),
+        };
+        (read.snapshot.decisions_added(&added, &at_base), Vec::new())
     };
     let missing_decisions = missing_decisions.into_iter().map(|number| {
         Problem::warning(

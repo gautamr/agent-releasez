@@ -3,11 +3,11 @@ id: ARZ-4
 title: >-
   Add tasks and decisions from the board: task ids in commit messages, final
   summaries, decisions in the range
-status: In Progress
+status: Done
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-10T19:55:00Z'
+updated_date: '2026-12-10T20:06:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -62,6 +62,8 @@ AC5 the_board_is_read_at_the_to_commit_not_from_the_working_tree (fixture has no
 AC6 a_hub_board_is_read_from_its_checkout_at_the_board_ref (snapshot hub-v1.0.0..v1.1.0.json; relative and absolute checkout, --board-ref).
 AC7 a_hub_board_without_a_usable_checkout_is_board_missing (exit 3, names --board-checkout).
 Law: consecutive_ranges_with_a_board_merge_to_the_whole_range and fact_set::tests::the_later_board_commit_gives_the_status.
+
+Review 2026-12-11 (architect-review): approve, no blockers. Fixed before merge: S1/N6 --board-checkout must be a directory at the top of a clone (open_checkout; missing dir, file and in-repo folder tested as board-missing); S2 final_summary documented as the Final Summary section whenever present (SPEC §4.1 table, doc comment, schema snapshot); S3 a decision counts as added only when its id is absent from the board at the base (renamed files are not new); S4 the notes half of AC #4 moved to a new ARZ-6 criterion (#9); N1 GIT_LITERAL_PATHSPECS=1 in the tool environment; N2 duplicates and non-file entries warn board-file-unreadable; N3 law premises in docs/algebra.md; N4 SPEC example, docs and changelog; N5 Final Summary heading ends at any heading, decisions in id_order. Also: the board is read before git-cliff is looked for, so a missing board in this repository is exit 2 before a missing tool (a_board_path_without_a_board_is_a_usage_error). mise run rust:ci exit 0 after the fixes.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -85,3 +87,9 @@ Owner approved the proposed criteria on 2026-12-05; added as #6 and #7. The reas
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+arz facts reads a Backlog.md board through git, in this repository at the to-commit or in a hub from --board-checkout at --board-ref: tasks named in the component's commit messages with title, status and final summary (ids not on the board kept with on_board false and warned), decisions recorded in the range (added files with new ids, or named in messages for a hub), board text cleaned. board.committed_at lets fact sets keep the latest board text; the range law is extended and its limits stated. Reviewed (approve), all findings fixed; rust:ci passes. Open: the hub decisions rule and final_summary-whenever-present are owner-visible decisions recorded in SPEC §4.1.
+<!-- SECTION:FINAL_SUMMARY:END -->

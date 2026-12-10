@@ -279,7 +279,7 @@
       ]
     },
     "DecisionItem": {
-      "description": "A decision added in the range.",
+      "description": "A decision recorded in the range: added to a board in this repository, or named in a commit\nmessage for a board in another repository (SPEC §4.1).",
       "type": "object",
       "properties": {
         "commit": {
@@ -727,7 +727,7 @@
           "$ref": "#/$defs/KindOfContractItem"
         },
         "decisions": {
-          "description": "The decisions added in the range.",
+          "description": "The decisions recorded in the range (SPEC §4.1).",
           "$ref": "#/$defs/KindOfDecisionItem"
         },
         "migrations": {
@@ -960,7 +960,7 @@
           }
         },
         "final_summary": {
-          "description": "The final summary of a task that reached Done, or null.",
+          "description": "The task's Final Summary section, or null when it has none.",
           "type": [
             "string",
             "null"

@@ -162,7 +162,7 @@ fn final_summary(body: &str) -> Option<String> {
         lines.find(|line| line.trim_end() == "## Final Summary")?;
         Some(
             lines
-                .take_while(|line| !line.starts_with("## "))
+                .take_while(|line| !line.starts_with('#'))
                 .collect::<Vec<_>>()
                 .join("\n"),
         )
@@ -344,18 +344,27 @@ impl BoardSnapshot {
         items
     }
 
-    /// The decision items for the decision files in `added`, each with the commit that added it
-    /// (SPEC §4.1), in canonical id order.
+    /// The decision items for the decision files in `added` whose ids the board did not hold
+    /// at the base (`at_base`), so a decision file renamed or moved in the range is not a new
+    /// decision; each with the commit that added its file (SPEC §4.1), in canonical id order.
     #[must_use]
-    pub fn decisions_added(&self, added: &BTreeMap<String, Option<ObjectId>>) -> Vec<DecisionItem> {
-        self.decisions
+    pub fn decisions_added(
+        &self,
+        added: &BTreeMap<String, Option<ObjectId>>,
+        at_base: &BTreeSet<u64>,
+    ) -> Vec<DecisionItem> {
+        let mut items: Vec<DecisionItem> = self
+            .decisions
             .values()
+            .filter(|decision| !at_base.contains(&decision.number))
             .filter_map(|decision| {
                 added
                     .get(&decision.path)
                     .map(|commit| decision_item(decision, commit.clone()))
             })
-            .collect()
+            .collect();
+        items.sort_by(|a, b| id_order(&a.id, &b.id));
+        items
     }
 
     /// The decision items for `numbers`, with no adding commit, in canonical id order; and the
@@ -365,11 +374,12 @@ impl BoardSnapshot {
         let (held, missing): (Vec<u64>, Vec<u64>) = numbers
             .iter()
             .partition(|number| self.decisions.contains_key(number));
-        let items = held
+        let mut items: Vec<DecisionItem> = held
             .iter()
             .filter_map(|number| self.decisions.get(number))
             .map(|decision| decision_item(decision, None))
             .collect();
+        items.sort_by(|a, b| id_order(&a.id, &b.id));
         (items, missing)
     }
 }
@@ -524,10 +534,17 @@ mod tests {
         let board = BoardSnapshot::new("arz", [], [decision]);
         let commit = ObjectId::parse(&"c".repeat(40)).unwrap();
         let added = BTreeMap::from([("backlog/decisions/d3.md".to_owned(), Some(commit.clone()))]);
-        let items = board.decisions_added(&added);
+        let items = board.decisions_added(&added, &BTreeSet::new());
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].commit, Some(commit));
-        assert_eq!(board.decisions_added(&BTreeMap::new()).len(), 0);
+        assert_eq!(
+            board
+                .decisions_added(&BTreeMap::new(), &BTreeSet::new())
+                .len(),
+            0
+        );
+        // A decision the board already held at the base was renamed, not recorded.
+        assert_eq!(board.decisions_added(&added, &BTreeSet::from([3])).len(), 0);
         let numbers = super::decision_numbers_in("per decision-3 and Decision-9, not decision-3.1");
         assert_eq!(numbers, BTreeSet::from([3, 9]));
         let (named, missing) = board.decisions_named(&numbers);

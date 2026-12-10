@@ -7,7 +7,7 @@ All notable changes to this project are recorded here, in the format of
 ## Unreleased
 
 - `arz facts` reads a Backlog.md board (ARZ-4): task ids in the range's commit messages, with
-  each task's title, status and final summary, and the decisions the range adds. The board is
+  each task's title, status and final summary, and the decisions the range records. The board is
   read through git at the to-commit, or, for a board in a hub repository, from
   `--board-checkout <dir>` at `--board-ref <ref>`. An id the board lacks is kept with
   `on_board: false` and reported; `board.committed_at` orders board text when facts merge.

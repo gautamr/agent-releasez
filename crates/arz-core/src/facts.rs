@@ -147,7 +147,7 @@ pub struct Kinds {
     pub commits: Kind<CommitItem>,
     /// The tasks named in commit messages.
     pub tasks: Kind<TaskItem>,
-    /// The decisions added in the range.
+    /// The decisions recorded in the range (SPEC §4.1).
     pub decisions: Kind<DecisionItem>,
     /// The files added under a migrations folder.
     pub migrations: Kind<MigrationItem>,
@@ -261,7 +261,7 @@ pub struct TaskItem {
     pub title: Option<String>,
     /// Its status; null when it is not on the board.
     pub status: Option<String>,
-    /// The final summary of a task that reached Done, or null.
+    /// The task's Final Summary section, or null when it has none.
     pub final_summary: Option<String>,
     /// The commits of the range that name it, in byte order.
     pub commits: Vec<ObjectId>,
@@ -269,7 +269,8 @@ pub struct TaskItem {
     pub on_board: bool,
 }
 
-/// A decision added in the range.
+/// A decision recorded in the range: added to a board in this repository, or named in a commit
+/// message for a board in another repository (SPEC §4.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DecisionItem {
     /// The decision id.

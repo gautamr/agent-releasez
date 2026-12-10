@@ -281,8 +281,8 @@ ARZ-7.
 | Kind | Source | Notes |
 | --- | --- | --- |
 | Commits | the set from git (`git rev-list` over the range with no path, then each commit kept or not by the component rule of §4.2, since a path given to `rev-list` simplifies history and can hide commits on side branches); the Conventional Commit fields parsed by arz from the message; the group from git-cliff, joined by commit id | git-cliff's context carries no commit type, so arz parses type, scope, `!` and the `BREAKING CHANGE` footer itself (Conventional Commits 1.0.0); a commit git-cliff skips keeps `group` null |
-| Tasks | task ids in commit messages, then the board (below) | title, status and the final summary of a task that reached Done |
-| Decisions | decision files added between the base and the to-commit | |
+| Tasks | task ids in the commit messages of the component's commits, then the board (below) | title, status and the task's Final Summary section, whenever it has one (a handover writes it before Done) |
+| Decisions | decision files added between the base and the to-commit whose ids the board did not hold at the base, so a renamed decision file is not a new decision; for a board in another repository, the decisions the component's commit messages name (below) | |
 | Migrations | files added between the base and the to-commit under a configured migrations folder | |
 | Contract | oasdiff between the OpenAPI files at the two refs | each change marked breaking or compatible (`Impact`) |
 | Consumers | path hints and contract changes (§3.2) | what a consumer must do |
@@ -298,12 +298,14 @@ a sibling clone; on a runner the workflow checks it out as a second step (ARZ-14
 record the board's repository label, path and resolved commit (`board`, §4.2), so the same commit
 gives the same tasks everywhere. A configured board in another repository without
 `--board-checkout` exits 3 with `board-missing` and the flag to pass, and so does a checkout that
-is not a repository, a `--board-ref` that does not resolve in it, or a board folder without
+is not a directory, is not the top of a git clone (so a folder inside the code's own repository is
+never taken for the hub), a `--board-ref` that does not resolve in it, or a board folder without
 `config.yml` at that commit. The hub's task ids are matched in this repository's commit messages;
 when several repositories share the hub, each writes its own facts for a release or sprint (§10
 for one note across them). A hub shares no history with the range, so "added between the base and
 the to-commit" has no meaning there: a hub board's decisions are those whose ids
-(`decision-<n>`, in any case, on word boundaries) the commit messages of the range name, each
+(`decision-<n>`, in any case, on word boundaries) the messages of the component's commits in the
+range name, each
 with `commit` null; a named decision the hub does not hold is reported (`decision-not-on-board`,
 a warning) and left out.
 
@@ -312,10 +314,13 @@ decision files under `decisions/`, each a Markdown file with YAML front matter. 
 the front matter's top-level `id`, `title` and `status` (plain, quoted and folded or literal block
 scalars) and a task's Final Summary section (between Backlog.md's `SECTION:FINAL_SUMMARY` markers,
 or under a `## Final Summary` heading up to the next heading). A file it cannot read (no front
-matter, a missing field, an id that is not one of the board's) is reported
-(`board-file-unreadable`, a warning) and left out; two files with one id keep the first in byte
-order of their paths. A board in this repository without `config.yml` at the to-commit is a usage
-error (`config-invalid`).
+matter, a missing field, an id that is not one of the board's, an id an earlier file already has
+in byte order of their paths) is reported (`board-file-unreadable`, a warning) and left out. Tasks
+under Backlog.md's `archive/` and `drafts/` are not read, so an id found only there is
+`task-not-on-board`. A board in this repository without `config.yml` at the to-commit is a usage
+error (`config-invalid`), found before git-cliff is looked for. Board paths reach git as literal
+pathspecs (`GIT_LITERAL_PATHSPECS=1`), so `*`, `?`, `[` or a leading `:` in a path match only
+themselves.
 
 "Added" means present at the to-commit and absent at the base (`git diff --no-renames
 --diff-filter=A <base> <to>`, so a file renamed into a migrations folder counts as added), where the base is the from-commit of a linear range and the merge base of a
@@ -368,7 +373,7 @@ read the file, so the two cannot drift (snapshot: `fixtures/expected/schema-v1.j
   },
   "config": { "path": ".arz.toml", "blob": "<object id>" },
   "cliff": { "path": null, "blob": "<object id>" },
-  "board": { "repository": null, "path": "backlog", "commit": "<object id>" },
+  "board": { "repository": null, "path": "backlog", "commit": "<object id>", "committed_at": "2026-12-04T10:15:00Z" },
   "tools": { "git-cliff": "2.14.2", "oasdiff": "1.38.0" },
   "kinds": {
     "commits":    { "status": "produced", "items": [] },
@@ -490,7 +495,8 @@ check, not the model, decide what a note may say.
 9. The tools that produce facts (git, git-cliff, oasdiff) run as child processes with an
    argument array, never a shell string, and with a cleared environment plus only what arz sets
    (`LC_ALL=C`, `TZ=UTC`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`,
-   `GIT_NO_REPLACE_OBJECTS=1` so local replace refs cannot rewrite history, `NO_COLOR=1`, and
+   `GIT_NO_REPLACE_OBJECTS=1` so local replace refs cannot rewrite history,
+   `GIT_LITERAL_PATHSPECS=1` so a configured path is never a glob or pathspec magic, `NO_COLOR=1`, and
    `PATH`), so a terminal and a runner give the same output. git-cliff reads `.git/info/grafts`
    through libgit2 and cannot be told not to, so a repository with a grafts file exits 3 with
    `grafts-present` and the conversion (`git replace --convert-graft-file`); grafts are

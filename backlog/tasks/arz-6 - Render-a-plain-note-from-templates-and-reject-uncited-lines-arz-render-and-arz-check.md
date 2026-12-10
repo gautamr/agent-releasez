@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T06:17:00Z'
+updated_date: '2026-12-10T20:06:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -32,6 +32,7 @@ With no model available, one command still produces a note that passes the citat
 - [ ] #6 arz check --format github prints each uncited line as a workflow annotation (::error file=...,line=...::) and keeps the documented exit code (command test)
 - [ ] #7 Output has colour only on a terminal and none with NO_COLOR or when piped; no command ever prompts (command tests with no TTY)
 - [ ] #8 arz render writes one note per audience of the component, and a component's audiences override the top-level list (command test)
+- [ ] #9 Board text (task titles, statuses and final summaries, decision titles) is escaped in notes, so it cannot forge a citation, heading, link or HTML (property test with hostile text)
 <!-- AC:END -->
 
 ## Implementation Notes

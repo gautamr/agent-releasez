@@ -36,7 +36,10 @@ task moves from In Progress to Done between two releases), and the greater strin
 later state, so board text comes from the later board commit, which the facts record as
 `board.commit` and `board.committed_at` (ARZ-4). The range law then holds for board text with
 one limit: `facts(a..c)` reads the board at `c`, while a task only `a..b` names was read at `b`,
-so its merged text is its text at `b`. Ids, commits and delivery are unaffected.
+so its merged text is its text at `b`. The law also assumes what a release history normally gives:
+the board writes its ids the same way at `b` and `c`, no decision file is deleted in `b..c` (a
+deleted one is in `facts(a..b)` but not `facts(a..c)`), and `c` is committed later than `b` (with
+equal committer seconds the commit id breaks the tie).
 
 ### The citation check
 
