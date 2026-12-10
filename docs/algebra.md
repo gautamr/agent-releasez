@@ -43,8 +43,9 @@ equal committer seconds the commit id breaks the tie).
 
 ### The citation check
 
-`check` accepts a note only when every line cites a task, decision or commit present in the
-facts. The renderer must satisfy it for every input:
+`check` accepts a note only when every line but blank lines and headings cites a task, decision
+or commit present in the facts, every citation names one, and every deployed claim, headings
+included, is backed (SPEC §6.1). The renderer must satisfy it for every input:
 
 ```text
 check(facts, render(facts)) = accepted           for all facts
@@ -62,8 +63,9 @@ A task is deployed only when every one of its commits is, so a task's delivery i
 least) of its commits' `Delivery`, not the join used when two entries for one commit merge.
 `Delivery` is a finite chain, so it is a bounded lattice: the meet is associative, commutative and
 idempotent with `Deployed` as its identity, and absorption links it to the join
-(`a ∨ (a ∧ b) = a`). The deployed-claim check of SPEC §6.1 uses the meet. Test: exhaustive, like
-the join laws, in ARZ-6.
+(`a ∨ (a ∧ b) = a`). The deployed-claim check of SPEC §6.1 uses the meet (`Delivery::meet`,
+`citable.rs`). Test: exhaustive, like the join laws:
+`the_meet_is_a_bounded_meet_semilattice_that_absorbs_the_join` in `delivery.rs`.
 
 ### Determinism and the schema
 

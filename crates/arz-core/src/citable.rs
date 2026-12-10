@@ -63,14 +63,21 @@ impl Citable {
     /// commits in the facts and all are; a decision when the commit that added it is.
     #[must_use]
     pub fn of<'a>(facts: &'a Facts) -> Self {
-        let delivery: BTreeMap<&ObjectId, Delivery> = facts
-            .kinds
-            .commits
-            .items
-            .iter()
-            .map(|item| (&item.id, item.delivery))
-            .collect();
-        let deployed = |id: &ObjectId| delivery.get(id) == Some(&Delivery::Deployed);
+        // Two items for one commit (which facts arz writes never hold) count as the lesser.
+        let delivery: BTreeMap<&ObjectId, Delivery> =
+            facts
+                .kinds
+                .commits
+                .items
+                .iter()
+                .fold(BTreeMap::new(), |mut map, item| {
+                    let merged = map
+                        .get(&item.id)
+                        .map_or(item.delivery, |seen: &Delivery| seen.meet(item.delivery));
+                    map.insert(&item.id, merged);
+                    map
+                });
+        let deployed = |id: &ObjectId| delivery.get(id).is_some_and(|d| d.is_deployed());
         let mut commits: BTreeMap<ObjectId, Entry> = BTreeMap::new();
         let mut add = |id: &ObjectId, texts: &[Option<&str>]| {
             let entry = commits.entry(id.clone()).or_insert_with(|| Entry {
@@ -129,7 +136,14 @@ impl Citable {
         }
         let tasks = keyed(facts.kinds.tasks.items.iter().map(|task| {
             let entry = Entry {
-                deployed: !task.commits.is_empty() && task.commits.iter().all(deployed),
+                // The meet of its commits' delivery (docs/algebra.md); a commit not in the facts
+                // counts as committed, and a task with no commits backs no claim.
+                deployed: task
+                    .commits
+                    .iter()
+                    .map(|id| delivery.get(id).copied().unwrap_or(Delivery::Committed))
+                    .reduce(Delivery::meet)
+                    .is_some_and(Delivery::is_deployed),
                 texts: [&task.title, &task.status, &task.final_summary]
                     .into_iter()
                     .flatten()

@@ -85,6 +85,49 @@ pub fn is_id_shaped(content: &str) -> bool {
     hex || numbered
 }
 
+/// The line with its unescaped HTML comments and tags removed, as a reader sees it once the
+/// note is rendered: a citation inside `<!-- -->` is invisible and so cites nothing, and
+/// `de<b></b>ployed` reads as `deployed`. A comment left open runs to the end of the line.
+#[must_use]
+pub fn without_html(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut at = 0;
+    while let Some(&character) = chars.get(at) {
+        let opens_comment = chars.get(at..at + 4) == Some(&['<', '!', '-', '-'][..]);
+        let opens_tag = chars
+            .get(at + 1)
+            .is_some_and(|c| c.is_ascii_alphabetic() || *c == '/');
+        match character {
+            '\\' => {
+                out.push('\\');
+                if let Some(&next) = chars.get(at + 1) {
+                    out.push(next);
+                }
+                at += 2;
+            }
+            '<' if opens_comment => {
+                at = (at + 4..chars.len())
+                    .find(|&end| chars.get(end..end + 3) == Some(&['-', '-', '>'][..]))
+                    .map_or(chars.len(), |end| end + 3);
+            }
+            '<' if opens_tag => {
+                if let Some(end) = (at + 1..chars.len()).find(|&end| chars.get(end) == Some(&'>')) {
+                    at = end + 1;
+                } else {
+                    out.push('<');
+                    at += 1;
+                }
+            }
+            c => {
+                out.push(c);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
 /// Splits a line into text, citations and quoted spans. A `\` makes the next character plain
 /// text; `[…]` whose content is not id-shaped, and a `[` or `“` with no closing partner, are
 /// plain text too.
@@ -176,10 +219,16 @@ const CLAIMS: [&[&str]; 5] = [
 ];
 
 /// Whether `text` holds a deployed claim: one of the claim words, matched case-insensitively on
-/// word boundaries (`rolled out` as two words with any space between).
+/// word boundaries (`rolled out` as two words with any space between). Emphasis and code marks
+/// (`*`, `~`, `` ` ``) and format characters (soft hyphens, zero-width joiners) are dropped
+/// first, since they vanish when the note is rendered: `de*ploy*ed` reads as `deployed`.
 #[must_use]
 pub fn has_claim(text: &str) -> bool {
-    let lower = text.to_lowercase();
+    let lower: String = text
+        .chars()
+        .filter(|&c| !matches!(c, '*' | '~' | '`') && !crate::text::is_format(c))
+        .collect::<String>()
+        .to_lowercase();
     let words: Vec<&str> = lower
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .filter(|word| !word.is_empty())
@@ -267,9 +316,36 @@ mod tests {
         ] {
             assert!(!has_claim(not), "{not}");
         }
+        // The review of ARZ-6: marks and invisible characters that vanish when rendered.
+        for hidden in [
+            "de*ploy*ed",
+            "l~~i~~ve",
+            "ship`ped`",
+            "de\u{AD}ployed",
+            "li\u{200D}ve",
+        ] {
+            assert!(has_claim(hidden), "{hidden}");
+        }
+    }
+
+    #[test]
+    fn html_comments_and_tags_are_removed_but_escaped_ones_stay() {
+        use super::without_html;
+        assert_eq!(without_html("a <!-- [ddddddd] --> b"), "a  b");
+        assert_eq!(without_html("de<b></b>ployed"), "deployed");
+        assert_eq!(without_html("open <!-- to the end"), "open ");
+        assert_eq!(without_html(r"\<b\> 1 < 2"), r"\<b\> 1 < 2");
     }
 
     proptest! {
+        // Escaping loses nothing but line breaks: read back, escaped text is the text itself,
+        // so no character a renderer must escape (`<`, `[`, `!` …) can be dropped unnoticed.
+        #[test]
+        fn escaped_text_reads_back_as_itself(text in "[^\n\r]{1,24}") {
+            let read = tokens(&escape(&text));
+            prop_assert_eq!(read, vec![Token::Text(text.clone())]);
+        }
+
         // Escaped and quoted text is always one quoted span, whatever it holds.
         #[test]
         fn quoted_text_is_one_span(text in "[\\PC\n\\[\\]“”\\\\#]{0,24}") {

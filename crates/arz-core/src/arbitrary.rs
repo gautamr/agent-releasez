@@ -65,7 +65,20 @@ pub(crate) fn commit() -> impl Strategy<Value = CommitItem> {
     (
         object_id(),
         prop::sample::select(vec!["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"]),
-        prop::option::of(small_text()),
+        prop::option::of(
+            prop::sample::select(vec![
+                "feat",
+                "fix",
+                "perf",
+                "refactor",
+                "revert",
+                "deprecate",
+                "security",
+                "chore",
+                "a",
+            ])
+            .prop_map(str::to_owned),
+        ),
         prop::option::of(text()),
         any::<bool>(),
         text(),
@@ -158,7 +171,11 @@ fn consumer() -> impl Strategy<Value = ConsumerItem> {
     (
         small_text(),
         text(),
-        prop::collection::vec(small_text(), 0..3),
+        prop::collection::vec(
+            prop::sample::select(vec!["engineering", "operations", "integrators", "custom"])
+                .prop_map(str::to_owned),
+            0..3,
+        ),
         prop::collection::vec(text(), 0..3),
         prop::collection::vec(object_id(), 0..3),
     )

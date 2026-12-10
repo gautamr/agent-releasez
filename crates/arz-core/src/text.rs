@@ -60,7 +60,7 @@ const FORMAT_RANGES: [(u32, u32); 21] = [
     (0xE0020, 0xE007F),
 ];
 
-fn is_format(character: char) -> bool {
+pub(crate) fn is_format(character: char) -> bool {
     let code = u32::from(character);
     FORMAT_RANGES
         .iter()

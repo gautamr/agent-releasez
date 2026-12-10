@@ -81,20 +81,21 @@ pub(crate) fn check(args: &CheckArgs, env: &EnvSnapshot) -> Result<Done, Problem
     let git = Git::discover(env)?;
     let workspace = Workspace::new(git.root());
     let facts = read_facts(&workspace, &args.facts)?;
+    // A note that cannot be read is one more problem; the others are still checked, so every
+    // problem appears in the output (SPEC §7.1).
     let problems = args
         .notes
         .iter()
-        .map(|note| {
-            let text = read_text(&workspace, note, "note")?;
-            Ok(check_note(&facts, &text)
+        .flat_map(|note| match read_text(&workspace, note, "note") {
+            Ok(text) => check_note(&facts, &text)
                 .into_iter()
                 .map(|finding| {
                     Problem::error(finding.code, finding.message).at(note, Some(finding.line))
                 })
-                .collect::<Vec<_>>())
+                .collect(),
+            Err(problem) => vec![problem.at(note, None)],
         })
-        .collect::<Result<Vec<_>, Problem>>()?
-        .concat();
+        .collect();
     Ok(Done {
         written: Vec::new(),
         kinds: Some(facts.kinds),
@@ -116,6 +117,11 @@ fn read_text(workspace: &Workspace, path: &str, what: &str) -> Result<String, Pr
         )
     })?;
     String::from_utf8(bytes).map_err(|error| {
-        Problem::error(Code::FactsInvalid, format!("{path} is not UTF-8: {error}"))
+        let code = if what == "note" {
+            Code::PathAccess
+        } else {
+            Code::FactsInvalid
+        };
+        Problem::error(code, format!("the {what} {path} is not UTF-8: {error}"))
     })
 }

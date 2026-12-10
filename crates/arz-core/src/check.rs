@@ -24,7 +24,10 @@ pub struct Finding {
 #[must_use]
 pub fn check(facts: &Facts, note: &str) -> Vec<Finding> {
     let citable = Citable::of(facts);
-    note.lines()
+    // CommonMark ends a line at `\r\n`, `\n` or a lone `\r`; so does the check, so a line hidden
+    // behind a lone `\r` is still checked.
+    note.replace("\r\n", "\n")
+        .split(['\n', '\r'])
         .zip(1_u32..)
         .flat_map(|(line, number)| check_line(&citable, line, number))
         .collect()
@@ -34,13 +37,26 @@ fn check_line(citable: &Citable, line: &str, number: u32) -> Vec<Finding> {
     if line.trim().is_empty() {
         return Vec::new();
     }
-    let tokens = markdown::tokens(line);
-    let cited: Vec<(&str, Resolved)> = tokens
+    let visible = markdown::without_html(line);
+    let tokens = markdown::tokens(&visible);
+    // A citation inside a quoted span still cites (SPEC §6.1): only `\` makes brackets text.
+    let ids: Vec<String> = tokens
         .iter()
-        .filter_map(|token| match token {
-            Token::Citation(id) => Some((id.as_str(), citable.resolve(id))),
-            Token::Text(_) | Token::Quoted(_) => None,
+        .flat_map(|token| match token {
+            Token::Citation(id) => vec![id.clone()],
+            Token::Quoted(quoted) => markdown::tokens(quoted)
+                .into_iter()
+                .filter_map(|inner| match inner {
+                    Token::Citation(id) => Some(id),
+                    Token::Text(_) | Token::Quoted(_) => None,
+                })
+                .collect(),
+            Token::Text(_) => Vec::new(),
         })
+        .collect();
+    let cited: Vec<(&str, Resolved)> = ids
+        .iter()
+        .map(|id| (id.as_str(), citable.resolve(id)))
         .collect();
     let finding = |code, message: String| Finding {
         line: number,
@@ -207,6 +223,28 @@ mod tests {
     #[test]
     fn an_escaped_bracket_is_not_a_citation() {
         assert_eq!(codes("- \\[aaaaaaa\\]\n"), vec![(1, Code::UncitedLine)]);
+    }
+
+    // The review of ARZ-6: a lone CR ends a line; an id inside a quoted span still cites; a
+    // citation inside an HTML comment is invisible and cites nothing; emphasis joins a word.
+    #[test]
+    fn hidden_lines_quoted_ids_and_comments_are_checked() {
+        assert_eq!(
+            codes("- made up\r- [aaaaaaa] real\n"),
+            vec![(1, Code::UncitedLine)]
+        );
+        assert_eq!(
+            codes("- see “[ARZ-404]” [ARZ-1]\n"),
+            vec![(1, Code::UnknownCitation)]
+        );
+        assert_eq!(
+            codes("- now deployed <!-- [ddddddd] -->\n"),
+            vec![(1, Code::UncitedLine), (1, Code::UnsupportedDeployed)]
+        );
+        assert_eq!(
+            codes("- de*ploy*ed [aaaaaaa]\n"),
+            vec![(1, Code::UnsupportedDeployed)]
+        );
     }
 
     // ARZ-6 AC #3: a deployed claim needs everything the line cites to be deployed; a task is

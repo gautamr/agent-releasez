@@ -74,11 +74,13 @@ pub fn task_prefix(config_yml: &str) -> Result<String, Unreadable> {
     let prefix = yaml::scalar(config_yml, "task_prefix")
         .filter(|prefix| !prefix.is_empty())
         .unwrap_or_else(|| DEFAULT_TASK_PREFIX.to_owned());
-    if prefix.chars().all(|c| c.is_ascii_alphanumeric()) {
+    if prefix.starts_with(|c: char| c.is_ascii_alphabetic())
+        && prefix.chars().all(|c| c.is_ascii_alphanumeric())
+    {
         Ok(prefix)
     } else {
         Err(Unreadable(format!(
-            "task_prefix {:?} is not ASCII letters and digits",
+            "task_prefix {:?} is not an ASCII letter followed by letters and digits, which a note could cite",
             clean(&prefix)
         )))
     }
@@ -486,6 +488,7 @@ mod tests {
         assert_eq!(task_prefix("task_prefix: \"arz\"\n").unwrap(), "arz");
         assert_eq!(task_prefix("project_name: x\n").unwrap(), "task");
         assert!(task_prefix("task_prefix: \"a-b\"\n").is_err());
+        assert!(task_prefix("task_prefix: \"2024\"\n").is_err());
     }
 
     #[test]

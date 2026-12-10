@@ -3,11 +3,11 @@ id: ARZ-6
 title: >-
   Render a plain note from templates and reject uncited lines: arz render and
   arz check
-status: In Progress
+status: Done
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-10T20:12:00Z'
+updated_date: '2026-12-10T20:23:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -62,6 +62,8 @@ AC6 check_prints_annotations_for_github.
 AC7 no_command_prompts_or_colours_without_a_terminal and the piped check test (closed stdin, no ESC, NO_COLOR); colour only when stderr is a terminal and NO_COLOR unset (output.rs).
 AC8 a_components_audiences_override_the_top_level_list.
 AC9 render test asserts the board summary's [ARZ-9] is written \[ARZ-9\]; the property test includes forged citations in titles and summaries.
+
+Review 2026-12-11 (architect-review): approve, no blockers. Fixed before merge: SHOULD 1 (partly) claim words are matched after dropping *, ~, backticks and format characters, and unescaped HTML comments and tags are removed first, so de*ploy*ed is a claim and a citation inside <!-- --> cites nothing; synonyms, entities and confusables go to ARZ-24 for the owner. SHOULD 2 a lone CR ends a line. SHOULD 3 an id-shaped citation inside a quoted span still cites. SHOULD 4 task_prefix must start with a letter. SHOULD 5 generators use real commit types and audiences, an escape round-trip property, and a pure NO_COLOR rule with a unit test. SHOULD 6 Delivery::meet with exhaustive laws; SPEC citable set names the commits of migration, contract and consumer items. SHOULD 7 arz check keeps going past an unreadable note. NITs: a non-UTF-8 note is path-access; duplicate commit items meet. Tests: check::tests::hidden_lines_quoted_ids_and_comments_are_checked, markdown html and claim tests, delivery meet laws, env::tests::no_color_turns_colour_off; property tests at 3000 cases pass. mise run rust:ci exit 0 (164 tests).
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -85,3 +87,9 @@ Owner approved the proposed criterion on 2026-12-05; added as #8.
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+arz render writes a plain note per audience (engineering, stakeholders, operations, integrators; others get the engineering note) beside the facts, with repository text escaped and quoted; arz check rejects uncited lines, unknown citations and deployed claims the facts do not back, by file and line, exit 1, with GitHub annotations. check(facts, render(facts)) is a property test over hostile generated facts. Reviewed (approve), findings fixed; open for the owner: ARZ-24 (how far the claim check reaches, GitHub mentions, render overwriting notes).
+<!-- SECTION:FINAL_SUMMARY:END -->

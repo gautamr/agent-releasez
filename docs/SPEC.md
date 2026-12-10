@@ -508,7 +508,8 @@ check, not the model, decide what a note may say.
 A note is Markdown. A citation is an id in square brackets not preceded by `\`: a task id
 (`[ARZ-2]`), a decision id (`[decision-3]`), or a commit id of at least seven hex digits
 (`[3f2a9c1]`). The citable set of a facts file is its commit items, `range.from.commit`,
-`range.to.commit`, `range.merge_base`, its task items and its decision items; a commit prefix must
+`range.to.commit`, `range.merge_base`, the commits its migration, contract and consumer items
+name, its task items and its decision items; a commit prefix must
 match exactly one commit in that set. Every line except blank lines and headings (`#`) carries at
 least one citation, and every citation names something in the citable set; `arz check` reports
 each line that fails, with its number.
@@ -542,6 +543,15 @@ task id `<prefix>-<n>` or `<prefix>-<n>.<m>…`, `decision-<n>`, or 7 to 64 lowe
 and a citation of that shape that names nothing in the facts, or a commit prefix that matches
 several commits, is `unknown-citation`; a full commit id always names that commit. A heading is
 up to three spaces, one to six `#`, then a space or the end of the line.
+
+The check reads a note as a reader sees it rendered, so nothing hides a line or a claim: a line
+ends at `\r\n`, `\n` or a lone `\r`; unescaped HTML comments and tags are removed first, so a
+citation inside `<!-- -->` cites nothing; an id-shaped citation inside a quoted span still cites
+and must name something; and before claim words are matched, `*`, `~`, `` ` `` and format
+characters (soft hyphens, zero-width joiners) are dropped, so `de*ploy*ed` is `deployed`. The
+claim words are a guard against an accidental or careless claim, not against a writer set on
+getting past them: synonyms ("launched", "in production"), HTML entities and look-alike letters
+are not matched.
 
 ### 6.2 Templates
 

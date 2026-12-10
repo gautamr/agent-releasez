@@ -43,7 +43,7 @@ impl EnvSnapshot {
     /// checks that the stream is a terminal.
     #[must_use]
     pub fn colour_allowed() -> bool {
-        std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+        colour_for(std::env::var_os("NO_COLOR").as_deref())
     }
 
     /// A snapshot with a given working directory, for tests.
@@ -75,5 +75,27 @@ impl EnvSnapshot {
                     .map(|path| (OsString::from("PATH"), path.clone())),
             )
             .collect()
+    }
+}
+
+/// Whether a `NO_COLOR` value allows colour: only when it is unset or empty (no-color.org).
+fn colour_for(no_color: Option<&std::ffi::OsStr>) -> bool {
+    no_color.is_none_or(std::ffi::OsStr::is_empty)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    use super::colour_for;
+
+    // ARZ-6 AC #7: NO_COLOR with any value turns colour off; unset or empty leaves it to the
+    // terminal check.
+    #[test]
+    fn no_color_turns_colour_off() {
+        assert!(colour_for(None));
+        assert!(colour_for(Some(OsStr::new(""))));
+        assert!(!colour_for(Some(OsStr::new("1"))));
+        assert!(!colour_for(Some(OsStr::new("false"))));
     }
 }

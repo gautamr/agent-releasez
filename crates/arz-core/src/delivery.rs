@@ -58,6 +58,13 @@ impl Delivery {
     pub const fn is_deployed(self) -> bool {
         matches!(self, Self::Deployed)
     }
+
+    /// The meet: the lesser state. A task is as far as its least-travelled commit, so one
+    /// undeployed commit keeps the task undeployed (docs/algebra.md, "Delivery of a task").
+    #[must_use]
+    pub fn meet(self, other: Self) -> Self {
+        self.min(other)
+    }
 }
 
 #[cfg(test)]
@@ -70,6 +77,26 @@ mod tests {
     #[test]
     fn merging_is_a_bounded_join_semilattice() {
         laws::bounded_join_semilattice(&ALL, Delivery::merge, Delivery::default());
+    }
+
+    // The meet is a bounded meet-semilattice with Deployed as its identity, and absorbs with the
+    // join; checked on every value.
+    #[test]
+    fn the_meet_is_a_bounded_meet_semilattice_that_absorbs_the_join() {
+        let all = [Delivery::Committed, Delivery::Pushed, Delivery::Deployed];
+        for a in all {
+            assert_eq!(a.meet(a), a);
+            assert_eq!(a.meet(Delivery::Deployed), a);
+            for b in all {
+                assert_eq!(a.meet(b), b.meet(a));
+                assert!(a.meet(b) <= a);
+                assert_eq!(a.merge(a.meet(b)), a, "absorption at {a:?}, {b:?}");
+                assert_eq!(a.meet(a.merge(b)), a, "absorption at {a:?}, {b:?}");
+                for c in all {
+                    assert_eq!(a.meet(b).meet(c), a.meet(b.meet(c)));
+                }
+            }
+        }
     }
 
     #[test]

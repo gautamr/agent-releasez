@@ -212,8 +212,8 @@ mod tests {
         assert_eq!(stderr(&output), "");
     }
 
-    // AC #7: NO_COLOR is honoured even where colour would be allowed, and nothing waits for
-    // input.
+    // AC #7: with standard error piped there is no colour, NO_COLOR set or not (the NO_COLOR
+    // rule itself is env::tests::no_color_turns_colour_off), and nothing waits for input.
     #[test]
     fn no_command_prompts_or_colours_without_a_terminal() {
         let (_dir, repo, facts) = board_with_facts(CONFIG, None);
