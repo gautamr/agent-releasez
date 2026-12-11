@@ -631,21 +631,18 @@ mod tests {
     // facts never say a configured kind was produced or why it was not when that is untrue.
     #[test]
     fn configuration_for_a_kind_not_built_yet_is_a_usage_error() {
-        for (config, key, task) in [
+        for (config, key) in [
             (
                 "version = 1\n[components.app]\nopenapi = \"openapi.yaml\"\n",
                 "components.app.openapi",
-                "ARZ-5",
             ),
             (
                 "version = 1\n[components.app]\nmigrations = [\"db/**\"]\n",
                 "components.app.migrations",
-                "ARZ-5",
             ),
             (
                 "version = 1\n[components.app]\n[[components.app.hints]]\nname = \"keys\"\npaths = [\"src/*\"]\naction = \"Add the keys.\"\n",
                 "components.app.hints",
-                "ARZ-5",
             ),
         ] {
             let (_dir, repo) = fixture("single");
@@ -654,7 +651,7 @@ mod tests {
             assert_eq!(output.status.code(), Some(2), "{config}");
             let message = stderr(&output);
             assert!(message.contains("error[config-unsupported]"), "{message}");
-            assert!(message.contains(key) && message.contains(task), "{message}");
+            assert!(message.contains(key), "{message}");
             assert!(!repo.join("release-notes").exists());
         }
     }

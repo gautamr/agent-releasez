@@ -17,8 +17,9 @@ on a GitHub Actions runner.
 ## Why
 
 - **Notes at any time.** Write a note for a release, for a sprint, or for whatever has not been
-  released yet. arz keeps no state: each note covers a git range, and consecutive notes add up,
-  so no change is lost or counted twice.
+  released yet. arz keeps no state: each note covers a git range, and consecutive notes on the
+  main line add up, so no change is lost or counted twice (a hotfix released from a side branch
+  and merged back is the one exception; see the guide).
 - **Every line is cited.** `arz check` rejects a line that cites nothing, a citation that names
   nothing in the facts, and a "deployed" or "live" claim that the facts do not back. A merged
   change is never called shipped.
@@ -49,16 +50,15 @@ git-cliff without installing it globally.
 Run these inside the repository you want notes for.
 
 ```sh
-# 1. Gather the facts of a range: commits, tasks and decisions.
-arz facts --from-ref v1.2.0 --to-ref v1.3.0
-# prints release-notes/default/<from>..<to>/facts.json
+# 1. Gather the facts of a range: commits, tasks and decisions. arz prints the path it wrote,
+#    release-notes/default/<from12>..<to12>/facts.json (the first 12 digits of each commit).
+facts=$(arz facts --from-ref v1.2.0 --to-ref v1.3.0)
 
 # 2. Write a note per audience beside the facts, with no model.
-arz render --facts release-notes/default/<from>..<to>/facts.json
+arz render --facts "$facts"
 
 # 3. Check a note, after you, a teammate or a model edited it.
-arz check --facts release-notes/default/<from>..<to>/facts.json \
-  release-notes/default/<from>..<to>/engineering.md
+arz check --facts "$facts" "$(dirname "$facts")/engineering.md"
 ```
 
 Without a configuration file the whole repository is one component, `default`, with one audience,
@@ -68,15 +68,18 @@ Without a configuration file the whole repository is one component, `default`, w
 
 | You want | Command |
 | --- | --- |
-| A release note: what changed since the previous release | `arz facts --release api-v1.4.0` |
-| A note right now: what is not released yet | `arz facts --since-release` |
-| A sprint note at sprint close | `arz facts --sprint 12` |
-| Any two points | `arz facts --from-ref <ref> --to-ref <ref>` |
+| A release note: what changed since the previous release | `arz facts --component api --release api-v1.4.0` |
+| A note right now: what is not released yet | `arz facts --component api --since-release` |
+| A sprint note at sprint close | `arz facts --component api --sprint 12` |
+| Any two points | `arz facts --component api --from-ref <ref> --to-ref <ref>` |
+
+`--component` can be left out when the configuration has one component (or none). Releases and
+notes at any time need the component's `tags` glob.
 
 Releases are your tags (`tags = "api-v*"` in the configuration). A sprint ends at its last
-release, marked with an annotated tag `sprint/<component>/<n>`. Because `--since-release` starts
-at the latest release, the note you write today and the release note you write when you tag the
-release cover the same commits. [docs/usage.md](docs/usage.md#which-changes-a-note-covers) has
+release, marked with an annotated tag `sprint/<component>/<n>`. Because `--since-release` and
+`--release` find the previous release the same way, the note of unreleased work at a commit and
+the release note you write after tagging that commit hold the same commits. [docs/usage.md](docs/usage.md#which-changes-a-note-covers) has
 the details.
 
 ## Configuration
@@ -100,7 +103,7 @@ tags = "web-v*"
 audiences = ["engineering", "stakeholders"]
 ```
 
-Every key is described in [docs/usage.md](docs/usage.md#configuration).
+[docs/usage.md](docs/usage.md#configuration) describes each key.
 
 ## What a note looks like
 
@@ -112,15 +115,15 @@ A stakeholders note, as `arz render` writes it (ids shortened here):
 Component “api” from “api-v1.3.0” [3f2a9c1] to “api-v1.4.0” [8b1d0e7].
 
 ## Work
-- [ARZ-12] “Let customers export invoices as CSV”, “Done”: “Export is on the invoices page.”
-- [ARZ-15] “Faster search”, “In Progress”
+- [SHOP-12] “Let customers export invoices as CSV”, “Done”: “Export is on the invoices page.”
+- [SHOP-15] “Faster search”, “In Progress”
 
 ## Other changes
 - Fixed: “rounding of totals in the summary” [5c7e2a0]
 ```
 
 Text taken from the repository is quoted and escaped, so a commit message cannot add a heading, a
-link or a citation of its own. Every line cites a commit `[5c7e2a0]`, a task `[ARZ-12]` or a
+link or a citation of its own. Every line cites a commit `[5c7e2a0]`, a task `[SHOP-12]` or a
 decision `[decision-3]` from the facts.
 
 ## On GitHub Actions

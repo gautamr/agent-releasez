@@ -89,6 +89,9 @@ audiences = ["engineering", "integrators"]    # overrides the top-level list
 | `components.<name>.tags` | the glob of its release tags, needed for `--release` and `--since-release` |
 | `components.<name>.audiences` | its audiences, a subset of the top-level list |
 
+`model` and `components.<name>.environments` are accepted and reserved for features not built
+yet (writing with a model, deploy anchors); they change nothing today.
+
 Names of components, audiences and the board repository use lowercase letters, digits and `-`.
 Paths are relative to the repository root and use `/`.
 
@@ -175,8 +178,8 @@ With a `board` configured, arz reads a [Backlog.md](https://github.com/MrLesk/Ba
 through git, at the commit the range ends on, never from your working tree.
 
 - **Tasks** are the ids that the component's commit messages name, using the board's
-  `task_prefix` (from `backlog/config.yml`) in any case on word boundaries: `ARZ-12`, `arz-12`,
-  and subtasks like `ARZ-12.1`. Each task carries its title, status and Final Summary section. An
+  `task_prefix` (from `backlog/config.yml`) in any case on word boundaries: `SHOP-12`, `shop-12`,
+  and subtasks like `SHOP-12.1`. Each task carries its title, status and Final Summary section. An
   id the board does not have is kept with `on_board: false` and a `task-not-on-board` warning; it
   is never invented.
 - **Decisions** are the decision files the range adds whose ids are new on the board.
@@ -201,7 +204,7 @@ Without `--board-checkout`, arz stops with `board-missing` and the flag to pass.
 ### Rendering
 
 ```sh
-arz render --facts release-notes/api/<from>..<to>/facts.json
+arz render --facts release-notes/api/<from12>..<to12>/facts.json
 ```
 
 writes `<audience>.md` beside the facts for each audience of the component:
@@ -222,19 +225,19 @@ Other. Rendering again overwrites the notes, so edit a copy if you want to keep 
 A note may be rewritten by a person or a model, as long as it passes `arz check`:
 
 - every line except blank lines and headings cites at least one thing from the facts, in square
-  brackets: a task `[ARZ-12]`, a decision `[decision-3]`, or a commit by at least seven hex
+  brackets: a task `[SHOP-12]`, a decision `[decision-3]`, or a commit by at least seven hex
   digits `[3f2a9c1]`;
 - every citation names something in the facts;
 - a line that says *deployed*, *live*, *shipped*, *released* or *rolled out* (headings included)
-  may cite only things the facts mark as deployed. Until deploy anchors arrive, nothing is
-  deployed, so say "merged" or "pushed" instead.
+  may cite only things the facts mark as deployed. arz cannot record deploys yet, so nothing
+  is marked deployed: say "merged" or "pushed" instead.
 
 Text in `“…”` that is exactly the escaped text of something the same line cites (a commit
 summary, a task title) is a quotation, not a claim: a rendered note quotes a commit message that
 says "deployed" without making the claim itself. `\[` writes a bracket that is not a citation.
 
 ```sh
-arz check --facts release-notes/api/<from>..<to>/facts.json notes/api-1.4.0.md
+arz check --facts release-notes/api/<from12>..<to12>/facts.json notes/api-1.4.0.md
 ```
 
 Each rejected line is reported with its file and line, and the check exits 1:
@@ -255,7 +258,7 @@ Files are the same whatever you print. `--format` changes only what arz prints:
 | --- | --- |
 | `text` (default) | written paths on standard output, problems on standard error, coloured on a terminal unless `NO_COLOR` is set |
 | `json` | one JSON result on standard output: command, outcome, exit code, files written, item counts, kinds not produced, problems |
-| `github` | one GitHub workflow annotation per problem (`::error file=…,line=…::…`), then a summary line |
+| `github` | one GitHub workflow annotation per problem (`::error file=…,line=…,title=arz <code>::…`), then a summary line |
 
 `--result <path>` also writes the JSON result to a file, whatever the format, so one run can print
 annotations and hand its outputs to the next step.
@@ -265,7 +268,7 @@ annotations and hand its outputs to the next step.
 | 0 | done; warnings may have been printed |
 | 1 | `arz check` rejected a note |
 | 2 | a usage problem: an unknown flag or ref, an invalid configuration or facts file |
-| 3 | a problem with the surroundings: shallow history, missing tags, git or git-cliff missing or at another version, a file that cannot be read or written |
+| 3 | a problem with the surroundings: shallow history, missing tags, git or git-cliff missing, failing or at another version, not inside a git repository, a grafts file, a file that cannot be read or written |
 | 4 | an action a rule forbids (reserved for tagging deploys) |
 | 5 | a bug in arz; please report it |
 
@@ -293,15 +296,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install arz and the pinned git-cliff
+        # Pin arz to a commit (or, from 0.1.0, a release tag) so the workflow does not change
+        # when the repository does, and install the Rust version arz needs.
+        env:
+          ARZ_REV: 0000000000000000000000000000000000000000 # the full commit id you have reviewed
         run: |
-          cargo install --git https://github.com/gautamr/agent-releasez --locked arz
-          cargo install git-cliff --version 2.14.2 --locked
+          rustup toolchain install 1.100.0 --profile minimal
+          cargo +1.100.0 install --git https://github.com/gautamr/agent-releasez --rev "$ARZ_REV" --locked arz
+          cargo +1.100.0 install git-cliff --version 2.14.2 --locked
       - name: Write and check the release note
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          arz facts --component api --release "$TAG" --format github --result facts.json
-          facts=$(jq -r '.written[0]' facts.json)
+          result="$RUNNER_TEMP/arz-result.json"
+          arz facts --component api --release "$TAG" --format github --result "$result"
+          facts=$(jq -r '.written[0]' "$result")
           arz render --facts "$facts" --format github
           arz check --facts "$facts" "$(dirname "$facts")"/*.md --format github
           echo "NOTES=$(dirname "$facts")" >> "$GITHUB_ENV"
@@ -314,7 +323,8 @@ jobs:
 The tag reaches the script through an environment variable, never pasted into the shell line.
 For a note at any time, run the same steps on `workflow_dispatch` with
 `arz facts --component api --since-release`. With a hub board, check the hub out in an earlier
-step and pass `--board-checkout`.
+step and pass `--board-checkout`. The job's own token reads only this repository, so a private
+hub needs a token of its own for that checkout (a secret, with `persist-credentials: false`).
 
 ## When something goes wrong
 
@@ -324,7 +334,11 @@ Every problem has a stable code and says what to do. The common ones:
 | --- | --- | --- |
 | `shallow-history` | the clone lacks history the range needs | `git fetch --unshallow --tags`, or `fetch-depth: 0` in `actions/checkout` |
 | `tags-missing` | a ref does not resolve and the clone has no tags | `git fetch --tags`, or `fetch-tags: true` |
-| `ref-not-found` | a ref does not resolve, or there is no earlier release or sprint tag | check the ref; for a first release or sprint, pass `--from-ref` |
+| `ref-not-found` | a ref does not resolve, or there is no earlier release or sprint tag | check the ref; for a first release or sprint, pass `--from-ref`; instead of `--since-release` with no release yet, give `--from-ref` and `--to-ref` |
+| `component-unknown` | the configuration has several components and `--component` is missing or names none of them | pass `--component` with one of the names the message lists |
+| `not-a-repository` | arz was not run inside a git repository | run it from the repository you want notes for |
+| `grafts-present` | the repository has a grafts file, which would change how history is read | `git replace --convert-graft-file` |
+| `path-access` | a file arz must read or write cannot be | check the path, from the repository root, and its permissions |
 | `tool-missing`, `tool-version` | git or git-cliff is missing or at another version | install git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`) |
 | `flag-invalid` | a flag that does not fit, such as `--release` without a `tags` glob | follow the message |
 | `config-invalid`, `config-unsupported` | the configuration has a mistake, or a key for a feature not built yet | fix or remove the key the message names |

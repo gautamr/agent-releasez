@@ -4,5 +4,6 @@
 - [ARZ-6 notes review](project_arz6_review.md) — 2026-12-11: no blocker, seven SHOULDs (check reads source not rendered, lone CR, quoted ids, digit prefix)
 - [ARZ-9 release/sprint review](project_arz9_review.md) — 2026-12-11: no blocker, six SHOULDs (AC1 fixture, shared facts path, side-branch releases, exit order)
 - [ARZ-26 since-release review](project_arz26_review.md) — 2026-12-11: no blocker, four SHOULDs (merge-commit AC #4, nearest vs latest, tagless exit, shallow test)
+- [ARZ-27 README/guide review](project_arz27_review.md) — 2026-12-11: no blocker, six SHOULDs (--component in table, <from12> paths, hotfix overclaim, CI pin/toolchain, AC #2 evidence)
 - [Review environment](project_review_environment.md) — may lack a shell; read backlog/tasks/*.md directly, say which commands could not run
 - [Community files baseline](project_community_files_baseline.md) — SECURITY/CoC commitments mirror the personal layer's; flag only divergences

@@ -1,7 +1,7 @@
 [package]
 name = "arz"
 version = "0.0.0"
-description = "Release deltas from a ref range, for a repository or a path inside a monorepo"
+description = "Release notes you can trust, from a git range, for a repository or a path inside a monorepo"
 readme = "../../README.md"
 keywords = ["release-notes", "changelog", "monorepo", "git", "cli"]
 categories = ["command-line-utilities", "development-tools"]

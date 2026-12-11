@@ -270,7 +270,7 @@ Rules for values:
   default `actions/checkout`, exits 3 with the fetch to run, and its walk is part of the shallow
   check (§2.2); it is never treated as unset.
 - Until the task that builds a kind lands, configuring it is a usage error (`config-unsupported`,
-  exit 2) that names the key and the task: a component's `openapi`, `migrations` and `hints`
+  exit 2) that names the key: a component's `openapi`, `migrations` and `hints`
   (ARZ-5). The facts then never mark a configured kind as produced
   with no items, or as unavailable for a reason that is not true.
 - `output` is created if missing. Facts go to

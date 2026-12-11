@@ -28,7 +28,7 @@ pub(crate) struct FactsArgs {
     #[arg(long, required_unless_present_any = ["release", "sprint", "since_release"], conflicts_with_all = ["release", "sprint"])]
     to_ref: Option<String>,
     /// The changes not released yet, at any time: the range runs from the latest release tag
-    /// (matching the component's tags glob) in the to-ref's history to the to-ref.
+    /// (matching the component's tags glob) on the main line behind the to-ref to the to-ref.
     #[arg(long, conflicts_with_all = ["release", "sprint", "from_ref"])]
     since_release: bool,
     /// A release tag of the component: the range runs from the release before it (the nearest
@@ -462,27 +462,24 @@ fn refuse_unbuilt_kinds(component_name: &str, component: &Component) -> Result<(
         (
             component.openapi.is_some(),
             format!("components.{component_name}.openapi"),
-            "ARZ-5",
         ),
         (
             !component.migrations.is_empty(),
             format!("components.{component_name}.migrations"),
-            "ARZ-5",
         ),
         (
             !component.hints.is_empty(),
             format!("components.{component_name}.hints"),
-            "ARZ-5",
         ),
     ];
     unbuilt
         .into_iter()
-        .find(|(set, _, _)| *set)
-        .map_or(Ok(()), |(_, key, task)| {
+        .find(|(set, _)| *set)
+        .map_or(Ok(()), |(_, key)| {
             Err(Problem::error(
                 Code::ConfigUnsupported,
                 format!(
-                    "{key} is configured, but this arz cannot read it yet ({task} adds it); remove it from the configuration for now"
+                    "{key} is configured, but this version of arz cannot read it yet; remove it from the configuration for now"
                 ),
             ))
         })

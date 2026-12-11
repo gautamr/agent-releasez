@@ -17,10 +17,10 @@ use clap::{Parser, Subcommand};
 
 use crate::output::OutputArgs;
 
-/// Release deltas from a ref range, for a repository or a path inside a monorepo.
+/// Release notes you can trust, from a git range, for a repository or a path inside a monorepo.
 ///
-/// The commands arrive with the tasks that build them: facts, schema, render, check, prompt,
-/// tag and, later, write.
+/// `arz facts` gathers the facts of a range, `arz render` writes a note per audience from them,
+/// and `arz check` rejects any line of a note that does not cite them. See docs/usage.md.
 #[derive(Debug, Parser)]
 #[command(name = "arz", version, about, long_about = None, arg_required_else_help = true)]
 struct Cli {
