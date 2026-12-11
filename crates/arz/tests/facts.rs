@@ -1421,6 +1421,14 @@ mod tests {
             unreleased
         );
 
+        let (output, facts) = app_facts(&repo, &["--since-release", "--to-ref", "app-v1.2.0"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(
+            summaries(&facts.unwrap()),
+            Vec::<String>::new(),
+            "a release to-ref"
+        );
+
         let (output, facts) = app_facts(&repo, &["--since-release", "--to-ref", "side"]);
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let facts = facts.unwrap();
@@ -1478,5 +1486,93 @@ mod tests {
             "{}",
             stderr(&output)
         );
+    }
+
+    // The ARZ-26 review: a release tagged on a hotfix branch that is merged back is not the
+    // main line's latest release, so the unreleased note and the next release note still hold
+    // the same commits.
+    #[test]
+    fn a_merged_hotfix_release_does_not_split_the_next_release() {
+        let (_dir, repo) = fixture("sprints");
+        let as_t = ["-c", "user.name=T", "-c", "user.email=t@t.invalid"];
+        git(&repo, &["switch", "-q", "-c", "hotfix", "app-v1.3.0"]);
+        commit_empty(&repo, "fix: h on the hotfix branch");
+        git(&repo, &["tag", "app-v1.3.1"]);
+        git(&repo, &["switch", "-q", "main"]);
+        commit_empty(&repo, "feat: e on main");
+        let merge: Vec<&str> = as_t
+            .iter()
+            .copied()
+            .chain(["merge", "-q", "--no-ff", "-m", "Merge hotfix", "hotfix"])
+            .collect();
+        git(&repo, &merge);
+        let (output, facts) = app_facts(&repo, &["--since-release"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let facts = facts.unwrap();
+        assert_eq!(facts["range"]["from"]["ref"], "app-v1.3.0");
+        let unreleased: BTreeSet<String> = summaries(&facts).into_iter().collect();
+        git(&repo, &["tag", "app-v1.4.0"]);
+        let (output, facts) = app_facts(&repo, &["--release", "app-v1.4.0"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let facts = facts.unwrap();
+        assert_eq!(facts["range"]["from"]["ref"], "app-v1.3.0");
+        assert_eq!(
+            summaries(&facts).into_iter().collect::<BTreeSet<_>>(),
+            unreleased
+        );
+    }
+
+    // The ARZ-26 review: a shallow clone cut after the release, and a clone without tags, are
+    // problems with the surroundings (exit 3); a to-ref that does not resolve is a usage error.
+    #[test]
+    fn since_release_in_shallow_and_tagless_clones() {
+        let (dir, repo) = fixture("sprints");
+        commit_empty(&repo, "feat: e after the release");
+        let url = format!("file://{}", repo.display());
+        let shallow = dir.path().join("shallow");
+        let tagless = dir.path().join("tagless");
+        git(
+            dir.path(),
+            &[
+                "clone",
+                "-q",
+                "--depth",
+                "1",
+                &url,
+                shallow.to_str().unwrap(),
+            ],
+        );
+        git(
+            dir.path(),
+            &["clone", "-q", "--no-tags", &url, tagless.to_str().unwrap()],
+        );
+        for (clone, args, code, expected) in [
+            (
+                &shallow,
+                vec!["--since-release"],
+                3,
+                "error[shallow-history]",
+            ),
+            (&tagless, vec!["--since-release"], 3, "error[tags-missing]"),
+            (
+                &repo,
+                vec!["--since-release", "--to-ref", "nope"],
+                2,
+                "error[ref-not-found]",
+            ),
+        ] {
+            let (output, _) = app_facts(clone, &args);
+            assert_eq!(
+                output.status.code(),
+                Some(code),
+                "{args:?}: {}",
+                stderr(&output)
+            );
+            assert!(
+                stderr(&output).contains(expected),
+                "{args:?}: {}",
+                stderr(&output)
+            );
+        }
     }
 }

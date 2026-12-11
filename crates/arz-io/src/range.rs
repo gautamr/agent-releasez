@@ -122,8 +122,8 @@ fn pushed_end(git: &Git, reference: &str) -> Result<ObjectId, Problem> {
 }
 
 /// The release before `tag` of a component whose release tags match `glob` (SPEC §2.3): the
-/// nearest tag matching `glob` in the history before the tag's commit. `None` for a first
-/// release.
+/// nearest tag matching `glob` on the first-parent history of the tag's first parent. `None` for
+/// a first release.
 ///
 /// # Errors
 ///
@@ -148,23 +148,30 @@ pub fn previous_release(git: &Git, tag: &str, glob: &str) -> Result<Option<Strin
     Ok(previous)
 }
 
-/// The latest release of a component whose release tags match `glob`, in the history of
-/// `revision` and including it: the nearest matching tag, as for [`previous_release`]. `None`
-/// when the history holds no release.
+/// The latest release of a component whose release tags match `glob`: the nearest matching tag
+/// on the first-parent history of `commit`, `commit` included. [`previous_release`] of a tag is
+/// the latest release of the tag's first parent, so the changes not released yet at a commit
+/// are exactly those of the release later tagged on it. `None` when the history holds no
+/// release.
 ///
 /// # Errors
 ///
-/// `shallow-history` when the clone is shallow and no release is found, since it may be beyond
-/// the boundary; git failing.
-pub fn latest_release(git: &Git, revision: &str, glob: &str) -> Result<Option<String>, Problem> {
-    let latest = git.nearest_tag(revision, glob)?;
+/// `shallow-history` in a shallow clone and `tags-missing` in a clone without tags when no
+/// release is found, since it may be beyond the boundary or not fetched; git failing.
+pub fn latest_release(git: &Git, commit: &ObjectId, glob: &str) -> Result<Option<String>, Problem> {
+    let latest = git.nearest_tag(commit.as_str(), glob)?;
     if latest.is_none() && !git.shallow_commits()?.is_empty() {
         return Err(Problem::error(
             Code::ShallowHistory,
             format!(
-                "no release before {:?} is in this shallow clone; {FETCH_HISTORY}",
-                arz_core::untrusted_text(revision.as_bytes())
+                "no release is in the history of {commit} in this shallow clone; {FETCH_HISTORY}"
             ),
+        ));
+    }
+    if latest.is_none() && !git.has_tags()? {
+        return Err(Problem::error(
+            Code::TagsMissing,
+            "the clone has no tags, so no release can be found; fetch them with `git fetch --tags`, or set `fetch-tags: true` in actions/checkout",
         ));
     }
     Ok(latest)

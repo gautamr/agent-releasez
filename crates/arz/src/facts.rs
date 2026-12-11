@@ -198,8 +198,9 @@ impl RangeEnd {
     }
 }
 
-/// The two ends from `--from-ref` and `--to-ref`, `--release` or `--sprint` (SPEC §2.3). An
-/// explicit `--from-ref` replaces the previous release or sprint, for the first one.
+/// The two ends from `--from-ref` and `--to-ref`, `--release`, `--sprint` or `--since-release`
+/// (SPEC §2.3). An explicit `--from-ref` replaces the previous release or sprint, for the first
+/// one.
 fn range_ends(
     args: &FactsArgs,
     git: &Git,
@@ -290,7 +291,7 @@ fn range_ends(
     }
     match (given_from, args.to_ref.as_deref()) {
         (Some(from), Some(to)) => Ok((from, RangeEnd::flag(to))),
-        // clap requires both when neither --release nor --sprint is given.
+        // clap requires both when none of --release, --sprint and --since-release is given.
         _ => Err(Problem::error(
             Code::FlagInvalid,
             "give --from-ref and --to-ref, --release <tag>, --sprint <n> or --since-release",
@@ -303,10 +304,16 @@ fn range_ends(
 fn since_release(args: &FactsArgs, git: &Git, glob: &str) -> Result<(RangeEnd, RangeEnd), Problem> {
     let to = RangeEnd::flag(args.to_ref.as_deref().unwrap_or("HEAD"));
     // A to-ref that does not resolve is reported when the range is resolved, like any ref.
-    if git.resolve_commit(&to.revision)?.is_none() {
+    let Some(to_commit) = git.resolve_commit(&to.revision)? else {
         return Ok((RangeEnd::flag(&to.recorded), to));
-    }
-    let from = arz_io::range::latest_release(git, &to.revision, glob)?
+    };
+    let to = RangeEnd {
+        revision: to_commit.to_string(),
+        ..to
+    };
+    // The latest release is looked up from the resolved commit, so both ends describe one
+    // commit even if the ref moves while arz runs.
+    let from = arz_io::range::latest_release(git, &to_commit, glob)?
         .map(|latest| RangeEnd::tag(&latest, Source::Release))
         .ok_or_else(|| {
             Problem::error(

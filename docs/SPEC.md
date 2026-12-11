@@ -59,8 +59,8 @@ first version does not close a door they need.
 ### 2.1 Flags
 
 - `--from-ref` and `--to-ref`: any git revision (a tag, a branch, a commit id, `HEAD~3`). Both
-  are required for `arz facts` unless `--release` or `--sprint` (ARZ-9, §2.3) or an anchor flag
-  (ARZ-7) supplies them. arz never guesses a ref from the environment or the clock, so a ref with
+  are required for `arz facts` unless `--release`, `--sprint` (ARZ-9, §2.3), `--since-release`
+  (ARZ-26, §2.3) or an anchor flag (ARZ-7) supplies them. arz never guesses a ref from the environment or the clock, so a ref with
   `@{…}` (a reflog entry, a date, `@{upstream}`) is a usage error: it resolves differently on
   each machine.
 - `--release <tag>`: a release note's range, from the previous release to this one (ARZ-9, §2.3).
@@ -120,9 +120,10 @@ arz facts --component api --release api-v1.4.0
 ```
 
 `to` is the release tag, and `from` the nearest earlier release:
-`git describe --tags --abbrev=0 --match <tags glob> <release>^`, the closest tag matching the
-component's `tags` glob in the history before the release. git's describe walks back from the
-release's first parent and picks the tag that needs the fewest commits; when several tags match on
+`git describe --tags --first-parent --abbrev=0 --match <tags glob> <release>^`, the closest tag
+matching the component's `tags` glob on the first-parent history before the release: the main
+line, so a release tagged on a merged side branch (a hotfix) is never taken for it. describe
+picks the tag that needs the fewest commits; when several tags match on
 one commit, the newest tag object wins. Tag and commit times are inside the objects, so the
 choice is the same on every machine; a date is never an input. Both ends are recorded with `source`
 `release`. A component without a `tags` glob cannot use `--release`, and neither can a tag that
@@ -133,8 +134,10 @@ recorded with `source` `ref`. In a shallow clone with no earlier release in reac
 `--sprint` cannot be combined with each other or with `--to-ref`.
 
 A note can also be written at any time, between releases: `--since-release` runs from the
-component's latest release tag in the history of the to-ref (default `HEAD`, a release tag on the
-to-ref itself included, which gives an empty range) to the to-ref.
+component's latest release to the to-ref (default `HEAD`). The latest release is
+`git describe --tags --first-parent --abbrev=0 --match <tags glob> <to-commit>`: the same lookup
+as `--release`, from the to-commit itself, so a release tag on the to-commit gives an empty
+range.
 
 ```text
 arz facts --component api --since-release                  # api-v1.4.0 .. HEAD
@@ -144,10 +147,12 @@ arz facts --component api --since-release --to-ref main
 The from-end is recorded with `source` `release` and the tag's name, the to-end with `source`
 `ref` and the flag value (`HEAD` when it is left out). arz keeps no state between runs: the last
 release tag is where the previous note ended, so when the next release is tagged its release note
-holds the same commits as the last unreleased note, and every commit still lands in exactly one
-release note. It needs the component's `tags` glob (`flag-invalid` otherwise), cannot be combined
-with `--from-ref`, `--release` or `--sprint`, and a history with no release in it is a usage
-error that says to fetch the tags or give both refs; in a shallow clone it is `shallow-history`.
+holds the same commits as the last unreleased note at that commit (the previous release of a tag
+is by definition the latest release of its first parent), and every commit still lands in exactly
+one release note, with the hotfix limit below. It needs the component's `tags` glob
+(`flag-invalid` otherwise) and cannot be combined with `--from-ref`, `--release` or `--sprint`.
+When no release is found, a shallow clone is `shallow-history` and a clone without tags
+`tags-missing` (exit 3); otherwise it is a usage error that says to give both refs.
 
 A sprint note covers one sprint. Sprint `n` of a component ends at the commit of its last
 release in the sprint, which carries the annotated tag `sprint/<component>/<n>`:
@@ -176,9 +181,9 @@ which carries that sprint's tag, so the release ranges of a sprint follow one an
 union is the sprint range. For linear ranges the range law of [algebra.md](algebra.md) then
 makes the sprint note's commits exactly those of its release notes (property test:
 `crates/arz-io/tests/release_law.rs`). A release range is always linear, since the previous
-release is found in the tag's own history. One limit: describe walks from the release's first
-parent, so a release tagged on a side branch (a hotfix `v1.0.1` merged into `v1.1.0`) is not the
-previous release of the merge, and the hotfix's commits appear in both release notes (ARZ-25).
+release is found in the tag's own history. One limit: describe follows first parents, so a
+release tagged on a side branch (a hotfix `v1.0.1` merged into `v1.1.0`) is not the previous
+release of the merge, and the hotfix's commits appear in both release notes (ARZ-25).
 
 ## 3. Configuration
 

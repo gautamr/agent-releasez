@@ -389,8 +389,10 @@ impl Git {
         git_output::changed_paths(&output).map_err(internal)
     }
 
-    /// The nearest tag matching `glob` in the history of `revision` (git's `describe --tags
-    /// --abbrev=0 --match`), or `None` when there is none.
+    /// The nearest tag matching `glob` on the first-parent history of `revision`, the revision
+    /// included (git's `describe --tags --first-parent --abbrev=0 --match`), or `None` when there
+    /// is none. Following first parents only keeps a release tagged on a merged side branch (a
+    /// hotfix) from being taken for the main line's latest release.
     ///
     /// # Errors
     ///
@@ -399,6 +401,7 @@ impl Git {
         let args = [
             "describe",
             "--tags",
+            "--first-parent",
             "--abbrev=0",
             "--match",
             glob,
