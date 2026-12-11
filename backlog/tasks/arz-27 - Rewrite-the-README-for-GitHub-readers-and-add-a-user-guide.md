@@ -1,9 +1,11 @@
 ---
 id: ARZ-27
 title: Rewrite the README for GitHub readers and add a user guide
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@backend-engineer'
 created_date: '2026-12-11T03:10:00Z'
+updated_date: '2026-12-11T03:22:00Z'
 labels: []
 milestone: m-0
 dependencies: []

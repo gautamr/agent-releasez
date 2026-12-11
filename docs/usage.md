@@ -1,0 +1,336 @@
+# Using arz
+
+This guide shows how to use arz on your repository. [SPEC.md](SPEC.md) is the precise contract;
+where the two seem to differ, the specification wins.
+
+- [Install](#install)
+- [How arz works](#how-arz-works)
+- [Configuration](#configuration)
+- [Which changes a note covers](#which-changes-a-note-covers)
+- [Tasks and decisions from a board](#tasks-and-decisions-from-a-board)
+- [Notes and the check](#notes-and-the-check)
+- [Output and exit codes](#output-and-exit-codes)
+- [In GitHub Actions](#in-github-actions)
+- [When something goes wrong](#when-something-goes-wrong)
+
+## Install
+
+You need:
+
+- git 2.34 or newer;
+- [git-cliff](https://git-cliff.org) at exactly the version arz pins, **2.14.2**, on the `PATH`.
+  arz checks it and stops with `tool-version` otherwise, so two machines never classify commits
+  differently;
+- until 0.1.0 publishes binaries, Rust 1.100 or newer to build arz.
+
+```sh
+cargo install --git https://github.com/gautamr/agent-releasez --locked arz
+arz --version
+```
+
+From a clone of this repository, `cargo install --path crates/arz --locked` does the same. With
+[mise](https://mise.jdx.dev) you can provide git-cliff per command instead of installing it:
+`mise x git-cliff@2.14.2 -- arz facts …`.
+
+## How arz works
+
+```text
+refs ──► range ──► facts.json ──► render ──► note.md ──► check
+```
+
+1. **`arz facts`** resolves a range of commits, `from..to` as git defines it, and writes a
+   *facts file*: the commits that touch the component, the tasks they name, the decisions
+   recorded in the range, and how each end of the range was found. It is JSON with a versioned
+   schema (`arz schema` prints it).
+2. **`arz render`** writes one Markdown note per audience from the facts file, with no model.
+3. **`arz check`** reads any note (rendered, edited by a person, or written by a model) and
+   rejects every line that does not cite the facts.
+
+arz keeps no state between runs. Everything a note depends on is in git (commits, tags, the board
+files at a commit) and in the configuration, so the same refs give the same bytes on every
+machine.
+
+A **component** is a repository plus a path prefix. A single repository is one component, named
+`default` when there is no configuration. A commit belongs to a component when it changes a file
+under its path; a commit that touches two components appears in the facts of both.
+
+## Configuration
+
+arz reads `.arz.toml` at the repository root, or the file `--config <path>` names (relative to the
+root). It never looks anywhere else. Without a file, arz uses one component `default` for the
+whole repository, the audience `engineering`, and no board. An unknown key is an error that names
+it, so a typo never passes silently.
+
+```toml
+version = 1                                   # required
+
+output = "release-notes"                      # where facts and notes go (the default)
+audiences = ["engineering", "stakeholders", "operations", "integrators"]
+board = { path = "backlog" }                  # a Backlog.md board in this repository
+# board = { repository = "hub", path = "backlog" }  # a board in another repository
+cliff = "cliff.toml"                          # your git-cliff configuration, to classify commits
+pushed = "refs/remotes/origin/main"           # commits reachable from here count as pushed
+
+[components.api]
+path = "services/api"                         # path prefix; "" is the whole repository
+tags = "api-v*"                               # glob of this component's release tags
+audiences = ["engineering", "integrators"]    # overrides the top-level list
+```
+
+| Key | Meaning |
+| --- | --- |
+| `version` | the configuration format, `1` |
+| `output` | folder for facts and notes, relative to the root; created when missing |
+| `audiences` | every audience a note may be written for; default `["engineering"]` |
+| `board` | where the Backlog.md board is: `path` in this repository, or `repository` (a label) and `path` in another |
+| `cliff` | a git-cliff configuration whose commit parsers give each commit its group; its templates are not used |
+| `pushed` | the one ref whose commits are marked `pushed` rather than `committed` |
+| `components.<name>.path` | the component's path prefix |
+| `components.<name>.tags` | the glob of its release tags, needed for `--release` and `--since-release` |
+| `components.<name>.audiences` | its audiences, a subset of the top-level list |
+
+Names of components, audiences and the board repository use lowercase letters, digits and `-`.
+Paths are relative to the repository root and use `/`.
+
+The keys `openapi`, `migrations` and `hints` of a component are reserved for API contract changes
+and migration notes, which are not built yet; setting them is an error (`config-unsupported`) for
+now.
+
+## Which changes a note covers
+
+Every note covers a range from one commit to another. You choose it in one of four ways; each end
+is recorded in the facts with how it was found (`source`).
+
+### Any two points
+
+```sh
+arz facts --from-ref v1.2.0 --to-ref main
+```
+
+Any git revision works: a tag, a branch, a commit id, `HEAD~3`. Refs that depend on the local
+machine (`@{upstream}`, `main@{yesterday}`) are refused.
+
+### A release
+
+```sh
+arz facts --component api --release api-v1.4.0
+```
+
+The range runs from the previous release, the nearest earlier tag on the main line (first
+parents) that matches the component's `tags` glob, to this one. For the very first release there is no previous one: pass `--from-ref`
+with the commit it starts after.
+
+### What is not released yet, at any time
+
+```sh
+arz facts --component api --since-release              # latest release .. HEAD
+arz facts --component api --since-release --to-ref main
+```
+
+The range runs from the latest release on the main line behind the to-ref (default `HEAD`) to
+it. "Main line" means first parents: a release tagged on a hotfix branch and merged back does not
+count, so the hotfix's commits show up again here and in the next release note. Use it for a
+note in the middle of a sprint, for a pull request preview, or simply to see what is waiting. On
+a commit that is itself a release, the range is empty.
+
+Because the next release starts from the same latest release, the release note you write once
+`api-v1.5.0` is tagged holds exactly the commits of the last `--since-release` note at that
+commit, so an early note and the release note never disagree about what is in the release.
+
+### A sprint
+
+```sh
+arz facts --component api --sprint 12        # sprint/api/11 .. sprint/api/12
+```
+
+A sprint ends at the commit of its last release. Mark it with an annotated tag when the sprint
+closes, and never move it:
+
+```sh
+git tag -a sprint/api/12 -m "sprint 12" api-v1.4.0^{commit}
+git push origin sprint/api/12
+```
+
+A commit made before the close but released after it lands in the next sprint, once. The release
+notes of a sprint follow one another, so together they hold exactly the sprint note's commits. The
+first sprint needs a tag `sprint/<component>/<n-1>` on its starting commit, or `--from-ref`.
+
+### Ranges that are not a straight line
+
+- **Rollback**: the to-ref is an ancestor of the from-ref (an environment moved back). The range
+  holds no commits, and a `rollback-range` warning says how many were left behind.
+- **Diverged**: neither end is an ancestor of the other (a rebase or a force-push). arz keeps
+  git's range, records the merge base, warns with `diverged-range`, and the note says so in its
+  first line. It never quietly picks another starting point.
+
+### Pushed commits
+
+With `pushed` configured, each commit reachable from that ref is marked `pushed`, the others
+`committed`. Fetch the ref first; when it does not resolve, arz stops with `pushed-missing` and
+the fetch command, rather than calling everything merely committed.
+
+## Tasks and decisions from a board
+
+With a `board` configured, arz reads a [Backlog.md](https://github.com/MrLesk/Backlog.md) board
+through git, at the commit the range ends on, never from your working tree.
+
+- **Tasks** are the ids that the component's commit messages name, using the board's
+  `task_prefix` (from `backlog/config.yml`) in any case on word boundaries: `ARZ-12`, `arz-12`,
+  and subtasks like `ARZ-12.1`. Each task carries its title, status and Final Summary section. An
+  id the board does not have is kept with `on_board: false` and a `task-not-on-board` warning; it
+  is never invented.
+- **Decisions** are the decision files the range adds whose ids are new on the board.
+- A board file arz cannot read is left out with a `board-file-unreadable` warning.
+
+### A board in a hub repository
+
+Teams that keep one board for several repositories configure
+`board = { repository = "hub", path = "backlog" }` and pass a clone of the hub:
+
+```sh
+arz facts --release api-v1.4.0 --board-checkout ../hub [--board-ref main]
+```
+
+The board is read at `--board-ref` (default the clone's `HEAD`), and the facts record the label,
+path and commit, so the same hub commit gives the same tasks everywhere. A hub shares no history
+with your repository, so its decisions are the ones your commit messages name (`decision-7`).
+Without `--board-checkout`, arz stops with `board-missing` and the flag to pass.
+
+## Notes and the check
+
+### Rendering
+
+```sh
+arz render --facts release-notes/api/<from>..<to>/facts.json
+```
+
+writes `<audience>.md` beside the facts for each audience of the component:
+
+| Audience | The note holds |
+| --- | --- |
+| `engineering` (and any audience without a template of its own) | breaking changes, then commits by kind (Added, Changed, Deprecated, Removed, Fixed, Security, Other), every task with its status, and decisions |
+| `stakeholders` | breaking changes, the tasks worked on with their summaries, other user-facing changes no task names, and decisions |
+| `operations` | breaking changes and what to do around a deploy |
+| `integrators` | API changes for the consumers of an API |
+
+A commit's kind comes from its Conventional Commit type: `feat` Added, `fix` Fixed, `perf` and
+`refactor` Changed, `revert` Removed, `deprecate` Deprecated, `security` Security, anything else
+Other. Rendering again overwrites the notes, so edit a copy if you want to keep your changes.
+
+### Writing or editing a note yourself
+
+A note may be rewritten by a person or a model, as long as it passes `arz check`:
+
+- every line except blank lines and headings cites at least one thing from the facts, in square
+  brackets: a task `[ARZ-12]`, a decision `[decision-3]`, or a commit by at least seven hex
+  digits `[3f2a9c1]`;
+- every citation names something in the facts;
+- a line that says *deployed*, *live*, *shipped*, *released* or *rolled out* (headings included)
+  may cite only things the facts mark as deployed. Until deploy anchors arrive, nothing is
+  deployed, so say "merged" or "pushed" instead.
+
+Text in `“…”` that is exactly the escaped text of something the same line cites (a commit
+summary, a task title) is a quotation, not a claim: a rendered note quotes a commit message that
+says "deployed" without making the claim itself. `\[` writes a bracket that is not a citation.
+
+```sh
+arz check --facts release-notes/api/<from>..<to>/facts.json notes/api-1.4.0.md
+```
+
+Each rejected line is reported with its file and line, and the check exits 1:
+
+```text
+error[uncited-line]: notes/api-1.4.0.md:7: the line cites no task, decision or commit of the facts
+error[unsupported-deployed]: notes/api-1.4.0.md:9: the line says deployed (…), but not everything it cites is deployed; …
+```
+
+The check limits what a writer can invent; it does not prove that a cited item is described
+correctly. Read the note.
+
+## Output and exit codes
+
+Files are the same whatever you print. `--format` changes only what arz prints:
+
+| `--format` | Prints |
+| --- | --- |
+| `text` (default) | written paths on standard output, problems on standard error, coloured on a terminal unless `NO_COLOR` is set |
+| `json` | one JSON result on standard output: command, outcome, exit code, files written, item counts, kinds not produced, problems |
+| `github` | one GitHub workflow annotation per problem (`::error file=…,line=…::…`), then a summary line |
+
+`--result <path>` also writes the JSON result to a file, whatever the format, so one run can print
+annotations and hand its outputs to the next step.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | done; warnings may have been printed |
+| 1 | `arz check` rejected a note |
+| 2 | a usage problem: an unknown flag or ref, an invalid configuration or facts file |
+| 3 | a problem with the surroundings: shallow history, missing tags, git or git-cliff missing or at another version, a file that cannot be read or written |
+| 4 | an action a rule forbids (reserved for tagging deploys) |
+| 5 | a bug in arz; please report it |
+
+When several apply, the code is the first of 5, 2, 3, 4, 1, 0.
+
+## In GitHub Actions
+
+arz needs the history and tags of the range, so check out with `fetch-depth: 0`. A workflow that
+writes and checks the release note whenever a release tag is pushed:
+
+```yaml
+name: release-note
+on:
+  push:
+    tags: ["api-v*"]
+permissions:
+  contents: read
+jobs:
+  note:
+    runs-on: ubuntu-latest
+    steps:
+      # Pin every action to a full commit SHA in your own workflow.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install arz and the pinned git-cliff
+        run: |
+          cargo install --git https://github.com/gautamr/agent-releasez --locked arz
+          cargo install git-cliff --version 2.14.2 --locked
+      - name: Write and check the release note
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          arz facts --component api --release "$TAG" --format github --result facts.json
+          facts=$(jq -r '.written[0]' facts.json)
+          arz render --facts "$facts" --format github
+          arz check --facts "$facts" "$(dirname "$facts")"/*.md --format github
+          echo "NOTES=$(dirname "$facts")" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-note
+          path: ${{ env.NOTES }}
+```
+
+The tag reaches the script through an environment variable, never pasted into the shell line.
+For a note at any time, run the same steps on `workflow_dispatch` with
+`arz facts --component api --since-release`. With a hub board, check the hub out in an earlier
+step and pass `--board-checkout`.
+
+## When something goes wrong
+
+Every problem has a stable code and says what to do. The common ones:
+
+| Code | What happened | What to do |
+| --- | --- | --- |
+| `shallow-history` | the clone lacks history the range needs | `git fetch --unshallow --tags`, or `fetch-depth: 0` in `actions/checkout` |
+| `tags-missing` | a ref does not resolve and the clone has no tags | `git fetch --tags`, or `fetch-tags: true` |
+| `ref-not-found` | a ref does not resolve, or there is no earlier release or sprint tag | check the ref; for a first release or sprint, pass `--from-ref` |
+| `tool-missing`, `tool-version` | git or git-cliff is missing or at another version | install git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`) |
+| `flag-invalid` | a flag that does not fit, such as `--release` without a `tags` glob | follow the message |
+| `config-invalid`, `config-unsupported` | the configuration has a mistake, or a key for a feature not built yet | fix or remove the key the message names |
+| `board-missing` | a hub board without a usable `--board-checkout` | pass a clone of the hub, at the right `--board-ref` |
+| `pushed-missing` | the configured `pushed` ref is not in this clone | run the fetch command the message shows |
+| `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |
+
+Warnings (`diverged-range`, `rollback-range`, `task-not-on-board`, `decision-not-on-board`,
+`board-file-unreadable`) do not change the exit code.

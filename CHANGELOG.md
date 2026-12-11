@@ -6,6 +6,8 @@ All notable changes to this project are recorded here, in the format of
 
 ## Unreleased
 
+- A user guide, [docs/usage.md](docs/usage.md), and a README for people arriving from GitHub:
+  install, quick start, configuration, which changes a note covers, a sample note (ARZ-27).
 - `arz facts --since-release [--to-ref <ref>]` gives the changes not released yet, at any time:
   from the component's latest release tag to `HEAD` or the to-ref (ARZ-26).
 - `arz facts --release <tag>` runs from the release before the tag (the nearest earlier tag

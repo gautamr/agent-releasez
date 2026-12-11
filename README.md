@@ -1,164 +1,148 @@
 # agent-releasez
 
-agent-releasez (CLI `arz`) writes release notes that can be trusted, for a whole repository or
-for one path inside a monorepo. It gathers the facts of a ref range deterministically (commits,
-the board's tasks and decisions), renders a plain note per audience from templates, and checks
-that every line of every note cites a commit, task or decision in those facts. A language model,
-or a person, may write friendlier prose from the facts; the same check applies to it.
+**Release notes you can trust, from a git range, at any time.**
 
-Status: in development, not yet released. `arz facts --from-ref <ref> --to-ref <ref>` writes the
-facts file of schema version 1 for a component, with tasks and decisions from a Backlog.md board
-in the repository or in a hub (ARZ-2, ARZ-3, ARZ-4); `arz render` writes a note per audience from
-it and `arz check` rejects any line that cites nothing (ARZ-6); `arz schema` prints the facts'
-JSON Schema. `--release <tag>` and `--sprint <n>` give a release's or a sprint's range from tags
-(ARZ-9). That completes the first version (decision-2); the owner now uses it on real sprints
-before the rest on the board in `backlog/` is built. [docs/SPEC.md](docs/SPEC.md) is the contract.
+agent-releasez (command `arz`) collects what changed between two points in a repository (the
+commits, and the tasks and decisions from a [Backlog.md](https://github.com/MrLesk/Backlog.md)
+board), writes a plain note for each audience, and checks that every line of every note cites a
+commit, task or decision it came from. A language model or a person may rewrite the note in
+friendlier words; the same check applies to them, so nothing gets invented along the way.
 
-## What it is for
+It works on a whole repository or on one path inside a monorepo, the same way on your terminal and
+on a GitHub Actions runner.
 
-Teams that work in sprints and release during the sprint need two notes:
+> Status: early, not yet released (version 0.0.0). The commands below work today when built from
+> source; release binaries and a GitHub Action come with 0.1.0. See [CHANGELOG.md](CHANGELOG.md).
 
-| Note | Range | Command (ARZ-9) |
-| --- | --- | --- |
-| Release note, during the sprint | from the previous release to this one | `arz facts --release api-v1.4.0` |
-| Sprint note, at sprint close | from just after the previous sprint's last release to this sprint's last release | `arz facts --sprint 12` |
+## Why
 
-A sprint ends at the commit of its last release, marked by the tag `sprint/<component>/<n>`.
-Consecutive ranges add up, so a sprint note holds exactly the changes of that sprint's release
-notes: none lost, none counted twice, and a commit released after the close lands in the next
-sprint once. Details: [SPEC §2.3](docs/SPEC.md#23-releases-and-sprints).
+- **Notes at any time.** Write a note for a release, for a sprint, or for whatever has not been
+  released yet. arz keeps no state: each note covers a git range, and consecutive notes add up,
+  so no change is lost or counted twice.
+- **Every line is cited.** `arz check` rejects a line that cites nothing, a citation that names
+  nothing in the facts, and a "deployed" or "live" claim that the facts do not back. A merged
+  change is never called shipped.
+- **Ranges, not dates.** A commit made before midnight and released after lands in exactly one
+  note, because ranges come from tags, not from a calendar.
+- **Same input, same bytes.** The same refs and configuration give byte-identical facts and notes
+  everywhere; no clock, locale or environment leaks in.
+- **One note per audience.** Engineers, stakeholders, operations and API integrators each get a
+  note written for them.
 
-Each note is written per audience, chosen per component:
+arz runs [git-cliff](https://git-cliff.org) to classify commits; it does not replace it. If a
+changelog from Conventional Commits is all you need, git-cliff alone is enough.
 
-| Audience | Reads |
-| --- | --- |
-| `engineering` | commits, tasks, breaking changes and migrations, with ids |
-| `stakeholders` | plain language, by outcome, for the people the team delivers to |
-| `operations` | what to do before or after a deploy |
-| `integrators` | API changes for the consumers of an API; a mobile app component leaves it out |
+## Install
 
-The Backlog.md board may live in the code's repository or in a separate hub repository that serves
-several code repositories.
-
-## Why not just git-cliff or oasdiff
-
-arz runs both; it does not replace them. git-cliff turns commits into a changelog, and oasdiff
-lists API changes. arz adds what neither does:
-
-- **Ranges from releases and sprints**, and later from deploys, with rollbacks and rebased ranges
-  reported instead of guessed.
-- **One set of facts from several sources**: commits, the board's tasks with their final
-  summaries, decisions, and later migrations, API changes and action hints.
-- **A citation check**: `arz check` rejects any line that cites nothing in the facts, and any
-  "deployed" claim that a confirmed deploy does not back. It limits what a writer can invent; it
-  does not prove that a cited item is described correctly.
-- **Committed, pushed and deployed kept apart**, so a merged change is never called shipped.
-
-For a changelog from Conventional Commits alone, git-cliff is enough.
-
-## How it works
-
-```text
-          deterministic core, no model                      optional
- refs ──► range ──► facts.json ──► render ──► note ──► check ◄── write (model or person)
-                    (versioned                                   reads facts.json only
-                     schema)
-```
-
-- **The core decides, with no model.** Range resolution, fact assembly, rendering and the
-  citation check are pure functions over plain values (`crates/arz-core`). Git, the board, the
-  pinned tools and the file system are thin adapters (`crates/arz-io`). The binary wires them
-  (`crates/arz`).
-- **Same refs, same bytes.** Two runs on the same refs and configuration give identical facts and
-  notes, on a terminal and on a GitHub Actions runner.
-- **Ref ranges, not date windows.** A commit made before midnight and released after would land
-  in the wrong note, or in two. arz anchors on commits: release tags, sprint tags, and later deploy
-  tags, an endpoint that reports the running commit, or an uploaded store build.
-- **A single repository is a monorepo with one component** and an empty path prefix.
-
-## The first version
-
-Built first (decision-2): ARZ-2 (range and commits), ARZ-3 (the facts file), ARZ-4 (tasks and
-decisions from the board, in this repository or a hub), ARZ-6 (notes from templates and the
-citation check) and ARZ-9 (release and sprint ranges). The owner then uses it on real sprints
-and compares its notes with plain git-cliff output before the rest is built: API contract
-changes (ARZ-5), deploy anchors (ARZ-7), the writer prompt and model engines (ARZ-8, ARZ-12,
-ARZ-13), CI with release binaries (ARZ-10) and the GitHub Action (ARZ-14).
-
-In the first version a coding agent can already write the `stakeholders` note from the facts and
-pass it through `arz check`.
-
-## Built on
-
-| Tool | Used for |
-| --- | --- |
-| git | which commits are in a range, what each changed, the board's files at a commit |
-| [git-cliff](https://git-cliff.org) | the group of each commit, from the repository's own commit parsers or arz's default |
-| [oasdiff](https://github.com/oasdiff/oasdiff) | API contract changes between two refs, each marked breaking or not (ARZ-5) |
-
-All run as separate programs with a cleared environment, pinned through mise (`mise.toml`), and
-arz checks their versions. arz does not link git-cliff's library (decision-1, evidence in
-[docs/research.md](docs/research.md#git-cliff)).
-
-## On a terminal and in GitHub Actions
-
-arz behaves the same in both places: one binary, the same commands and flags, byte-identical files
-for the same refs. It never asks a question, its exit codes are stable, and it fails with the fix
-when a CI checkout is too shallow for the range. The GitHub Action (ARZ-14, after the first
-version) installs a pinned, verified arz, fetches the history the range needs, and passes the
-results to the workflow. [SPEC §7](docs/SPEC.md#7-on-a-terminal-and-in-github-actions) holds the
-rules.
-
-## The writing step
-
-| Mode | Who writes | Credentials |
-| --- | --- | --- |
-| 1. Skill-driven | A coding agent runs `arz facts`, writes, and runs `arz check` | The agent's own login; arz holds none |
-| 2. `arz write --engine claude-cli` (ARZ-12) | arz pipes the facts to headless `claude -p` | Whatever Claude Code is signed in with |
-| 3. `arz write --engine api` (ARZ-13) | arz calls the Anthropic Messages API | `ANTHROPIC_API_KEY`, from a secret on a runner |
-
-arz never reads another tool's stored login. Every mode uses the same facts file and the same
-check, so changing the engine changes cost and convenience, not trust. With no model at all,
-`arz render` still produces a note.
-
-## Development
-
-Tools are pinned through mise. `mise install`, then:
-
-| Purpose | Command |
-| --- | --- |
-| Format check and clippy with `-D warnings` | `mise run lint` |
-| Unit, law, doc and command tests | `mise run test` |
-| The full local set: check, doc, MSRV, deny, audit | `mise run rust:ci` |
-| Release binary | `mise run rust:build` |
-
-There are no release binaries before 0.1.0 (ARZ-10). To try arz from source, build it and run it
-inside the repository you want to read, with the pinned git-cliff on the `PATH`
-(`mise which git-cliff` shows where it is):
+arz needs git 2.34 or newer and [git-cliff](https://git-cliff.org) **2.14.2** on the `PATH` (arz
+checks the version). Until 0.1.0 ships binaries, build it with Rust 1.100 or newer:
 
 ```sh
-mise run rust:build
-cd /path/to/your/repository
-/path/to/agent-releasez/target/release/arz facts --from-ref v1.0.0 --to-ref v1.1.0
-# writes release-notes/default/<from12>..<to12>/facts.json and prints its path
+cargo install --git https://github.com/gautamr/agent-releasez --locked arz
 ```
 
-With no `.arz.toml` the whole repository is one component named `default`; SPEC §3 describes the
-configuration for a monorepo.
+With [mise](https://mise.jdx.dev), `mise x git-cliff@2.14.2 -- arz …` runs arz with the pinned
+git-cliff without installing it globally.
 
-`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mcp.json` and `layer.lock` are agent configuration
-generated by `alz` (agent-layerz) from `.layer/` and a public personal
-layer; some of its skills serve other kinds of project. Change `.layer/` and run
-`mise run alz:build`, never the generated files.
+## Quick start
 
-The coding standard is agent-layerz's: a pure core with effects at the edges enforced by
-`clippy.toml`, strict lints, typed errors, no `HashMap` in anything printed, and every structure
-that combines values tested against its laws ([docs/algebra.md](docs/algebra.md)).
+Run these inside the repository you want notes for.
+
+```sh
+# 1. Gather the facts of a range: commits, tasks and decisions.
+arz facts --from-ref v1.2.0 --to-ref v1.3.0
+# prints release-notes/default/<from>..<to>/facts.json
+
+# 2. Write a note per audience beside the facts, with no model.
+arz render --facts release-notes/default/<from>..<to>/facts.json
+
+# 3. Check a note, after you, a teammate or a model edited it.
+arz check --facts release-notes/default/<from>..<to>/facts.json \
+  release-notes/default/<from>..<to>/engineering.md
+```
+
+Without a configuration file the whole repository is one component, `default`, with one audience,
+`engineering`.
+
+## Which changes a note covers
+
+| You want | Command |
+| --- | --- |
+| A release note: what changed since the previous release | `arz facts --release api-v1.4.0` |
+| A note right now: what is not released yet | `arz facts --since-release` |
+| A sprint note at sprint close | `arz facts --sprint 12` |
+| Any two points | `arz facts --from-ref <ref> --to-ref <ref>` |
+
+Releases are your tags (`tags = "api-v*"` in the configuration). A sprint ends at its last
+release, marked with an annotated tag `sprint/<component>/<n>`. Because `--since-release` starts
+at the latest release, the note you write today and the release note you write when you tag the
+release cover the same commits. [docs/usage.md](docs/usage.md#which-changes-a-note-covers) has
+the details.
+
+## Configuration
+
+An optional `.arz.toml` at the repository root:
+
+```toml
+version = 1
+audiences = ["engineering", "stakeholders", "operations"]
+board = { path = "backlog" }          # a Backlog.md board in this repository
+# board = { repository = "hub", path = "backlog" }   # or in a separate hub repository
+pushed = "refs/remotes/origin/main"   # commits reachable from here count as pushed
+
+[components.api]
+path = "services/api"                 # "" for the whole repository
+tags = "api-v*"                       # this component's release tags
+
+[components.web]
+path = "apps/web"
+tags = "web-v*"
+audiences = ["engineering", "stakeholders"]
+```
+
+Every key is described in [docs/usage.md](docs/usage.md#configuration).
+
+## What a note looks like
+
+A stakeholders note, as `arz render` writes it (ids shortened here):
+
+```markdown
+# Release note for stakeholders
+
+Component “api” from “api-v1.3.0” [3f2a9c1] to “api-v1.4.0” [8b1d0e7].
+
+## Work
+- [ARZ-12] “Let customers export invoices as CSV”, “Done”: “Export is on the invoices page.”
+- [ARZ-15] “Faster search”, “In Progress”
+
+## Other changes
+- Fixed: “rounding of totals in the summary” [5c7e2a0]
+```
+
+Text taken from the repository is quoted and escaped, so a commit message cannot add a heading, a
+link or a citation of its own. Every line cites a commit `[5c7e2a0]`, a task `[ARZ-12]` or a
+decision `[decision-3]` from the facts.
+
+## On GitHub Actions
+
+arz behaves the same on a runner as on a terminal: never interactive, stable exit codes, and a
+clear fix when a checkout is too shallow for the range. `--format github` prints problems as
+workflow annotations, and `--result <file>` writes a JSON result for later steps. See
+[docs/usage.md](docs/usage.md#in-github-actions) for a workflow.
+
+## Documentation
+
+- [docs/usage.md](docs/usage.md): the user guide (configuration, boards, ranges, the check,
+  output and exit codes, CI).
+- [docs/SPEC.md](docs/SPEC.md): the specification, the contract the tests are written from.
+- [docs/algebra.md](docs/algebra.md): why consecutive notes add up, and the laws that are tested.
+- [docs/research.md](docs/research.md): the evidence behind the design choices.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately as
-[SECURITY.md](SECURITY.md) describes, never in a public issue. Everyone taking part follows the
+Contributions are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup (tools are pinned
+through mise), the checks and how work is tracked. Report security problems privately, as
+[SECURITY.md](SECURITY.md) describes. Everyone taking part follows the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
