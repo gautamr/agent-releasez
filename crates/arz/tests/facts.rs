@@ -1364,4 +1364,119 @@ mod tests {
             assert_eq!(by_core, by_git, "{glob}");
         }
     }
+
+    fn commit_empty(repo: &Path, message: &str) {
+        git(
+            repo,
+            &[
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@t.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                message,
+            ],
+        );
+    }
+
+    // ARZ-26 AC #1, #2 and #4: --since-release runs from the latest release to HEAD (or the
+    // to-ref) at any time; on a release it is empty, and the next release covers the same
+    // commits.
+    #[test]
+    fn since_release_gives_the_unreleased_changes_at_any_time() {
+        let (_dir, repo) = fixture("sprints");
+        let (output, facts) = app_facts(&repo, &["--since-release"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let facts = facts.unwrap();
+        assert_eq!(facts["range"]["from"]["ref"], "app-v1.3.0");
+        assert_eq!(facts["range"]["from"]["source"], "release");
+        assert_eq!(facts["range"]["to"]["ref"], "HEAD");
+        assert_eq!(facts["range"]["to"]["source"], "ref");
+        assert_eq!(summaries(&facts), Vec::<String>::new(), "HEAD is a release");
+
+        commit_empty(&repo, "feat: e after the release");
+        commit_empty(&repo, "fix: f after the release");
+        let (output, facts) = app_facts(&repo, &["--since-release"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        // Both commits may share a second, and then their order follows the commit id.
+        let unreleased: BTreeSet<String> = summaries(&facts.unwrap()).into_iter().collect();
+        assert_eq!(
+            unreleased,
+            BTreeSet::from([
+                "e after the release".to_owned(),
+                "f after the release".to_owned()
+            ])
+        );
+
+        git(&repo, &["tag", "app-v1.4.0"]);
+        let (output, facts) = app_facts(&repo, &["--release", "app-v1.4.0"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(
+            summaries(&facts.unwrap())
+                .into_iter()
+                .collect::<BTreeSet<_>>(),
+            unreleased
+        );
+
+        let (output, facts) = app_facts(&repo, &["--since-release", "--to-ref", "side"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let facts = facts.unwrap();
+        assert_eq!(facts["range"]["from"]["ref"], "app-v1.2.0");
+        assert_eq!(facts["range"]["to"]["ref"], "side");
+        assert_eq!(summaries(&facts), ["d on a side branch"]);
+    }
+
+    // ARZ-26 AC #3.
+    #[test]
+    fn since_release_mistakes_say_what_to_do() {
+        let (dir, repo) = fixture("sprints");
+        let (output, _) = app_facts(&repo, &["--since-release", "--from-ref", "app-v1.0.0"]);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "clap refuses --from-ref with it"
+        );
+
+        let url = format!("file://{}", repo.display());
+        let shallow = dir.path().join("shallow");
+        git(
+            dir.path(),
+            &[
+                "clone",
+                "-q",
+                "--depth",
+                "1",
+                &url,
+                shallow.to_str().unwrap(),
+            ],
+        );
+        let (output, _) = app_facts(&shallow, &["--since-release"]);
+        assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("error[shallow-history]"),
+            "{}",
+            stderr(&output)
+        );
+
+        with_config(&repo, "version = 1\n[components.app]\ntags = \"none-v*\"\n");
+        let (output, _) = app_facts(&repo, &["--since-release"]);
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("no release matching \"none-v*\""),
+            "{}",
+            stderr(&output)
+        );
+
+        let (_single_dir, single) = fixture("single");
+        let output = arz(&single).arg("--since-release").output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(
+            stderr(&output).contains("--since-release needs the component's release tags"),
+            "{}",
+            stderr(&output)
+        );
+    }
 }

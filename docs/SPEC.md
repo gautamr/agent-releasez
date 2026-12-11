@@ -66,6 +66,8 @@ first version does not close a door they need.
 - `--release <tag>`: a release note's range, from the previous release to this one (ARZ-9, §2.3).
 - `--sprint <n>`: a sprint note's range, from the tag of sprint `n − 1` to the tag of sprint `n`
   (ARZ-9, §2.3).
+- `--since-release`: the changes not released yet, at any time: from the latest release in the
+  history of `--to-ref` (default `HEAD`) to it (ARZ-26, §2.3).
 - `--component <name>`: a component from the configuration. It may be omitted only when the
   configuration has exactly one component; otherwise its absence is a usage error that lists the
   names.
@@ -129,6 +131,23 @@ usage error that says to pass `--from-ref`, which then replaces the previous rel
 recorded with `source` `ref`. In a shallow clone with no earlier release in reach, arz exits 3 with
 `shallow-history` instead, since the earlier release may lie beyond the boundary. `--release` and
 `--sprint` cannot be combined with each other or with `--to-ref`.
+
+A note can also be written at any time, between releases: `--since-release` runs from the
+component's latest release tag in the history of the to-ref (default `HEAD`, a release tag on the
+to-ref itself included, which gives an empty range) to the to-ref.
+
+```text
+arz facts --component api --since-release                  # api-v1.4.0 .. HEAD
+arz facts --component api --since-release --to-ref main
+```
+
+The from-end is recorded with `source` `release` and the tag's name, the to-end with `source`
+`ref` and the flag value (`HEAD` when it is left out). arz keeps no state between runs: the last
+release tag is where the previous note ended, so when the next release is tagged its release note
+holds the same commits as the last unreleased note, and every commit still lands in exactly one
+release note. It needs the component's `tags` glob (`flag-invalid` otherwise), cannot be combined
+with `--from-ref`, `--release` or `--sprint`, and a history with no release in it is a usage
+error that says to fetch the tags or give both refs; in a shallow clone it is `shallow-history`.
 
 A sprint note covers one sprint. Sprint `n` of a component ends at the commit of its last
 release in the sprint, which carries the annotated tag `sprint/<component>/<n>`:

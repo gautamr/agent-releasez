@@ -21,11 +21,16 @@ use crate::output::OutputArgs;
 pub(crate) struct FactsArgs {
     /// The start of the range (excluded), as any git revision; with --release or --sprint, it
     /// replaces the previous release or sprint (for the first one).
-    #[arg(long, required_unless_present_any = ["release", "sprint"])]
+    #[arg(long, required_unless_present_any = ["release", "sprint", "since_release"])]
     from_ref: Option<String>,
-    /// The end of the range (included), as any git revision.
-    #[arg(long, required_unless_present_any = ["release", "sprint"], conflicts_with_all = ["release", "sprint"])]
+    /// The end of the range (included), as any git revision; with --since-release, HEAD when
+    /// left out.
+    #[arg(long, required_unless_present_any = ["release", "sprint", "since_release"], conflicts_with_all = ["release", "sprint"])]
     to_ref: Option<String>,
+    /// The changes not released yet, at any time: the range runs from the latest release tag
+    /// (matching the component's tags glob) in the to-ref's history to the to-ref.
+    #[arg(long, conflicts_with_all = ["release", "sprint", "from_ref"])]
+    since_release: bool,
     /// A release tag of the component: the range runs from the release before it (the nearest
     /// earlier tag matching the component's tags glob) to it.
     #[arg(long, value_name = "TAG", conflicts_with = "sprint")]
@@ -202,15 +207,21 @@ fn range_ends(
     component: &Component,
 ) -> Result<(RangeEnd, RangeEnd), Problem> {
     let given_from = args.from_ref.as_deref().map(RangeEnd::flag);
-    if let Some(tag) = args.release.as_deref() {
-        let glob = component.tags.as_deref().ok_or_else(|| {
+    let release_glob = |flag: &str| {
+        component.tags.as_deref().ok_or_else(|| {
             Problem::error(
                 Code::FlagInvalid,
                 format!(
-                    "--release needs the component's release tags: set components.{component_name}.tags to their glob, such as \"{component_name}-v*\""
+                    "{flag} needs the component's release tags: set components.{component_name}.tags to their glob, such as \"{component_name}-v*\""
                 ),
             )
-        })?;
+        })
+    };
+    if args.since_release {
+        return since_release(args, git, release_glob("--since-release")?);
+    }
+    if let Some(tag) = args.release.as_deref() {
+        let glob = release_glob("--release")?;
         // A usage problem, found before git is asked anything (SPEC §7.1).
         if !arz_core::tag_glob::matches(glob, tag) {
             return Err(Problem::error(
@@ -282,9 +293,31 @@ fn range_ends(
         // clap requires both when neither --release nor --sprint is given.
         _ => Err(Problem::error(
             Code::FlagInvalid,
-            "give --from-ref and --to-ref, --release <tag> or --sprint <n>",
+            "give --from-ref and --to-ref, --release <tag>, --sprint <n> or --since-release",
         )),
     }
+}
+
+/// The ends of `--since-release`: the latest release in the to-ref's history (default `HEAD`)
+/// to the to-ref.
+fn since_release(args: &FactsArgs, git: &Git, glob: &str) -> Result<(RangeEnd, RangeEnd), Problem> {
+    let to = RangeEnd::flag(args.to_ref.as_deref().unwrap_or("HEAD"));
+    // A to-ref that does not resolve is reported when the range is resolved, like any ref.
+    if git.resolve_commit(&to.revision)?.is_none() {
+        return Ok((RangeEnd::flag(&to.recorded), to));
+    }
+    let from = arz_io::range::latest_release(git, &to.revision, glob)?
+        .map(|latest| RangeEnd::tag(&latest, Source::Release))
+        .ok_or_else(|| {
+            Problem::error(
+                Code::RefNotFound,
+                format!(
+                    "no release matching {glob:?} is in the history of {:?} in this clone; fetch tags with `git fetch --tags` if there are any, otherwise use --from-ref and --to-ref",
+                    arz_core::untrusted_text(to.recorded.as_bytes())
+                ),
+            )
+        })?;
+    Ok((from, to))
 }
 
 /// `--board-checkout` and `--board-ref` name where a board in another repository is checked

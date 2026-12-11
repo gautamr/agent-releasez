@@ -6,6 +6,8 @@ All notable changes to this project are recorded here, in the format of
 
 ## Unreleased
 
+- `arz facts --since-release [--to-ref <ref>]` gives the changes not released yet, at any time:
+  from the component's latest release tag to `HEAD` or the to-ref (ARZ-26).
 - `arz facts --release <tag>` runs from the release before the tag (the nearest earlier tag
   matching the component's `tags` glob), and `arz facts --sprint <n>` from tag
   `sprint/<component>/<n-1>` to `sprint/<component>/<n>`; both record `source` `release` or

@@ -148,6 +148,28 @@ pub fn previous_release(git: &Git, tag: &str, glob: &str) -> Result<Option<Strin
     Ok(previous)
 }
 
+/// The latest release of a component whose release tags match `glob`, in the history of
+/// `revision` and including it: the nearest matching tag, as for [`previous_release`]. `None`
+/// when the history holds no release.
+///
+/// # Errors
+///
+/// `shallow-history` when the clone is shallow and no release is found, since it may be beyond
+/// the boundary; git failing.
+pub fn latest_release(git: &Git, revision: &str, glob: &str) -> Result<Option<String>, Problem> {
+    let latest = git.nearest_tag(revision, glob)?;
+    if latest.is_none() && !git.shallow_commits()?.is_empty() {
+        return Err(Problem::error(
+            Code::ShallowHistory,
+            format!(
+                "no release before {:?} is in this shallow clone; {FETCH_HISTORY}",
+                arz_core::untrusted_text(revision.as_bytes())
+            ),
+        ));
+    }
+    Ok(latest)
+}
+
 const FETCH_HISTORY: &str = "fetch it with `git fetch --unshallow --tags`, or check out with `fetch-depth: 0` in actions/checkout";
 
 fn end(git: &Git, reference: &str, shallow: &BTreeSet<ObjectId>) -> Result<ObjectId, Problem> {
