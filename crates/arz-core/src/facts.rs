@@ -309,7 +309,7 @@ pub enum Level {
 /// An API contract change between the two refs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ContractItem {
-    /// The oasdiff rule id.
+    /// The oasdiff rule id, or arz's `spec-added` or `spec-removed`.
     pub id: String,
     /// `breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`.
     pub impact: Impact,
@@ -317,10 +317,14 @@ pub struct ContractItem {
     pub level: Level,
     /// The operation, for example `GET /v1/items`, or null.
     pub operation: Option<String>,
-    /// oasdiff's text.
+    /// oasdiff's text, or arz's for an added or removed spec.
     pub text: String,
     /// The commits of the range that changed the file, in byte order.
     pub commits: Vec<ObjectId>,
+    /// The spec the change came from: the file stem of its `OpenAPI` file. Absent from facts
+    /// written before arz compared several files per component.
+    #[serde(default)]
+    pub spec: Option<String>,
 }
 
 /// What consumers must do, from a path hint.

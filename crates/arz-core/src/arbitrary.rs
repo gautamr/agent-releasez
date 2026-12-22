@@ -154,15 +154,17 @@ fn contract() -> impl Strategy<Value = ContractItem> {
         prop::option::of(text()),
         text(),
         prop::collection::vec(object_id(), 0..3),
+        prop::option::of(small_text()),
     )
         .prop_map(
-            |(id, impact, level, operation, text, commits)| ContractItem {
+            |(id, impact, level, operation, text, commits, spec)| ContractItem {
                 id,
                 impact,
                 level,
                 operation,
                 text,
                 commits: sorted(commits),
+                spec,
             },
         )
 }

@@ -7,12 +7,12 @@
   "range": {
     "from": {
       "ref": "v1.0.0",
-      "commit": "589a70a77bcd61182d7023f3e0b5c79cdaeacb35",
+      "commit": "5384bd25b304cd258f22c7648fac6a260011e3fb",
       "source": "ref"
     },
     "to": {
       "ref": "v1.1.0",
-      "commit": "0075bc910202782270eacbfd2877d82f59d01c50",
+      "commit": "86f87a7c133435dc544ca22e9e8c2fce4f3fc4e0",
       "source": "ref"
     },
     "shape": "linear",
@@ -23,7 +23,7 @@
   },
   "config": {
     "path": ".arz.toml",
-    "blob": "707d6c85704d13eee0d217ec4e9e100c8adbf440"
+    "blob": "80a9228857a985652f0a0a43accf486abe03151d"
   },
   "cliff": {
     "path": null,
@@ -39,7 +39,7 @@
       "status": "produced",
       "items": [
         {
-          "id": "db7388d06db9349d59939d97c7696d4cf15f223c",
+          "id": "5609eb97723aa64d22afb7362774b993515edf6a",
           "committed_at": "2026-01-01T03:00:00Z",
           "type": "feat",
           "scope": "api",
@@ -51,7 +51,7 @@
           "delivery": "committed"
         },
         {
-          "id": "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
+          "id": "3e91dd305f5f01dd298b627eafa98cda1dc1d9de",
           "committed_at": "2026-01-01T04:00:00Z",
           "type": "feat",
           "scope": "api",
@@ -63,7 +63,7 @@
           "delivery": "committed"
         },
         {
-          "id": "72d29fedf9723028f0af56d432b9a395f46f7db6",
+          "id": "9945d9b2093d5689157f7a3005648ef9de2750ce",
           "committed_at": "2026-01-01T05:00:00Z",
           "type": "refactor",
           "scope": "api",
@@ -75,7 +75,7 @@
           "delivery": "committed"
         },
         {
-          "id": "1ad751bb273311ae3345d30c383c694940fbdfc2",
+          "id": "875118c179abf55441dad50dfeb7cbc3252ff73a",
           "committed_at": "2026-01-01T06:00:00Z",
           "type": "feat",
           "scope": "api",
@@ -87,8 +87,20 @@
           "delivery": "committed"
         },
         {
-          "id": "6437194859d42b4e01577ea04e0f12da9312e16d",
+          "id": "ff2c85e39de86431c548f1529ff6af729ba9f6a1",
           "committed_at": "2026-01-01T07:00:00Z",
+          "type": "feat",
+          "scope": "admin",
+          "breaking": false,
+          "summary": "add POST /admin/users",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "979d07a11282a18763816fbba6c50ac6093f2766",
+          "committed_at": "2026-01-01T08:00:00Z",
           "type": "feat",
           "scope": "db",
           "breaking": false,
@@ -99,8 +111,8 @@
           "delivery": "committed"
         },
         {
-          "id": "8cfabd618c08ffa497f83d435a673b1c5d20a473",
-          "committed_at": "2026-01-01T08:00:00Z",
+          "id": "cfa1216ebe6f3ca35e43affa0422bb43371f3017",
+          "committed_at": "2026-01-01T09:00:00Z",
           "type": "feat",
           "scope": "config",
           "breaking": false,
@@ -111,8 +123,8 @@
           "delivery": "committed"
         },
         {
-          "id": "0075bc910202782270eacbfd2877d82f59d01c50",
-          "committed_at": "2026-01-01T09:00:00Z",
+          "id": "86f87a7c133435dc544ca22e9e8c2fce4f3fc4e0",
+          "committed_at": "2026-01-01T10:00:00Z",
           "type": "docs",
           "scope": null,
           "breaking": false,
@@ -139,7 +151,7 @@
       "items": [
         {
           "path": "db/migrations/0002_items.sql",
-          "commit": "6437194859d42b4e01577ea04e0f12da9312e16d"
+          "commit": "979d07a11282a18763816fbba6c50ac6093f2766"
         }
       ]
     },
@@ -153,10 +165,11 @@
           "operation": "GET /v1/items",
           "text": "deleted the `query` request parameter `legacy`",
           "commits": [
-            "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
-            "72d29fedf9723028f0af56d432b9a395f46f7db6",
-            "db7388d06db9349d59939d97c7696d4cf15f223c"
-          ]
+            "3e91dd305f5f01dd298b627eafa98cda1dc1d9de",
+            "5609eb97723aa64d22afb7362774b993515edf6a",
+            "9945d9b2093d5689157f7a3005648ef9de2750ce"
+          ],
+          "spec": "openapi"
         },
         {
           "id": "response-optional-property-added",
@@ -165,8 +178,9 @@
           "operation": "GET /v1/items",
           "text": "added the optional property `name` to the response with the `200` status",
           "commits": [
-            "1ad751bb273311ae3345d30c383c694940fbdfc2"
-          ]
+            "875118c179abf55441dad50dfeb7cbc3252ff73a"
+          ],
+          "spec": "openapi"
         },
         {
           "id": "api-path-removed-without-deprecation",
@@ -175,10 +189,22 @@
           "operation": "GET /v1/old",
           "text": "API path removed without deprecation",
           "commits": [
-            "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
-            "72d29fedf9723028f0af56d432b9a395f46f7db6",
-            "db7388d06db9349d59939d97c7696d4cf15f223c"
-          ]
+            "3e91dd305f5f01dd298b627eafa98cda1dc1d9de",
+            "5609eb97723aa64d22afb7362774b993515edf6a",
+            "9945d9b2093d5689157f7a3005648ef9de2750ce"
+          ],
+          "spec": "openapi"
+        },
+        {
+          "id": "endpoint-added",
+          "impact": "compatible",
+          "level": "info",
+          "operation": "POST /admin/users",
+          "text": "endpoint added",
+          "commits": [
+            "ff2c85e39de86431c548f1529ff6af729ba9f6a1"
+          ],
+          "spec": "admin"
         },
         {
           "id": "endpoint-added",
@@ -187,10 +213,11 @@
           "operation": "POST /v1/items",
           "text": "endpoint added",
           "commits": [
-            "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
-            "72d29fedf9723028f0af56d432b9a395f46f7db6",
-            "db7388d06db9349d59939d97c7696d4cf15f223c"
-          ]
+            "3e91dd305f5f01dd298b627eafa98cda1dc1d9de",
+            "5609eb97723aa64d22afb7362774b993515edf6a",
+            "9945d9b2093d5689157f7a3005648ef9de2750ce"
+          ],
+          "spec": "openapi"
         }
       ]
     },
@@ -207,7 +234,7 @@
             "config/app.toml"
           ],
           "commits": [
-            "8cfabd618c08ffa497f83d435a673b1c5d20a473"
+            "cfa1216ebe6f3ca35e43affa0422bb43371f3017"
           ]
         },
         {
@@ -222,9 +249,9 @@
             "api/openapi.yaml"
           ],
           "commits": [
-            "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
-            "72d29fedf9723028f0af56d432b9a395f46f7db6",
-            "db7388d06db9349d59939d97c7696d4cf15f223c"
+            "3e91dd305f5f01dd298b627eafa98cda1dc1d9de",
+            "5609eb97723aa64d22afb7362774b993515edf6a",
+            "9945d9b2093d5689157f7a3005648ef9de2750ce"
           ]
         },
         {
@@ -239,7 +266,7 @@
             "db/migrations/0002_items.sql"
           ],
           "commits": [
-            "6437194859d42b4e01577ea04e0f12da9312e16d"
+            "979d07a11282a18763816fbba6c50ac6093f2766"
           ]
         }
       ]

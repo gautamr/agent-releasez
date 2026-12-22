@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::ObjectId;
 use crate::component::CommitSet;
 use crate::config::Component;
-use crate::contract::Impact;
+use crate::contract::{Impact, spec_name};
 use crate::facts::{ConsumerItem, ContractItem, MigrationItem};
 use crate::path_glob;
 use crate::text::{clean, untrusted_text};
@@ -84,21 +84,29 @@ pub fn consumer_items(
         .iter()
         .filter(|change| change.impact == Impact::Breaking)
         .collect();
-    let contract_hint = component
-        .openapi
-        .as_ref()
-        .filter(|_| !breaking.is_empty())
-        .map(|openapi| ConsumerItem {
-            hint: CONTRACT_HINT.to_owned(),
-            action: CONTRACT_ACTION.to_owned(),
-            audiences: component.audiences.clone(),
-            paths: vec![openapi.clone()],
-            commits: sorted(
+    // The files whose spec has a breaking change, in byte order.
+    let breaking_files: Vec<String> = sorted(
+        component
+            .openapi
+            .iter()
+            .filter(|openapi| {
                 breaking
                     .iter()
-                    .flat_map(|change| change.commits.iter().cloned()),
-            ),
-        });
+                    .any(|change| change.spec.as_deref() == Some(spec_name(openapi)))
+            })
+            .map(|openapi| clean(openapi)),
+    );
+    let contract_hint = (!breaking_files.is_empty()).then(|| ConsumerItem {
+        hint: CONTRACT_HINT.to_owned(),
+        action: CONTRACT_ACTION.to_owned(),
+        audiences: component.audiences.clone(),
+        paths: breaking_files,
+        commits: sorted(
+            breaking
+                .iter()
+                .flat_map(|change| change.commits.iter().cloned()),
+        ),
+    });
     let migrations_hint = (!migrations.is_empty()).then(|| ConsumerItem {
         hint: MIGRATIONS_HINT.to_owned(),
         action: MIGRATIONS_ACTION.to_owned(),
@@ -160,7 +168,7 @@ mod tests {
         let mut component =
             Component::whole(vec!["engineering".to_owned(), "operations".to_owned()]);
         component.hints = hints;
-        component.openapi = openapi.map(str::to_owned);
+        component.openapi = openapi.map(str::to_owned).into_iter().collect();
         component
     }
 
@@ -184,6 +192,7 @@ mod tests {
             operation: None,
             text: "t".to_owned(),
             commits: commits.iter().map(|hex| id(hex)).collect(),
+            spec: Some("openapi".to_owned()),
         }
     }
 
@@ -278,6 +287,27 @@ mod tests {
         assert_eq!(items[0].paths, ["api/openapi.yaml"]);
         assert_eq!(items[0].commits, [id(B), id(C)]);
         assert_eq!(items[0].audiences, ["engineering", "operations"]);
+    }
+
+    // ARZ-28: the contract hint lists only the files whose spec has a breaking change.
+    #[test]
+    fn the_contract_hint_lists_the_specs_with_breaking_changes() {
+        let mut component = component(Vec::new(), None);
+        component.openapi = vec!["api/public.yaml".to_owned(), "api/admin.json".to_owned()];
+        let in_spec = |spec: &str, impact| ContractItem {
+            spec: Some(spec.to_owned()),
+            ..change(impact, &[A])
+        };
+        let items = consumer_items(
+            &component,
+            &CommitSet::new(),
+            &[
+                in_spec("admin", Impact::Breaking),
+                in_spec("public", Impact::Compatible),
+            ],
+            &[],
+        );
+        assert_eq!(items[0].paths, ["api/admin.json"]);
     }
 
     #[test]
