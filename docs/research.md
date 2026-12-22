@@ -153,9 +153,10 @@ All accessed 2026-12-04.
   v1.41.0 documents and `oasdiff changelog --help` lists on 1.38.0, checked 2026-12-22: a URL
   `$ref` then fails with exit 123 while a relative `$ref` to another file at the same git
   revision still resolves), so an untrusted contract cannot make oasdiff fetch a URL; `ERR` and `WARN` map to `Impact::Breaking` (a change that may break is
-  reported as breaking) and `INFO` to `Compatible`, and the facts keep oasdiff's `level`. A failure
-  to load a spec at one ref is `no-openapi-file` when the file is absent there and exit 3
-  otherwise.
+  reported as breaking) and `INFO` to `Compatible`, and the facts keep oasdiff's `level`. Since
+  ARZ-28 a file absent at one ref is a `spec-added` or `spec-removed` item, the kind is
+  `no-openapi-file` only when no configured file is at either ref, and a file present but not
+  loadable is exit 3, naming the ref.
 - Checked on 1.38.0 (ARZ-5, 2026-12-22): without `--config`, oasdiff reads a `.oasdiff.yaml` from
   the working directory (a repository's file asking for `format: text` changed the output), so
   arz passes `--config` with an empty file. The JSON levels are numbers: `3` for `ERR`, `2` for

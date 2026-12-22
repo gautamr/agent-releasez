@@ -401,7 +401,7 @@ impl<'a> Note<'a> {
             Availability::Unavailable {
                 reason: Reason::NoOpenapiFile,
             } => self.nothing(
-                "The OpenAPI file is missing at one of the two ends, so the contract is not compared",
+                "No configured OpenAPI file is at either end, so the contract is not compared",
             ),
         };
         let body = [
