@@ -3,11 +3,11 @@ id: ARZ-28
 title: >-
   Accept more than one OpenAPI file per component, each change naming the spec
   it came from
-status: In Progress
+status: Done
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-22T15:41:00Z'
-updated_date: '2026-12-22T17:46:00Z'
+updated_date: '2026-12-22T18:24:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -54,6 +54,8 @@ Reviews (fresh context, 22 Dec): security-reviewer and architect-review, no bloc
 Fixed: spec names from items() are cleaned like one_end_item's; the no-openapi-file note text and Reason doc (schema snapshot regenerated) say no configured file is at either end; SPEC_EXAMPLE uses the list form and the test asserts it; the external-ref test configures only openapi.yaml; a file at both ends without a checked oasdiff is an internal error instead of no items; SPEC §4.1 and §4.2 state how a load failure is recognised and the full contract order; usage.md and research.md say oasdiff is needed only for a file at both ends.
 Follow-ups: ARZ-31 (notes name the spec), ARZ-32 (a configured file at neither end, owner question). Left as is: Failed is built only with problems; the failed-end prefix must be rechecked when oasdiff is bumped (the AC #4 command test catches a rewording).
 After the fixes: mise run rust:ci exit 0.
+
+Merged to main by the owner on 2026-12-22: PR #2 into the ARZ-5 branch, then PR #1 into main; all six required checks passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

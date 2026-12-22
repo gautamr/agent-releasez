@@ -3,11 +3,11 @@ id: ARZ-5
 title: >-
   Add migrations and API contract changes: oasdiff between the two refs, each
   marked breaking or not
-status: In Progress
+status: Done
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-22T16:23:00Z'
+updated_date: '2026-12-22T18:24:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -73,6 +73,8 @@ Evidence:
 - Open: the CI change (.github/workflows/ci.yml installs github:oasdiff/oasdiff) needs the owner's approval, and a green run on ubuntu and macos.
 
 22 Dec: the owner approved the CI change (oasdiff in the rust job install_args) and the push and pull request.
+
+Merged to main by the owner on 2026-12-22 (PR #1, rebase merge, with ARZ-28 merged into it as PR #2); all six required checks passed, macOS included.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
