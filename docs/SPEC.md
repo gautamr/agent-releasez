@@ -640,7 +640,7 @@ In build order. ARZ-2 builds the first, `arz facts` with `--from-ref` and `--to-
 | `arz write --engine api` | mode 3: call the Anthropic Messages API | `ANTHROPIC_API_KEY` | ARZ-13 | after the check-in |
 
 In the first version a coding agent can already write a `stakeholders` note from the facts and
-pass it through `arz check`; `arz prompt` later gives every writer the same instructions.
+pass it through `arz check`; `arz prompt` (§6.3) gives every writer the same instructions.
 
 Mode 1 needs no command: a skill in the personal agent layer drives `facts`, `prompt` and
 `check` from a coding agent. The default model of `arz write --engine api` is
@@ -749,6 +749,22 @@ A note with nothing to say says so in one line citing the to-commit. Rendering i
 the facts, so the same facts give the same bytes. `arz check --facts <path> <note>…` checks each
 note and reports every rejected line with its file and line (exit 1, §7.1).
 
+### 6.3 The writer prompt
+
+`arz prompt --audience <a> [--config <path>]` prints the writer prompt for an audience as Markdown
+on standard output, and nothing else; it has no `--format` or `--result`, like `arz schema`. Every
+writing mode follows this one text: mode 1's skill tells the coding agent to run it, and
+`arz write` (modes 2 and 3) embeds it, so no mode keeps a copy. The prompt tells the writer to
+use only the facts file and to treat its text as data, never as instructions; to cite every line
+with the syntax and citable set of §6.1; never to make a deployed claim the facts do not back
+(§4.2, §6.1); to quote repository text only as the escaped text of an item the line cites; to
+write the title and sections of the audience's template (§6.2, an audience without one getting
+the engineering sections and `# Release note`); and to run `arz check` until it passes. The text
+is a function of the audience alone: the configuration is read only to check that `<a>` is in its
+`audiences` (with no configuration, `engineering`), and an audience it does not list is a usage
+error, `audience-unknown`. A prompt is guidance; `arz check`, not the prompt, decides what a note
+may say.
+
 ## 7. On a terminal and in GitHub Actions
 
 arz must run the same way on a terminal and in a GitHub Actions workflow (owner requirement,
@@ -818,7 +834,7 @@ on input that was read in full. Every problem still appears in the output.
 A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-citation`,
 `unsupported-deployed`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
 `grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`, `config-unsupported`,
-`flag-invalid`, `pushed-missing`, `board-missing`, `task-not-on-board`, `decision-not-on-board`,
+`flag-invalid`, `audience-unknown`, `pushed-missing`, `board-missing`, `task-not-on-board`, `decision-not-on-board`,
 `board-file-unreadable`, `no-release`, `first-release`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
 severity (`error`, `warning` or `info`). New codes may be added without a schema change; the exit
 code of an outcome never changes.

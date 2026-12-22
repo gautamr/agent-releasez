@@ -30,6 +30,7 @@ pub mod markdown;
 mod object_id;
 pub mod path_glob;
 pub mod problem;
+pub mod prompt;
 pub mod range;
 pub mod render;
 pub mod result;

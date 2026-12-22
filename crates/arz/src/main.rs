@@ -5,6 +5,7 @@ mod delta;
 mod facts;
 mod notes;
 mod output;
+mod prompt;
 mod version;
 
 use std::io::Write;
@@ -23,8 +24,8 @@ use crate::output::OutputArgs;
 /// Release notes you can trust, from a git range, for a repository or a path inside a monorepo.
 ///
 /// `arz facts` gathers the facts of a range, `arz render` writes a note per audience from them,
-/// `arz check` rejects any line of a note that does not cite them, and `arz version` prints the
-/// next version of a component. See docs/usage.md.
+/// `arz check` rejects any line of a note that does not cite them, `arz prompt` prints the rules
+/// a writer follows, and `arz version` prints the next version of a component. See docs/usage.md.
 #[derive(Debug, Parser)]
 #[command(name = "arz", version, about, long_about = None, arg_required_else_help = true)]
 struct Cli {
@@ -43,6 +44,9 @@ enum Command {
     /// Reject a note with a line that cites nothing in the facts, or a deployed claim the facts
     /// do not back; exits 1 when it rejects.
     Check(notes::CheckArgs),
+    /// Print the writer prompt for an audience: the rules every writer of a note follows, person
+    /// or model, so that the note passes arz check.
+    Prompt(prompt::PromptArgs),
     /// Print the next release version of a component, counted from its latest release tag; exits
     /// 1 and prints nothing when there is nothing to release. It never creates a tag.
     Version(version::VersionArgs),
@@ -119,6 +123,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             })
         }),
         Command::Schema => schema(),
+        Command::Prompt(args) => print_prompt(&args),
         Command::Render(args) => run("render", &args.output.clone(), |env| {
             notes::render(&args, env)
         }),
@@ -209,6 +214,22 @@ const fn exit_code(outcome: RunOutcome) -> u8 {
         RunOutcome::Surroundings => 3,
         RunOutcome::Refused => 4,
         RunOutcome::Internal => 5,
+    }
+}
+
+/// Prints the prompt alone on standard output, like the schema; a problem goes to standard error
+/// with the exit code of its outcome.
+fn print_prompt(args: &prompt::PromptArgs) -> ExitCode {
+    let printed = guarded(|| EnvSnapshot::capture().and_then(|env| prompt::run(args, &env)));
+    match printed {
+        Ok(text) => match std::io::stdout().lock().write_all(text.as_bytes()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::from(exit_code(RunOutcome::Surroundings)),
+        },
+        Err(problem) => {
+            let _ignored = writeln!(std::io::stderr().lock(), "{problem}");
+            ExitCode::from(exit_code(RunOutcome::of(&[problem])))
+        }
     }
 }
 

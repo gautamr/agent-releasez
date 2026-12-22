@@ -254,7 +254,20 @@ Other. Rendering again overwrites the notes, so edit a copy if you want to keep 
 
 ### Writing or editing a note yourself
 
-A note may be rewritten by a person or a model, as long as it passes `arz check`:
+A note may be rewritten by a person or a model, as long as it passes `arz check`. Give the
+writer the facts file and the writer prompt for the note's audience:
+
+```sh
+arz prompt --audience stakeholders > prompt.md
+```
+
+`arz prompt` prints the same rules for every writer, so a coding agent, `arz write` and a person
+work from one text: use only the facts file, cite every line, and never say deployed unless the
+facts do. It also lists the audience's sections. The audience must be one of the configuration's
+`audiences` (with no `.arz.toml`, only `engineering`); any other is a usage error
+(`audience-unknown`, exit 2). The prompt depends on the audience alone, so it is the same on a
+terminal and on a runner. In short, the check wants:
+
 
 - every line except blank lines and headings cites at least one thing from the facts, in square
   brackets: a task `[SHOP-12]`, a decision `[decision-3]`, or a commit by at least seven hex
