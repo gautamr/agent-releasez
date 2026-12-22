@@ -68,6 +68,8 @@ first version does not close a door they need.
   (ARZ-9, §2.3).
 - `--since-release`: the changes not released yet, at any time: from the latest release in the
   history of `--to-ref` (default `HEAD`) to it (ARZ-26, §2.3).
+- `--first-release` (`arz version` only): the repository has never released, so a complete clone
+  with no tags at all prints the initial version (ARZ-29, §2.4).
 - `--component <name>`: a component from the configuration. It may be omitted only when the
   configuration has exactly one component; otherwise its absence is a usage error that lists the
   names.
@@ -192,7 +194,7 @@ can tag the merge commit without a person choosing the number (ARZ-29). It print
 alone on standard output, and nothing else on it:
 
 ```text
-arz version --component api                  # 1.5.0
+arz version --component api                  # 1.4.1
 arz version --component api --to-ref main
 ```
 
@@ -210,8 +212,10 @@ trailing `*`, with no other wildcard or escape in it (`config-invalid`, naming
 `components.<name>.tags`), and the rest of the tag must be `MAJOR.MINOR.PATCH`: digits only, up
 to nine, no leading zeros. A latest release tag that is not (a pre-release such as
 `api-v1.5.0-rc.1`, say) is `config-invalid` (exit 2) and names the tag. The next tag is the
-prefix and the next version, so `api-v1.5.0`; it appears as `tag` in the result and is never
-created.
+prefix and the next version, so `api-v1.4.1`; it appears as `tag` in the result and is never
+created. When that tag already exists (a hotfix tagged off the main line, which arz does not
+count from), arz prints nothing and refuses with `tag-exists` (exit 4): a workflow would fail to
+create the tag, or move it, and tags are never moved.
 
 **The rules.** Each component has a `version_rule` (§3.1). Under both, each change asks for a
 bump (none, patch, minor or major), the bump of the whole range is the greatest, and the
@@ -224,7 +228,8 @@ takes 0.x to 1.0 by itself.
 | `semver` (default) | the component's commits | a breaking commit (`!` or a `BREAKING CHANGE` footer) | a `feat` commit | any other commit | no commit |
 | `contract` | the contract changes (§4.1) | a breaking change: oasdiff's `ERR` or `WARN`, or `spec-removed` | – | a compatible change: oasdiff's `INFO`, or `spec-added` | no contract change, whatever the commits say, and no `OpenAPI` file at either end |
 
-**Nothing to release.** When the bump is none, standard output is empty and the exit code is 1,
+**Nothing to release.** When the bump is none, nothing is printed in text format (standard
+output is empty; `json` and `github` print the result without `version`) and the exit code is 1,
 the `rejected` outcome of §7.1, with the problem `no-release`. Any error wins over it (the
 order 5, 2, 3, 4, 1, 0), and there is no code of its own: a workflow tells "nothing to release"
 (1) from a failure (2 and above).
@@ -237,7 +242,13 @@ no tags at all, arz then prints the component's `initial_version` (default `0.1.
 warning. A shallow clone stays `shallow-history` even with the flag, since its releases may lie
 beyond the boundary and a shallow checkout must never print the initial version again. The flag
 changes nothing where a release is found. A complete clone that has tags, none matching the glob, prints the initial
-version with the warning `first-release`. A first release has no range, so it reads no commits
+version with the warning `first-release`. When tags match the glob but none is on the
+first-parent history of the to-ref (a release tagged on a side branch, or on a commit a
+rebase-merge rewrote), the component has released, so arz stops with `ref-not-found` (exit 2)
+naming them, with or without `--first-release`. A grafts file is refused (`grafts-present`)
+before any release is looked for, since it could hide one. The tags glob must be a literal
+prefix of ASCII letters, digits, `-`, `_`, `.` and `/` (not starting with `-`, `.` or `/`, with
+no `..`, `//` or `/.`) and one star, so the next tag is always a valid tag name. A first release has no range, so it reads no commits
 and cites no change.
 
 `--result` and `--format json` carry a `version` object in the result (§7.2); `--format github`
@@ -846,12 +857,12 @@ from an internal failure.
 
   ```json
   "version": {
-    "version": "1.5.0",
-    "tag": "api-v1.5.0",
+    "version": "1.4.1",
+    "tag": "api-v1.4.1",
     "from": { "tag": "api-v1.4.0", "commit": "<40 hex digits>" },
     "to": "<40 hex digits>",
     "rule": "contract",
-    "bump": "minor",
+    "bump": "patch",
     "changes": [
       { "spec": "openapi", "id": "endpoint-added", "operation": "POST /v1/items", "impact": "compatible", "commits": ["<40 hex digits>"] }
     ]

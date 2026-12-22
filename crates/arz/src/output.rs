@@ -79,11 +79,13 @@ pub(crate) fn print(format: Format, result: &RunResult, problems: &[Problem]) {
             for problem in problems {
                 let _ignored = writeln!(stderr, "{}", shown(problem, colour));
             }
-            // A release is the whole output of arz version: its version, alone.
+            // A release is the whole output of arz version: its version, alone, and only when the
+            // run succeeded (a result file that cannot be written turns it into a failure).
             match &result.version {
-                Some(release) => {
+                Some(release) if result.exit_code == 0 => {
                     let _ignored = writeln!(stdout, "{}", release.version);
                 }
+                Some(_) => {}
                 None => {
                     for path in &result.written {
                         let _ignored = writeln!(stdout, "{path}");

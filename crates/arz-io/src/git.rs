@@ -212,6 +212,29 @@ impl Git {
         git_output::object_ids(&contents).map_err(internal)
     }
 
+    /// The names of the clone's tags that match `glob`, wherever they point, in byte order.
+    ///
+    /// # Errors
+    ///
+    /// git fails.
+    pub fn tags_matching(&self, glob: &str) -> Result<Vec<String>, Problem> {
+        let pattern = format!("refs/tags/{glob}");
+        let output = self.output(
+            &[
+                "for-each-ref",
+                "--format=%(refname:strip=2)",
+                "--",
+                &pattern,
+            ],
+            None,
+        )?;
+        Ok(String::from_utf8_lossy(&output)
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// Whether the clone has any tag.
     ///
     /// # Errors

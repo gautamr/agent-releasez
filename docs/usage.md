@@ -89,7 +89,7 @@ audiences = ["engineering", "integrators"]    # overrides the top-level list
 | `cliff` | a git-cliff configuration whose commit parsers give each commit its group; its templates are not used |
 | `pushed` | the one ref whose commits are marked `pushed` rather than `committed` |
 | `components.<name>.path` | the component's path prefix |
-| `components.<name>.tags` | the glob of its release tags, needed for `--release` and `--since-release` |
+| `components.<name>.tags` | the glob of its release tags, needed for `--release`, `--since-release` and `arz version` (there a literal prefix and one star) |
 | `components.<name>.audiences` | its audiences, a subset of the top-level list |
 | `components.<name>.version_rule` | what decides `arz version`: `semver` (Conventional Commits, the default) or `contract` (the API contract changes; needs `openapi`) |
 | `components.<name>.initial_version` | the version of a first release, `MAJOR.MINOR.PATCH`; default `0.1.0` |
@@ -289,7 +289,7 @@ tag the merge commit without a person choosing the number. It counts from the co
 release tag, the same one `--since-release` starts from, to `HEAD` or `--to-ref`:
 
 ```sh
-arz version --component api              # prints 1.5.0, and nothing else
+arz version --component api              # prints 1.4.1, and nothing else
 arz version --component api --to-ref main
 ```
 
@@ -303,7 +303,7 @@ initial_version = "0.1.0"  # the default
 
 The version of `api-v1.4.0` is `1.4.0`: the tag without the prefix of the glob, which must be plain
 `MAJOR.MINOR.PATCH`. If the latest release tag is anything else, such as `api-v1.5.0-rc.1`, arz
-exits 2 and names the tag. The tag the version would carry (`api-v1.5.0`) is in the result;
+exits 2 and names the tag. The tag the version would carry (`api-v1.4.1`) is in the result;
 **arz never creates, moves or pushes it**: your workflow tags the commit.
 
 Two rules decide, and both pick the greatest bump among the changes. A bump resets the lower
@@ -311,7 +311,7 @@ parts, and while the major is 0 a major bump moves the minor.
 
 | Rule | Major | Minor | Patch |
 | --- | --- | --- | --- |
-| `semver` | a breaking commit (`feat!:` or a `BREAKING CHANGE` footer) | a `feat` commit | any other commit of the component |
+| `semver` | a breaking commit (`!` after any type, as in `feat!:` or `fix!:`, or a `BREAKING CHANGE` footer) | a `feat` commit | any other commit of the component |
 | `contract` | a breaking contract change, including a removed OpenAPI file | – | a compatible contract change, including an added OpenAPI file |
 
 Under `contract`, commits that change no contract release nothing, whatever their type: a
@@ -330,6 +330,9 @@ When no release tag exists:
 
 - in a complete clone that has tags, none matching the glob, arz prints `initial_version` and
   warns (`first-release`);
+- when tags match the glob but none is on the main line behind the to-ref (tagged on a side
+  branch, or on a commit a rebase-merge rewrote), arz stops with `ref-not-found` (exit 2) and
+  names them: the component has released, so this is never a first release;
 - in a shallow clone, or one with no tags at all, arz stops with `shallow-history` or
   `tags-missing` (exit 3), because the release may simply not be fetched, and tagging a first
   release twice is worse than stopping. Fetch the history and tags. For a repository that has
@@ -440,6 +443,7 @@ Every problem has a stable code and says what to do. The common ones:
 | `pushed-missing` | the configured `pushed` ref is not in this clone | run the fetch command the message shows |
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |
 | `no-release` | `arz version` found nothing to release since the latest release tag (exit 1) | nothing: skip the tag |
+| `tag-exists` | the next tag `arz version` would name already exists, off the main line (exit 4) | tag releases on the main line, or decide this version by hand |
 
 Warnings (`diverged-range`, `rollback-range`, `task-not-on-board`, `decision-not-on-board`,
 `board-file-unreadable`, `first-release`) do not change the exit code.

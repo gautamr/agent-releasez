@@ -28,6 +28,7 @@ set -eu
 init "$1"
 
 # release <tag>: a release tag on a commit of its own, so that the case tag before it does not see it.
+# A release is never the version its case computes: the next tag must not exist (tag-exists).
 release() {
   commit "chore: release $1"
   tag "$1"
@@ -108,12 +109,12 @@ commit "feat(api): add POST /v1/items"
 spec "legacy post"
 commit "feat(api)!: remove /v1/old"
 tag case/api-0x-breaking
-release api-v0.4.0
+release api-v0.5.0
 
 spec "legacy post ping"
 commit "feat(api): add GET /v1/ping"
 tag case/api-0x-compatible
-release api-v0.4.1
+release api-v0.6.0
 
 change api/notes.md "feat(api): write the API notes"
 change api/guide.md "docs(api): add a guide"
@@ -123,17 +124,17 @@ release api-v1.0.0
 spec "post ping"
 commit "refactor(api): drop the legacy parameter"
 tag case/api-1x-warn
-release api-v2.0.0
+release api-v2.1.0
 
 spec "post ping page"
 commit "feat(api): page the items"
 tag case/api-1x-compatible
-release api-v2.0.1
+release api-v2.2.0
 
 git rm -q api/openapi.yaml
 commit "chore(api): move the contract to its own repository"
 tag case/api-spec-removed
-release api-v3.0.0
+release api-v3.1.0
 
 change api/changes.md "fix(api): note the move"
 tag case/api-no-openapi
@@ -144,12 +145,12 @@ change app/a.md "fix(app): a fix"
 change app/b.md "feat(app): a feature"
 change app/c.md "feat(app)!: a breaking feature"
 tag case/app-0x-breaking
-release app-v0.5.0
+release app-v0.7.0
 
 change app/d.md "feat(app): another feature"
 change app/e.md "fix(app): another fix"
 tag case/app-0x-feat
-release app-v0.6.0
+release app-v0.9.0
 
 change app/f.md "fix(app): a third fix"
 change app/g.md "docs(app): a guide"
@@ -160,17 +161,17 @@ change app/h.md "fix(app): drop the old flag
 
 BREAKING CHANGE: the flag is gone"
 tag case/app-1x-breaking
-release app-v2.0.0
+release app-v3.0.0
 
 change app/i.md "fix(app): a fourth fix"
 change app/j.md "feat(app): a new screen"
 tag case/app-1x-feat
-release app-v2.1.0
+release app-v3.4.0
 
 change app/k.md "fix(app): a fifth fix"
 change app/l.md "chore(app): tidy up"
 tag case/app-1x-other
-release app-v2.1.1
+release app-v3.5.0
 
 change lib/m.md "docs(lib): describe the library"
 tag case/app-none
