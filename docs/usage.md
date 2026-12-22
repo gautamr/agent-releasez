@@ -21,8 +21,8 @@ You need:
 - [git-cliff](https://git-cliff.org) at exactly the version arz pins, **2.14.2**, on the `PATH`.
   arz checks it and stops with `tool-version` otherwise, so two machines never classify commits
   differently;
-- [oasdiff](https://github.com/oasdiff/oasdiff) at exactly **1.38.0** on the `PATH`, only when a
-  component names an `openapi` file;
+- [oasdiff](https://github.com/oasdiff/oasdiff) at exactly **1.38.0** on the `PATH`, only when one
+  of a component's `openapi` files is at both ends of the range;
 - until 0.1.0 publishes binaries, Rust 1.100 or newer to build arz.
 
 ```sh
@@ -368,7 +368,7 @@ Every problem has a stable code and says what to do. The common ones:
 | `not-a-repository` | arz was not run inside a git repository | run it from the repository you want notes for |
 | `grafts-present` | the repository has a grafts file, which would change how history is read | `git replace --convert-graft-file` |
 | `path-access` | a file arz must read or write cannot be | check the path, from the repository root, and its permissions |
-| `tool-missing`, `tool-version` | git, git-cliff or oasdiff is missing or at another version | install the pinned version: git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`), oasdiff 1.38.0 when a component names `openapi` (`mise x github:oasdiff/oasdiff@1.38.0 -- arz …`) |
+| `tool-missing`, `tool-version` | git, git-cliff or oasdiff is missing or at another version | install the pinned version: git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`), oasdiff 1.38.0 when an `openapi` file is at both ends (`mise x github:oasdiff/oasdiff@1.38.0 -- arz …`) |
 | `flag-invalid` | a flag that does not fit, such as `--release` without a `tags` glob | follow the message |
 | `config-invalid`, `config-unsupported` | the configuration has a mistake, or a key for a feature not built yet | fix or remove the key the message names |
 | `tool-failed` | a tool failed, for example oasdiff could not load an OpenAPI file at one end | fix each file the messages name, or compare other refs |

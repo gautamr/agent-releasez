@@ -209,7 +209,7 @@ pub fn items(reported: Vec<Change>, openapi: &str, changed: &CommitSet) -> Vec<C
                 operation: change.operation,
                 text: change.text,
                 commits: commits_changing(changed, &files),
-                spec: Some(spec_name(openapi).to_owned()),
+                spec: Some(clean(spec_name(openapi))),
             }
         })
         .collect()

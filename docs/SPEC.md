@@ -429,8 +429,9 @@ For each such file arz runs `oasdiff changelog --format json
   another default cannot change the facts: endpoints marked `x-stability-level: draft` or
   `alpha` are left out of the changelog, as unstable endpoints carry no promise to consumers.
   The facts do not list what was left out.
-- A contract that oasdiff cannot load (exit 102) is a `tool-failed` problem naming the file and
-  the end it failed at; one that fails otherwise (123 for a refused external `$ref`) names the
+- A contract that oasdiff cannot load (it exits 102, and its message names the base or the
+  revision spec) is a `tool-failed` problem naming the file and the end it failed at; one that
+  fails otherwise (123 for a refused external `$ref`) names the
   file and both ends. Every other file is still compared, so each failure is reported, and then
   the run exits 3 and writes no facts: facts that left one spec out would understate the
   breaking changes.
@@ -516,7 +517,8 @@ Determinism rules:
 - Order: commits by `committed_at`, then `id`; tasks and decisions by id, comparing the number
   after the prefix numerically, a subtask's part by part (`ARZ-2` before `ARZ-2.1` before
   `ARZ-10`); migrations, consumers by `hint` and consumers' `paths` by
-  byte order; contract changes by `operation` (null first), then `id`, then `text`, then `spec`; every id list by byte
+  byte order; contract changes by `operation` (null first), then `id`, then `text`, then `spec`, then `level` and
+  `commits`; every id list by byte
   order. A canonical order, not git's traversal order, is what lets fact sets merge (§8).
 - Commits belong to a component by the files they change under its path prefix, as
   release-please and the semantic-release monorepo plugins attribute them: a commit belongs when

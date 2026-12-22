@@ -542,7 +542,7 @@ model = "claude-sonnet-5-5"
 path = "services/api"
 tags = "api-v*"
 audiences = ["engineering", "stakeholders", "operations", "integrators"]
-openapi = "services/api/openapi.yaml"
+openapi = ["services/api/openapi.yaml", "services/api/admin.json"]
 migrations = ["services/api/migrations/**"]
 
 [components.api.environments.production]
@@ -573,6 +573,10 @@ anchor = "build"
         let config = Config::parse(SPEC_EXAMPLE).unwrap();
         assert_eq!(config.components.len(), 2);
         let api = &config.components["api"];
+        assert_eq!(
+            api.openapi,
+            ["services/api/openapi.yaml", "services/api/admin.json"]
+        );
         assert_eq!(api.hints[0].name, "config-keys");
         assert!(matches!(
             api.environments["staging"].anchor,

@@ -432,6 +432,12 @@ mod tests {
     #[test]
     fn a_contract_with_an_external_ref_is_refused() {
         let (dir, repo) = fixture();
+        // Only the file under test, so no other spec's failure is in the output.
+        std::fs::write(
+            repo.join(".arz.toml"),
+            "version = 1\n[components.api]\nopenapi = \"api/openapi.yaml\"\n",
+        )
+        .unwrap();
         let outside = dir.path().join("outside.yaml");
         std::fs::write(
             &outside,

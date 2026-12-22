@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-22T15:41:00Z'
-updated_date: '2026-12-22T17:33:00Z'
+updated_date: '2026-12-22T17:46:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -49,4 +49,15 @@ AC #2: contract::contract_changes_are_marked_breaking_or_compatible_with_their_s
 AC #3: contract::a_spec_at_one_end_only_is_added_or_removed (v1.1.0..v1.2.0: partner spec-added, openapi spec-removed, section produced, admin still compared); no_configured_spec_at_either_end_is_no_openapi_file.
 AC #4: contract::a_spec_that_does_not_load_names_the_file_and_ref_and_the_others_are_compared (broken-1..broken-2: openapi.yaml at broken-1 and admin.json at broken-2 both reported, exit 3, no facts written); core test a_load_failure_names_its_end.
 Decided alone: facts::run returns Failed(Vec<Problem>) so several problems reach the result; the schema snapshot gains the optional spec field (serde default, so facts written before still read).
+
+Reviews (fresh context, 22 Dec): security-reviewer and architect-review, no blockers.
+Fixed: spec names from items() are cleaned like one_end_item's; the no-openapi-file note text and Reason doc (schema snapshot regenerated) say no configured file is at either end; SPEC_EXAMPLE uses the list form and the test asserts it; the external-ref test configures only openapi.yaml; a file at both ends without a checked oasdiff is an internal error instead of no items; SPEC §4.1 and §4.2 state how a load failure is recognised and the full contract order; usage.md and research.md say oasdiff is needed only for a file at both ends.
+Follow-ups: ARZ-31 (notes name the spec), ARZ-32 (a configured file at neither end, owner question). Left as is: Failed is built only with problems; the failed-end prefix must be rechecked when oasdiff is bumped (the AC #4 command test catches a rewording).
+After the fixes: mise run rust:ci exit 0.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A component can name several OpenAPI files; each contract change names its spec. openapi takes a path or a list (a list of one is the string); duplicate files, shared stems and an empty list are config-invalid. Each file at both ends is compared with oasdiff; a file at one end only is a spec-added (compatible) or spec-removed (breaking) item; no-openapi-file only when no file is at either end. A file that fails to load is named with its ref, the others are still compared, and the run exits 3 with every failure and no facts. The implicit contract hint lists the files with breaking changes. Checks: mise run rust:ci exit 0, workflows:lint no findings, architect and security reviews without blockers, their findings fixed. Left: ARZ-31, ARZ-32; ARZ-5 and ARZ-28 should ship together, as ARZ-28 changes what no-openapi-file means.
+<!-- SECTION:FINAL_SUMMARY:END -->

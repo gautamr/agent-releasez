@@ -254,7 +254,14 @@ fn compare(
             (Standing::OneEnd(end), _) => {
                 Ok(vec![arz_core::contract::one_end_item(path, *end, changed)])
             }
-            (Standing::Neither | Standing::Both, _) => Ok(Vec::new()),
+            (Standing::Both, None) => Err(Problem::error(
+                Code::Internal,
+                format!(
+                    "{} is at both ends but oasdiff was not checked; this is a bug in arz, please report it",
+                    arz_core::untrusted_text(path.as_bytes())
+                ),
+            )),
+            (Standing::Neither, _) => Ok(Vec::new()),
         })
         .collect();
     let failures: Vec<Problem> = per_file

@@ -165,7 +165,7 @@ pub struct Kinds {
 pub enum Reason {
     /// The configuration names no board, `openapi` file or migrations folder for it.
     NotConfigured,
-    /// The `OpenAPI` file is missing at one of the two refs.
+    /// No configured `OpenAPI` file is at either ref.
     NoOpenapiFile,
 }
 
