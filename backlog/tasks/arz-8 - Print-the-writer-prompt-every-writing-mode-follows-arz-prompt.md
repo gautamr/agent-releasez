@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-22T19:40:00Z'
+updated_date: '2026-12-22T19:56:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -23,10 +23,10 @@ One writer prompt, owned by arz, so modes 1, 2 and 3 never keep copies that drif
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 arz prompt --audience <a> prints the writer prompt for each configured audience (command test)
-- [ ] #2 The prompt says to use only the facts file, to cite every line, and never to say deployed unless the facts do (snapshot test)
-- [ ] #3 A note written by following the prompt on a fixture passes arz check (recorded in the notes)
-- [ ] #4 arz prompt reads nothing from the environment, so the prompt is the same on a terminal and on a runner (test)
+- [x] #1 arz prompt --audience <a> prints the writer prompt for each configured audience (command test)
+- [x] #2 The prompt says to use only the facts file, to cite every line, and never to say deployed unless the facts do (snapshot test)
+- [x] #3 A note written by following the prompt on a fixture passes arz check (recorded in the notes)
+- [x] #4 arz prompt reads nothing from the environment, so the prompt is the same on a terminal and on a runner (test)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -70,6 +70,19 @@ Risks
 ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): the prompt must state the citation syntax of SPEC §6.1 and the delivery rule of SPEC §4.2 (deployed only from a confirming anchor).
 
 22 Dec: the owner approved this plan and asked for the next task by priority, which lifts the 5 Dec decision-2 hold for ARZ-8.
+
+22 Dec evidence:
+- AC1: crates/arz/tests/prompt.rs each_configured_audience_prints_its_prompt, an_audience_that_is_not_configured_is_a_usage_error, the_audience_flag_is_required. Tests written first; all 6 failed before the command existed (usage error exit 2), then passed.
+- AC2: snapshots fixtures/expected/prompt/<audience>.md for engineering, stakeholders, operations, integrators and release-team; every_prompt_states_the_three_rules asserts the facts-only, cite-every-line and deployed rules. Core property test the_prompt_names_every_section_the_renderer_writes keeps the sections in step with render.rs.
+- AC3: board fixture facts v1.0.0..v1.1.0. A fresh-context writer (Sonnet 5.5 subagent, given only the stakeholders prompt and the facts file) wrote a stakeholders note; arz check exited 0 on the first round. Its feedback led to clearer wording (which tasks and commits go in Work and Other changes, the range line, one list item per line, the replacement character). A second fresh writer on the final wording also passed on the first round; that note is fixtures/expected/prompt-followed/stakeholders.md, and a_note_written_from_the_prompt_passes_the_check keeps it passing.
+- AC4: the_prompt_is_the_same_on_a_terminal_and_on_a_runner compares the bytes with a bare environment and with CI, GITHUB_ACTIONS, RUNNER_TEMP, HOME, LANG, LC_ALL, TERM, COLUMNS, NO_COLOR and ANTHROPIC_API_KEY set, for every audience; the text itself is built in arz-core, whose clippy.toml bans the environment.
+- mise run lint: exit 0. mise run test: exit 0 (arz-core 152, prompt 6, notes 7, facts 49, contract 16, version 15, cli 2).
+
+22 Dec reviews (fresh context): architect-review and security-reviewer, no blockers.
+- Fixed in this PR: the prompt now covers diverged and rollback ranges (architect SHOULD 1), Action required holding only the consumer items for the audience and only where the note has it (SHOULD 2), citing migration, contract and consumer items through their commits or the to-commit (SHOULD 3), breaking commits only under Breaking changes and the Breaking: marker (NOTE 4), saving under another name than arz render's and repository-relative check paths, with a writer that cannot run commands handing the note back (NOTE 6), and usage.md's audience-unknown row and committed or pushed wording (NOTE 7).
+- Filed: ARZ-34 one section table for render and prompt (architect NOTE 5); ARZ-35 clean problem messages, a TOML error can quote repository bytes (security NOTE, predates ARZ-8); ARZ-36 arz check rejects links, images and bare URLs, needs:owner-approval, before ARZ-12 and ARZ-13 (security SHOULD).
+- AC3 re-run on the final wording: a fourth fresh writer passed arz check on the first round; that note replaces fixtures/expected/prompt-followed/stakeholders.md. Points it still found open, left as they are: a commit naming one task on the board and one off it counts as named by the board (the renderer agrees); the replacement character needs no escape.
+- After the fixes: mise run lint exit 0; mise run test exit 0 (same counts).
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -84,3 +97,9 @@ After the first version's check-in (decision-2, owner 2026-12-05): not built unt
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+arz prompt --audience <a> prints the one writer prompt, a pure function of the audience in arz-core (prompt.rs, wording in prompt.md): facts only and their text as data, cite every line, deployed only when the facts say so, quote only an item's escaped own text, the audience's template sections, run arz check. The configuration is read only to check the audience (audience-unknown, exit 2). Tests: 6 command tests (snapshots per audience, the rules, the usage errors, byte-equal output under a bare and a runner environment, a writer's note passing the check) and 4 core tests, including a property test that the prompt names every section the renderer writes. Four fresh writers given only the prompt and fixture facts each passed arz check on the first round. mise run lint, mise run test and mise run rust:ci exit 0. Left open: ARZ-34, ARZ-35, ARZ-36; the personal layer's gr-release-notes skill (another repository) should tell the agent to run arz prompt.
+<!-- SECTION:FINAL_SUMMARY:END -->
