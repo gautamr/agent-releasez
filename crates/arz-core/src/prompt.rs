@@ -40,9 +40,9 @@ fn focus(audience: &str) -> &'static str {
         "stakeholders" => {
             "Write for people who use what the team delivers and do not read code: outcomes, not \
              implementation. Needs attention holds the breaking commits; Work the tasks whose \
-             `on_board` is true, with their status and final summary; Other changes the commits \
-             of type feat, perf, refactor, deprecate, revert, fix or security that no task on the \
-             board names. Leave out tasks that are not on the board and every other commit."
+             `on_board` is true, with their status and final summary; Other changes the \
+             non-breaking commits of type feat, perf, refactor, deprecate, revert, fix or security \
+             that no task on the board names. Leave out tasks that are not on the board and every other commit."
         }
         "operations" => {
             "Write for the people who run the software: what breaks, which migrations run, and what \
@@ -55,11 +55,12 @@ fn focus(audience: &str) -> &'static str {
              was not compared, and why."
         }
         _ => {
-            "Write for the engineers: every change, breaking commits first, then each commit in \
-             the section of its Conventional Commit `type`: feat Added, perf and refactor \
-             Changed, deprecate Deprecated, revert Removed, fix Fixed, security Security, \
-             anything else Other; then the API changes, migrations, actions, every task (saying \
-             which are not on the board) and the decisions."
+            "Write for the engineers: every change. Breaking commits go under Breaking changes, \
+             and every other commit in the section of its Conventional Commit `type`: feat Added, \
+             perf and refactor Changed, deprecate Deprecated, revert Removed, fix Fixed, security \
+             Security, anything else Other. Then the API changes, each breaking one marked \
+             Breaking:, the migrations, the actions, every task (saying which are not on the \
+             board) and the decisions."
         }
     }
 }
@@ -71,6 +72,19 @@ fn title(audience: &str) -> String {
         format!("# Release note for {audience}")
     } else {
         "# Release note".to_owned()
+    }
+}
+
+/// The focus line, and for a note with Action required, which consumer items it holds.
+fn focus_line(audience: &str) -> String {
+    if sections(audience).contains(&"Action required") {
+        format!(
+            "{} Action required holds only the consumer items whose `audiences` include \
+             `{audience}`, each with its `action`.",
+            focus(audience)
+        )
+    } else {
+        focus(audience).to_owned()
     }
 }
 
@@ -86,7 +100,7 @@ pub fn writer_prompt(audience: &str) -> String {
         .replace("{{audience}}", audience)
         .replace("{{title}}", &title(audience))
         .replace("{{sections}}", &sections)
-        .replace("{{focus}}", focus(audience))
+        .replace("{{focus}}", &focus_line(audience))
 }
 
 #[cfg(test)]

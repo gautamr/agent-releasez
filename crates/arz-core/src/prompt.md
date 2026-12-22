@@ -25,7 +25,8 @@ and are the same for every writer: a person, a coding agent, `claude -p` or the 
   items and the decision items. Write commit ids with at least 12 hex digits; a shorter one must
   match exactly one commit in the facts.
 - Cite the item the line is about: a line about a task cites that task, a line about a commit cites
-  that commit.
+  that commit. A migration, contract or consumer item has no id of its own: cite the commits it
+  names, or the to-commit when it names none.
 - The check reads each line of the file on its own. Never wrap a sentence over two lines; give
   each item its own line.
 - Square brackets are for citations only. Write `\[` and `\]` for a bracket in plain text.
@@ -61,6 +62,11 @@ and are the same for every writer: a person, a coding agent, `claude -p` or the 
 - The next line names the component and both range ends, quoting the component's `name` and each
   end's `ref` and citing each end's commit, like this line for a component `api`:
   `Component “api” from “v1.0.0” [<from commit>] to “v1.1.0” [<to commit>].`
+- When `range.shape` is not `linear`, that line says so instead. For `diverged`: the from-ref is
+  not an ancestor of the to-ref, `range.dropped` commits of the from-ref are not in the range, and
+  the merge base is cited when `range.merge_base` is set. For `rollback`: the to-ref is an
+  ancestor of the from-ref, so the range holds no commits and `range.dropped` commits are left
+  behind. Cite both ends either way.
 - Then these sections, in this order, each under a `##` heading, leaving out a section with
   nothing in it, and each entry a `- ` list item on one line:
 {{sections}}
@@ -68,8 +74,10 @@ and are the same for every writer: a person, a coding agent, `claude -p` or the 
 
 ## Before you hand it over
 
-- Save the note as `{{audience}}.md` beside the facts file.
-- Run `arz check --facts <facts file> <note>`. It names each rejected line by number and code
-  (`uncited-line`, `unknown-citation`, `unsupported-deployed`). Fix or remove each one, and
-  run it again until it exits 0.
+- Save the note where you were asked to. `arz render` writes `{{audience}}.md` beside the facts
+  file and overwrites it, so choose another name unless the note replaces the rendered one.
+- Run `arz check --facts <facts file> <note>`, both paths from the repository root. It names each
+  rejected line by number and code (`uncited-line`, `unknown-citation`, `unsupported-deployed`).
+  Fix or remove each one, and run it again until it exits 0. If you cannot run commands, hand the
+  note back: whoever runs you runs the check.
 - Never change the facts file to make a note pass.

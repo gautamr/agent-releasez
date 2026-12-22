@@ -275,7 +275,7 @@ terminal and on a runner. In short, the check wants:
 - every citation names something in the facts;
 - a line that says *deployed*, *live*, *shipped*, *released* or *rolled out* (headings included)
   may cite only things the facts mark as deployed. arz cannot record deploys yet, so nothing
-  is marked deployed: say "merged" or "pushed" instead.
+  is marked deployed: say "committed" or "pushed", as each commit's `delivery` shows.
 
 Text in `“…”` that is exactly the escaped text of something the same line cites (a commit
 summary, a task title) is a quotation, not a claim: a rendered note quotes a commit message that
@@ -444,6 +444,7 @@ Every problem has a stable code and says what to do. The common ones:
 | `shallow-history` | the clone lacks history the range needs | `git fetch --unshallow --tags`, or `fetch-depth: 0` in `actions/checkout` |
 | `tags-missing` | a ref does not resolve and the clone has no tags | `git fetch --tags`, or `fetch-tags: true` |
 | `ref-not-found` | a ref does not resolve, or there is no earlier release or sprint tag | check the ref; for a first release or sprint, pass `--from-ref`; instead of `--since-release` with no release yet, give `--from-ref` and `--to-ref` |
+| `audience-unknown` | `arz prompt --audience` names an audience the configuration does not list | pass one of the `audiences` the message lists, or add it to the configuration |
 | `component-unknown` | the configuration has several components and `--component` is missing or names none of them | pass `--component` with one of the names the message lists |
 | `not-a-repository` | arz was not run inside a git repository | run it from the repository you want notes for |
 | `grafts-present` | the repository has a grafts file, which would change how history is read | `git replace --convert-graft-file` |
