@@ -17,7 +17,7 @@ pub const RESULT_VERSION: u32 = 1;
 pub enum RunOutcome {
     /// Everything asked was done.
     Success,
-    /// A note was rejected by the check.
+    /// A note was rejected by the check, or `arz version` found nothing to release.
     Rejected,
     /// An unknown flag or ref, an invalid configuration or facts file.
     Usage,
@@ -41,6 +41,7 @@ impl RunOutcome {
                 Outcome::Rejected => Self::Rejected,
                 Outcome::Usage => Self::Usage,
                 Outcome::Surroundings => Self::Surroundings,
+                Outcome::Refused => Self::Refused,
                 Outcome::Internal => Self::Internal,
             })
             .max_by_key(|outcome| outcome.precedence())

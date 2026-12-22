@@ -25,12 +25,14 @@ impl Severity {
 /// The outcome a failing problem leads to; the binary maps each to its exit code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Outcome {
-    /// Exit 1: a note the check rejects.
+    /// Exit 1: a note the check rejects, or nothing for `arz version` to release.
     Rejected,
     /// Exit 2: an unknown flag or ref, an invalid configuration.
     Usage,
     /// Exit 3: history, tags, tools or files the run needs are missing or wrong.
     Surroundings,
+    /// Exit 4: an action a rule forbids, such as naming a tag that exists.
+    Refused,
     /// Exit 5: a bug in arz, or output from a tool that arz cannot read.
     Internal,
 }
@@ -90,6 +92,8 @@ pub enum Code {
     UnsupportedDeployed,
     /// `arz version` found nothing to release since the component's latest release.
     NoRelease,
+    /// The tag a command would name or create already exists; tags are never moved.
+    TagExists,
     /// `arz version` found no release tag in a complete clone with tags, and printed the
     /// initial version.
     FirstRelease,
@@ -127,6 +131,7 @@ impl Code {
             Self::UnknownCitation => "unknown-citation",
             Self::UnsupportedDeployed => "unsupported-deployed",
             Self::NoRelease => "no-release",
+            Self::TagExists => "tag-exists",
             Self::FirstRelease => "first-release",
             Self::Internal => "internal",
         }
@@ -164,6 +169,7 @@ impl Code {
             | Self::UnknownCitation
             | Self::UnsupportedDeployed
             | Self::NoRelease => Outcome::Rejected,
+            Self::TagExists => Outcome::Refused,
             Self::Internal => Outcome::Internal,
         }
     }

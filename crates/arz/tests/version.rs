@@ -154,9 +154,9 @@ mod tests {
         let (_dir, repo) = fixture();
         for (to_ref, expected) in [
             ("case/api-0x-breaking", "0.4.0"),
-            ("case/api-0x-compatible", "0.4.1"),
+            ("case/api-0x-compatible", "0.5.1"),
             ("case/api-1x-warn", "2.0.0"),
-            ("case/api-1x-compatible", "2.0.1"),
+            ("case/api-1x-compatible", "2.1.1"),
             ("case/api-spec-removed", "3.0.0"),
         ] {
             assert_prints(&repo, "api", to_ref, expected);
@@ -171,6 +171,16 @@ mod tests {
         for to_ref in ["case/api-none", "case/api-no-openapi"] {
             assert_nothing_to_release(&repo, "api", to_ref);
         }
+        // A missing OpenAPI file is said plainly, so a wrong path is not read as "no change".
+        let output = version(
+            &repo,
+            &["--component", "api", "--to-ref", "case/api-no-openapi"],
+        );
+        assert!(
+            stderr(&output).contains("no configured OpenAPI file is at either end"),
+            "{}",
+            stderr(&output)
+        );
         let output = version(
             &repo,
             &[
@@ -196,11 +206,11 @@ mod tests {
         let (_dir, repo) = fixture();
         for (to_ref, expected) in [
             ("case/app-0x-breaking", "0.5.0"),
-            ("case/app-0x-feat", "0.6.0"),
-            ("case/app-0x-other", "0.6.1"),
+            ("case/app-0x-feat", "0.8.0"),
+            ("case/app-0x-other", "0.9.1"),
             ("case/app-1x-breaking", "2.0.0"),
-            ("case/app-1x-feat", "2.1.0"),
-            ("case/app-1x-other", "2.1.1"),
+            ("case/app-1x-feat", "3.1.0"),
+            ("case/app-1x-other", "3.4.1"),
         ] {
             assert_prints(&repo, "app", to_ref, expected);
         }
@@ -214,7 +224,7 @@ mod tests {
                 "tags = \"app-v*\"\nversion_rule = \"semver\"",
             ),
         );
-        assert_prints(&repo, "app", "case/app-0x-feat", "0.6.0");
+        assert_prints(&repo, "app", "case/app-0x-feat", "0.8.0");
     }
 
     // AC #1: --to-ref is HEAD when left out; a ref that does not resolve is a usage error.
@@ -222,7 +232,7 @@ mod tests {
     fn the_to_ref_is_head_unless_given() {
         let (_dir, repo) = fixture();
         let output = version(&repo, &["--component", "app"]);
-        assert_eq!(stdout(&output), "2.1.2\n", "{}", stderr(&output));
+        assert_eq!(stdout(&output), "3.5.1\n", "{}", stderr(&output));
         assert_eq!(output.status.code(), Some(0));
         let output = version(&repo, &["--component", "app", "--to-ref", "nope"]);
         assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
@@ -254,6 +264,92 @@ mod tests {
                 stderr(&output)
             );
         }
+    }
+
+    // AC #4: release tags that match the glob but are off the main line of the to-ref are not a
+    // first release: arz stops rather than print the initial version for a component that has
+    // released, with or without --first-release.
+    #[test]
+    fn a_release_tag_off_the_main_line_is_not_a_first_release() {
+        let (_dir, repo) = fixture();
+        git(&repo, &["switch", "-q", "-c", "side"]);
+        git(
+            &repo,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "chore: off the main line",
+            ],
+        );
+        git(&repo, &["tag", "lib-v0.4.0"]);
+        git(&repo, &["switch", "-q", "-"]);
+        for flags in [&[][..], &["--first-release"][..]] {
+            let args: Vec<&str> = ["--component", "lib"]
+                .iter()
+                .chain(flags)
+                .copied()
+                .collect();
+            let output = version(&repo, &args);
+            assert_eq!(
+                output.status.code(),
+                Some(2),
+                "{flags:?}: {}",
+                stderr(&output)
+            );
+            assert_eq!(stdout(&output), "", "{flags:?}");
+            let message = stderr(&output);
+            assert!(message.contains("error[ref-not-found]"), "{message}");
+            assert!(message.contains("lib-v0.4.0"), "{message}");
+        }
+    }
+
+    // The next tag already exists (a hotfix tagged off the main line): arz refuses rather than
+    // print a version whose tag a workflow would fail to create, or move (deploy tags are
+    // append-only). Nothing is printed.
+    #[test]
+    fn a_next_tag_that_exists_is_refused() {
+        let (_dir, repo) = fixture();
+        let expected = stdout(&version(&repo, &["--component", "app"]));
+        let tag = format!("app-v{}", expected.trim());
+        git(&repo, &["switch", "-q", "-c", "hotfix"]);
+        git(
+            &repo,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "fix: a hotfix off the main line",
+            ],
+        );
+        git(&repo, &["tag", &tag]);
+        git(&repo, &["switch", "-q", "-"]);
+        let output = version(&repo, &["--component", "app"]);
+        assert_eq!(output.status.code(), Some(4), "{}", stderr(&output));
+        assert_eq!(stdout(&output), "");
+        assert!(
+            stderr(&output).contains("error[tag-exists]"),
+            "{}",
+            stderr(&output)
+        );
+        assert!(stderr(&output).contains(&tag), "{}", stderr(&output));
+    }
+
+    // A grafts file could hide a release from describe, so it is refused before any release
+    // is looked for.
+    #[test]
+    fn a_grafts_file_is_refused_before_a_release_is_looked_for() {
+        let (_dir, repo) = fixture();
+        std::fs::write(repo.join(".git/info/grafts"), "").unwrap();
+        let output = version(&repo, &["--component", "lib"]);
+        assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("error[grafts-present]"),
+            "{}",
+            stderr(&output)
+        );
     }
 
     // AC #4: a clone with no tags at all, or a shallow one, cannot tell whether a release
@@ -303,7 +399,7 @@ mod tests {
         }
         // The flag changes nothing where a release is found.
         let output = version(&repo, &["--component", "app", "--first-release"]);
-        assert_eq!(stdout(&output), "2.1.2\n", "{}", stderr(&output));
+        assert_eq!(stdout(&output), "3.5.1\n", "{}", stderr(&output));
     }
 
     // AC #5: --result writes the JSON result with the version object; --format json prints
@@ -375,9 +471,9 @@ mod tests {
         assert_eq!(
             result["version"],
             json!({
-                "version": "0.6.0",
-                "tag": "app-v0.6.0",
-                "from": { "tag": "app-v0.5.0", "commit": commit_of(&repo, "app-v0.5.0") },
+                "version": "0.8.0",
+                "tag": "app-v0.8.0",
+                "from": { "tag": "app-v0.7.0", "commit": commit_of(&repo, "app-v0.7.0") },
                 "to": commit_of(&repo, "case/app-0x-feat"),
                 "rule": "semver",
                 "bump": "minor",
@@ -430,7 +526,7 @@ mod tests {
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         assert_eq!(
             stdout(&output),
-            "::notice title=arz version::next release app-v0.6.0 (version 0.6.0; minor bump by the semver rule; after app-v0.5.0)\narz version: success (exit 0)\n"
+            "::notice title=arz version::next release app-v0.8.0 (version 0.8.0; minor bump by the semver rule; after app-v0.7.0)\narz version: success (exit 0)\n"
         );
         assert_eq!(stderr(&output), "");
 
@@ -510,7 +606,7 @@ mod tests {
                 config.trim_start_matches("version = 1\n")
             ),
         );
-        assert_prints(&repo, "app", "case/app-0x-feat", "0.6.0");
+        assert_prints(&repo, "app", "case/app-0x-feat", "0.8.0");
     }
 
     // The mistakes arz version can meet, each with its fix.

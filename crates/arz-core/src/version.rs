@@ -152,12 +152,23 @@ impl Serialize for Version {
 /// ```
 pub fn tag_prefix(glob: &str) -> Result<&str, Invalid> {
     match glob.strip_suffix('*') {
-        Some(prefix) if !prefix.contains(['*', '?', '[', '\\']) => Ok(prefix),
+        Some(prefix) if is_tag_name_start(prefix) => Ok(prefix),
         _ => Err(Invalid(format!(
             "the tags glob {:?} must be a literal prefix and one star, such as \"api-v*\", so that the version is what follows the prefix",
             crate::untrusted_text(glob.as_bytes())
         ))),
     }
+}
+
+/// Whether `prefix` can begin a git tag name that CI can pass along as one plain word: ASCII
+/// letters, digits, `-`, `_`, `.` and `/`, not starting with `-`, `.` or `/`, with no `..`,
+/// `//` or `/.`. A version, digits and dots, then always completes a valid tag name.
+fn is_tag_name_start(prefix: &str) -> bool {
+    prefix
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+        && !prefix.starts_with(['-', '.', '/'])
+        && !["..", "//", "/."].iter().any(|bad| prefix.contains(bad))
 }
 
 /// How far a set of changes moves a version, from nothing to the major part. Merging keeps the
@@ -572,6 +583,20 @@ mod tests {
             "api-v[0-9]*",
             "api-\\v*",
             "api-v*\\*",
+            // A prefix that could not begin a git tag name, or would carry a line break into a
+            // CI output.
+            "api v*",
+            "api:v*",
+            "api~v*",
+            "api^v*",
+            "api..v*",
+            "api@{v*",
+            "-v*",
+            ".v*",
+            "/v*",
+            "release//v*",
+            "api\nv*",
+            "api\u{1b}v*",
         ] {
             let error = tag_prefix(glob).unwrap_err();
             assert!(error.0.contains("tags"), "{glob}: {}", error.0);

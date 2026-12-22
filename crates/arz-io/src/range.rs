@@ -169,6 +169,8 @@ pub fn previous_release(git: &Git, tag: &str, glob: &str) -> Result<Option<Strin
 /// `shallow-history` in a shallow clone and `tags-missing` in a clone without tags when no
 /// release is found, since it may be beyond the boundary or not fetched; git failing.
 pub fn latest_release(git: &Git, commit: &ObjectId, glob: &str) -> Result<Option<String>, Problem> {
+    // A grafts file could hide a release from describe.
+    git.refuse_grafts()?;
     let latest = git.nearest_tag(commit.as_str(), glob)?;
     if latest.is_none() && !git.shallow_commits()?.is_empty() {
         return Err(Problem::error(

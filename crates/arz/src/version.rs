@@ -3,7 +3,7 @@
 //! moves or pushes a tag.
 
 use arz_core::config::Component;
-use arz_core::facts::Source;
+use arz_core::facts::{Availability, ContractItem, Kind, Reason, Source};
 use arz_core::version::{Previous, Release, Version, VersionRule, tag_prefix};
 use arz_core::{Code, ObjectId, Problem};
 use arz_io::EnvSnapshot;
@@ -62,16 +62,21 @@ pub(crate) fn run(args: &VersionArgs, env: &EnvSnapshot) -> Result<Found, Failed
     let to = arz_io::range::resolve_end(&setup.git, to_ref)?;
     let latest = match arz_io::range::latest_release(&setup.git, &to, &glob) {
         Ok(Some(tag)) => tag,
-        // A complete clone with tags, none of them a release of this component.
+        // A complete clone with tags, none of them on the main line behind the to-ref.
         Ok(None) => {
+            let off_main_line = setup.git.tags_matching(&glob)?;
+            // Releases exist, but not where arz looks: never taken for a first release.
+            if !off_main_line.is_empty() {
+                return Err(releases_off_the_main_line(&glob, to_ref, &off_main_line).into());
+            }
             let warning = (!args.first_release).then(|| no_release_tag(&glob, to_ref));
-            return Ok(first_release(&setup, prefix, to, warning));
+            return unclaimed(&setup, first_release(&setup, prefix, to, warning));
         }
         // A complete clone without tags cannot show whether a release exists; the owner says it
         // never released. A shallow clone is not taken on trust: its releases may lie beyond the
         // boundary, and a shallow CI checkout must never print the initial version again.
         Err(problem) if args.first_release && problem.code == Code::TagsMissing => {
-            return Ok(first_release(&setup, prefix, to, None));
+            return unclaimed(&setup, first_release(&setup, prefix, to, None));
         }
         Err(problem) => return Err(problem.into()),
     };
@@ -131,8 +136,8 @@ pub(crate) fn run(args: &VersionArgs, env: &EnvSnapshot) -> Result<Found, Failed
         &facts.kinds,
     )
     .map_err(|invalid| Problem::error(Code::ConfigInvalid, invalid.0))?
-    .ok_or_else(|| nothing_to_release(&setup, &latest))?;
-    Ok(Found { release, warnings })
+    .ok_or_else(|| nothing_to_release(&setup, &latest, &facts.kinds.contract))?;
+    unclaimed(&setup, Found { release, warnings })
 }
 
 /// The first release: the component's initial version, with the warning when the clone is
@@ -149,6 +154,29 @@ fn first_release(setup: &Setup, prefix: &str, to: ObjectId, warning: Option<Prob
     }
 }
 
+fn releases_off_the_main_line(glob: &str, to_ref: &str, tags: &[String]) -> Problem {
+    let shown: Vec<String> = tags
+        .iter()
+        .take(3)
+        .map(|tag| format!("{:?}", arz_core::untrusted_text(tag.as_bytes())))
+        .collect();
+    let more = tags.len().saturating_sub(shown.len());
+    Problem::error(
+        Code::RefNotFound,
+        format!(
+            "release tags matching {:?} exist ({}{}), but none is on the main line behind {:?} (its first-parent history), so this is not a first release; tag the release on the main line, or pass --to-ref a commit that has one behind it",
+            arz_core::untrusted_text(glob.as_bytes()),
+            shown.join(", "),
+            if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            },
+            arz_core::untrusted_text(to_ref.as_bytes())
+        ),
+    )
+}
+
 fn no_release_tag(glob: &str, to_ref: &str) -> Problem {
     Problem::warning(
         Code::FirstRelease,
@@ -160,10 +188,38 @@ fn no_release_tag(glob: &str, to_ref: &str) -> Problem {
     )
 }
 
-fn nothing_to_release(setup: &Setup, latest: &str) -> Problem {
+/// `found`, unless its tag already exists (a hotfix tagged off the main line, say): a workflow
+/// would then fail to create it, or move it, and tags are never moved.
+fn unclaimed(setup: &Setup, found: Found) -> Result<Found, Failed> {
+    let tag = &found.release.tag;
+    match setup.git.resolve_commit(&format!("refs/tags/{tag}"))? {
+        None => Ok(found),
+        Some(commit) => Err(Problem::error(
+            Code::TagExists,
+            format!(
+                "the next tag {tag} already exists, at {} (not on the main line behind the to-ref, or arz would have counted from it); tag the release on the main line, or delete nothing and decide the version by hand",
+                commit.short12()
+            ),
+        )
+        .into()),
+    }
+}
+
+fn nothing_to_release(setup: &Setup, latest: &str, contract: &Kind<ContractItem>) -> Problem {
     let latest = arz_core::untrusted_text(latest.as_bytes());
     let what = match setup.component.version_rule {
         VersionRule::Semver => format!("no commit of component {} since {latest}", setup.name),
+        VersionRule::Contract
+            if contract.availability
+                == (Availability::Unavailable {
+                    reason: Reason::NoOpenapiFile,
+                }) =>
+        {
+            format!(
+                "no configured OpenAPI file is at either end since {latest}, so there is no contract change; check components.{}.openapi",
+                setup.name
+            )
+        }
         VersionRule::Contract => format!(
             "no API contract change of component {} since {latest}, whatever the commits say",
             setup.name
