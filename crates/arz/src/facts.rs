@@ -69,9 +69,20 @@ pub(crate) struct Report {
     pub(crate) warnings: Vec<Problem>,
 }
 
+/// Why a run wrote no facts: one problem, or several found together, such as every `OpenAPI`
+/// file that failed to load (ARZ-28).
+#[derive(Debug)]
+pub(crate) struct Failed(pub(crate) Vec<Problem>);
+
+impl From<Problem> for Failed {
+    fn from(problem: Problem) -> Self {
+        Self(vec![problem])
+    }
+}
+
 pub(crate) const DEFAULT_CONFIG_PATH: &str = ".arz.toml";
 
-pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem> {
+pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Failed> {
     let git = Git::discover(env)?;
     let workspace = Workspace::new(git.root());
     let (config, config_file) = load_config(&git, &workspace, args.config.as_deref())?;

@@ -78,10 +78,18 @@ fn main() -> ExitCode {
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Facts(args) => run("facts", &args.output.clone(), |env| {
-            facts::run(&args, env).map(|report| Done {
-                written: vec![report.written],
-                kinds: Some(report.kinds),
-                problems: report.warnings,
+            Ok(match facts::run(&args, env) {
+                Ok(report) => Done {
+                    written: vec![report.written],
+                    kinds: Some(report.kinds),
+                    problems: report.warnings,
+                },
+                // No facts are written; every problem found is reported.
+                Err(facts::Failed(problems)) => Done {
+                    written: Vec::new(),
+                    kinds: None,
+                    problems,
+                },
             })
         }),
         Command::Schema => schema(),

@@ -106,6 +106,29 @@ fn change(raw: RawChange) -> Result<Change, Unreadable> {
     })
 }
 
+/// The end of a range whose `OpenAPI` file oasdiff could not load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailedEnd {
+    /// The first end, oasdiff's base.
+    Base,
+    /// The second end, oasdiff's revision.
+    Revision,
+}
+
+/// Which end oasdiff could not load, read from its standard error, or `None` when it failed
+/// for another reason (an external reference refused, say).
+#[must_use]
+pub fn failed_end(stderr: &[u8]) -> Option<FailedEnd> {
+    let starts = |prefix: &[u8]| stderr.trim_ascii_start().starts_with(prefix);
+    if starts(b"Error: failed to load base spec from ") {
+        Some(FailedEnd::Base)
+    } else if starts(b"Error: failed to load revision spec from ") {
+        Some(FailedEnd::Revision)
+    } else {
+        None
+    }
+}
+
 /// The impact of a change at `level`: oasdiff's `ERR` and `WARN` (a change that may break) are
 /// breaking, `INFO` is compatible.
 #[must_use]
@@ -116,14 +139,62 @@ pub const fn impact(level: Level) -> Impact {
     }
 }
 
-/// The contract items of `reported` in canonical order (operation, then id, then text, then
-/// level and commits), each
-/// citing the commits of `changed` (the range's commits with the files each changes) that
-/// changed a file the change was found in, or the `OpenAPI` file `openapi` when oasdiff named
-/// none.
+/// The rule id arz gives an `OpenAPI` file that is at the second end of a range only.
+pub const SPEC_ADDED: &str = "spec-added";
+
+/// The rule id arz gives an `OpenAPI` file that is at the first end of a range only.
+pub const SPEC_REMOVED: &str = "spec-removed";
+
+/// The spec name of an `OpenAPI` file: its file stem, the last segment without its last
+/// extension.
+///
+/// ```
+/// use arz_core::contract::spec_name;
+///
+/// assert_eq!(spec_name("api/admin.json"), "admin");
+/// assert_eq!(spec_name("v2.openapi.yaml"), "v2.openapi");
+/// assert_eq!(spec_name("api/openapi"), "openapi");
+/// ```
+#[must_use]
+pub fn spec_name(path: &str) -> &str {
+    let file = path.rsplit_once('/').map_or(path, |(_, file)| file);
+    match file.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => file,
+    }
+}
+
+/// Which end of the range an `OpenAPI` file is at, when it is at one end only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OneEnd {
+    /// Only at the second end: the range added it.
+    Added,
+    /// Only at the first end: the range removed it.
+    Removed,
+}
+
+/// The ids of the commits of `changed` that changed one of `files`.
+fn commits_changing(changed: &CommitSet, files: &BTreeSet<String>) -> Vec<ObjectId> {
+    changed
+        .iter()
+        .filter(|(_, paths)| {
+            paths
+                .iter()
+                .any(|path| files.iter().any(|file| file.as_bytes() == path.as_bytes()))
+        })
+        .map(|(id, _)| id.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// The contract items of `reported`, oasdiff's changes to the `OpenAPI` file `openapi`, each
+/// naming its spec and citing the commits of `changed` (the range's commits with the files
+/// each changes) that changed a file the change was found in, or `openapi` when oasdiff named
+/// none. Put the items of every file through [`in_order`].
 #[must_use]
 pub fn items(reported: Vec<Change>, openapi: &str, changed: &CommitSet) -> Vec<ContractItem> {
-    let mut items: Vec<ContractItem> = reported
+    reported
         .into_iter()
         .map(|change| {
             let files = if change.sources.is_empty() {
@@ -131,32 +202,50 @@ pub fn items(reported: Vec<Change>, openapi: &str, changed: &CommitSet) -> Vec<C
             } else {
                 change.sources
             };
-            let commits: BTreeSet<ObjectId> = changed
-                .iter()
-                .filter(|(_, paths)| {
-                    paths
-                        .iter()
-                        .any(|path| files.iter().any(|file| file.as_bytes() == path.as_bytes()))
-                })
-                .map(|(id, _)| id.clone())
-                .collect();
             ContractItem {
                 id: change.id,
                 impact: impact(change.level),
                 level: change.level,
                 operation: change.operation,
                 text: change.text,
-                commits: commits.into_iter().collect(),
+                commits: commits_changing(changed, &files),
+                spec: Some(spec_name(openapi).to_owned()),
             }
         })
-        .collect();
-    // Operation, id and text, as SPEC §4.2 orders them; level and commits break the remaining
-    // ties, so the order never depends on oasdiff's.
+        .collect()
+}
+
+/// The item of an `OpenAPI` file at one end of the range only: an added spec is compatible
+/// (`info`); a removed one is breaking (`error`), as its consumers lose the whole API. It
+/// cites the commits of `changed` that changed the file.
+#[must_use]
+pub fn one_end_item(openapi: &str, end: OneEnd, changed: &CommitSet) -> ContractItem {
+    let (id, level, verb) = match end {
+        OneEnd::Added => (SPEC_ADDED, Level::Info, "added"),
+        OneEnd::Removed => (SPEC_REMOVED, Level::Error, "removed"),
+    };
+    ContractItem {
+        id: id.to_owned(),
+        impact: impact(level),
+        level,
+        operation: None,
+        text: format!("the OpenAPI file {} was {verb}", clean(openapi)),
+        commits: commits_changing(changed, &BTreeSet::from([openapi.to_owned()])),
+        spec: Some(clean(spec_name(openapi))),
+    }
+}
+
+/// The contract items of every spec in canonical order: operation, id, text and spec, as SPEC
+/// §4.2 orders them; level and commits break the remaining ties, so the order never depends on
+/// oasdiff's or on the order the files are configured in.
+#[must_use]
+pub fn in_order(mut items: Vec<ContractItem>) -> Vec<ContractItem> {
     items.sort_by(|a, b| {
-        (&a.operation, &a.id, &a.text, a.level, &a.commits).cmp(&(
+        (&a.operation, &a.id, &a.text, &a.spec, a.level, &a.commits).cmp(&(
             &b.operation,
             &b.id,
             &b.text,
+            &b.spec,
             b.level,
             &b.commits,
         ))
@@ -216,7 +305,10 @@ impl Impact {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Change, Impact, changes, impact, is_pinned_oasdiff, items};
+    use super::{
+        Change, FailedEnd, Impact, OneEnd, SPEC_ADDED, SPEC_REMOVED, changes, failed_end, impact,
+        in_order, is_pinned_oasdiff, items, one_end_item, spec_name,
+    };
     use crate::ObjectId;
     use crate::component::{CommitSet, RepoPath};
     use crate::facts::Level;
@@ -295,7 +387,7 @@ mod tests {
             text: "t".to_owned(),
             sources: sources.iter().map(|s| (*s).to_owned()).collect(),
         };
-        let listed = items(
+        let listed = in_order(items(
             vec![
                 change("b-rule", Some("POST /x"), &[]),
                 change("a-rule", Some("GET /x"), &["api/schemas.yaml"]),
@@ -303,13 +395,95 @@ mod tests {
             ],
             "api/openapi.yaml",
             &changed,
-        );
+        ));
         let order: Vec<&str> = listed.iter().map(|item| item.id.as_str()).collect();
         assert_eq!(order, ["c-rule", "a-rule", "b-rule"]);
         assert_eq!(listed[0].commits, Vec::<ObjectId>::new());
         assert_eq!(listed[1].commits, [id(B)]);
         // No source named: the commits that changed the OpenAPI file itself.
         assert_eq!(listed[2].commits, [id(A)]);
+        assert!(
+            listed
+                .iter()
+                .all(|item| item.spec.as_deref() == Some("openapi"))
+        );
+    }
+
+    // ARZ-28 AC #2: the same change in two specs is two items, ordered by spec after operation,
+    // id and text, whatever order the files are configured in.
+    #[test]
+    fn the_same_change_in_two_specs_is_ordered_by_spec() {
+        let change = || Change {
+            id: "endpoint-added".to_owned(),
+            level: Level::Info,
+            operation: Some("GET /health".to_owned()),
+            text: "endpoint added".to_owned(),
+            sources: BTreeSet::new(),
+        };
+        let changed = CommitSet::new();
+        let listed = in_order(
+            items(vec![change()], "v2/public.yaml", &changed)
+                .into_iter()
+                .chain(items(vec![change()], "api/admin.json", &changed))
+                .collect(),
+        );
+        let specs: Vec<Option<&str>> = listed.iter().map(|item| item.spec.as_deref()).collect();
+        assert_eq!(specs, [Some("admin"), Some("public")]);
+    }
+
+    // ARZ-28 AC #3: a spec at one end only is an added (compatible) or removed (breaking) item
+    // citing the commits that changed the file.
+    #[test]
+    fn a_spec_at_one_end_only_is_added_or_removed() {
+        let changed: CommitSet = [
+            (
+                id(A),
+                BTreeSet::from([RepoPath::new(b"api/partner.yaml".to_vec())]),
+            ),
+            (
+                id(B),
+                BTreeSet::from([RepoPath::new(b"README.md".to_vec())]),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let added = one_end_item("api/partner.yaml", OneEnd::Added, &changed);
+        assert_eq!(
+            (added.id.as_str(), added.impact, added.level),
+            (SPEC_ADDED, Impact::Compatible, Level::Info)
+        );
+        assert_eq!(added.text, "the OpenAPI file api/partner.yaml was added");
+        assert_eq!(added.commits, [id(A)]);
+        assert_eq!(added.spec.as_deref(), Some("partner"));
+        assert_eq!(added.operation, None);
+        let removed = one_end_item("api/old.yaml", OneEnd::Removed, &changed);
+        assert_eq!(
+            (removed.id.as_str(), removed.impact, removed.level),
+            (SPEC_REMOVED, Impact::Breaking, Level::Error)
+        );
+        assert_eq!(removed.commits, Vec::<ObjectId>::new());
+    }
+
+    #[test]
+    fn the_spec_name_is_the_file_stem() {
+        assert_eq!(spec_name("api/openapi.yaml"), "openapi");
+        assert_eq!(spec_name("openapi.json"), "openapi");
+        assert_eq!(spec_name("a/b/v2.public.yml"), "v2.public");
+        assert_eq!(spec_name("api/.openapi"), ".openapi");
+        assert_eq!(spec_name("contract"), "contract");
+    }
+
+    #[test]
+    fn a_load_failure_names_its_end() {
+        assert_eq!(
+            failed_end(b"Error: failed to load base spec from \"x:a.yaml\": yaml error"),
+            Some(FailedEnd::Base)
+        );
+        assert_eq!(
+            failed_end(b"Error: failed to load revision spec from \"y:a.json\": json error\n"),
+            Some(FailedEnd::Revision)
+        );
+        assert_eq!(failed_end(b"Error: external $ref not allowed"), None);
     }
 
     #[test]

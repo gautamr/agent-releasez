@@ -246,7 +246,7 @@
           }
         },
         "id": {
-          "description": "The oasdiff rule id.",
+          "description": "The oasdiff rule id, or arz's `spec-added` or `spec-removed`.",
           "type": "string"
         },
         "impact": {
@@ -264,8 +264,16 @@
             "null"
           ]
         },
+        "spec": {
+          "description": "The spec the change came from: the file stem of its `OpenAPI` file. Absent from facts\nwritten before arz compared several files per component.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "text": {
-          "description": "oasdiff's text.",
+          "description": "oasdiff's text, or arz's for an added or removed spec.",
           "type": "string"
         }
       },

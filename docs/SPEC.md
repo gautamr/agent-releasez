@@ -214,7 +214,7 @@ model = "claude-sonnet-5-5"                  # the model of `arz write --engine 
 path = "services/api"                        # path prefix; "" (the default) is the whole repository
 tags = "api-v*"                              # glob for this component's release tags; optional
 audiences = ["engineering", "stakeholders", "operations", "integrators"]  # optional; default every audience
-openapi = "services/api/openapi.yaml"        # contract that oasdiff compares at the two refs; optional
+openapi = ["services/api/openapi.yaml", "services/api/admin.json"]  # contracts oasdiff compares at the two refs; one path or a list; optional
 migrations = ["services/api/migrations/**"]  # a file added under these is a migration; optional
 
 [components.api.environments.production]
@@ -276,9 +276,12 @@ Rules for values:
   exit 2) that names the key, so the facts never mark a configured kind as produced with no
   items, or as unavailable for a reason that is not true. No key is refused this way today:
   `openapi`, `migrations` and `hints` are built (ARZ-5).
-- `openapi` names one file. When the range's to-commit or from-commit holds a folder, a symbolic
-  link or a submodule at that path, the configuration is invalid (`config-invalid`, exit 2),
-  found before any tool is looked for.
+- `openapi` names one file, or a list of at least one (a list of one is the same as the string).
+  Each file's spec name is its file stem (`admin` for `services/api/admin.json`); a file named
+  twice, two files with the same stem in one component, or an empty list is `config-invalid`
+  (exit 2), so every spec name is unambiguous. When the range's to-commit or from-commit holds a
+  folder, a symbolic link or a submodule at a configured path, the configuration is invalid
+  (`config-invalid`, exit 2), found before any tool is looked for.
 - `output` is created if missing. Facts go to
   `<output>/<component>/<from12>..<to12>/facts.json` and notes to `<audience>.md` beside it, where
   `<from12>` and `<to12>` are the first twelve hex digits of the resolved commits. Ref names are
@@ -294,8 +297,8 @@ are implicit for every component, with no configuration beyond `openapi` and `mi
 breaking contract change and an added migration are always action required. Their names,
 `contract` and `migrations`, are reserved, and two hints of a component never share a name
 (`config-invalid`). Their action text is fixed by arz: "Update the API clients for the breaking
-contract changes before this release reaches them." (paths: the `openapi` file; commits: those of
-the breaking changes) and "Apply the added migrations when this release is deployed." (paths and
+contract changes before this release reaches them." (paths: the `openapi` files whose spec has a
+breaking change; commits: those of the breaking changes) and "Apply the added migrations when this release is deployed." (paths and
 commits: those of the migrations). Both speak to every audience of the component. Hint text comes
 from the configuration, which the owner controls, and is cleaned like repository text (§4.2);
 commit text never becomes an action. A hint no commit touches gives no item.
@@ -393,16 +396,26 @@ Every kind appears in every facts file with a `status`:
 
 - `produced`: the items, possibly none.
 - `unavailable`, with a `reason`, when the repository content does not allow it: `not-configured`
-  (no `openapi`, `migrations` or `board`), `no-openapi-file` (the file is missing at one of the two
-  refs).
+  (no `openapi`, `migrations` or `board`), `no-openapi-file` (no configured `openapi` file is at
+  either ref).
 
 A kind is never omitted. A missing tool or a tool at another version than the pin is not an
 `unavailable` kind but a problem with the surroundings (exit 3, §7 rule 8): otherwise a terminal
 with oasdiff and a runner without it would write different facts for the same refs.
 
-The contract is compared only when the `openapi` file is at both ends; then oasdiff must be there
-at the pin, and a file at one end only is `no-openapi-file` without looking for oasdiff, so both
-places write the same facts. arz runs `oasdiff changelog --format json
+Each configured `openapi` file is handled on its own, in the order written, and its items name
+its spec (`spec`, the file stem):
+
+- A file at both ends is compared with oasdiff, which must then be there at the pin.
+- A file at one end only gives one item without oasdiff: `spec-added` (`compatible`, `info`)
+  when only the to-commit has it, `spec-removed` (`breaking`, `error`, as its consumers lose the
+  whole API) when only the from-commit has it. Its `operation` is null, its `text` names the
+  file, and it cites the commits of the range that changed the file.
+- A file at neither end gives nothing. When no configured file is at either end, the kind is
+  `no-openapi-file`, and oasdiff is not looked for.
+
+oasdiff is looked for only when a file is at both ends, so both places write the same facts.
+For each such file arz runs `oasdiff changelog --format json
 --allow-external-refs=false --stability-level beta --config <empty file> <from-commit>:<path>
 <to-commit>:<path>` in the repository root, never with `--fetch`, `--fail-on` or `--open`:
 
@@ -416,8 +429,11 @@ places write the same facts. arz runs `oasdiff changelog --format json
   another default cannot change the facts: endpoints marked `x-stability-level: draft` or
   `alpha` are left out of the changelog, as unstable endpoints carry no promise to consumers.
   The facts do not list what was left out.
-- A contract that oasdiff cannot load at the two ends (exit 102, or 123 for a refused external
-  `$ref`) exits 3 with `tool-failed`, naming the file and both ends.
+- A contract that oasdiff cannot load (exit 102) is a `tool-failed` problem naming the file and
+  the end it failed at; one that fails otherwise (123 for a refused external `$ref`) names the
+  file and both ends. Every other file is still compared, so each failure is reported, and then
+  the run exits 3 and writes no facts: facts that left one spec out would understate the
+  breaking changes.
 - A contract change cites the commits of the range that changed a file oasdiff found the change
   in (`baseSource` and `revisionSource`, so a change in a referenced schema file cites the
   commits that changed that file), or the `openapi` file when oasdiff names none. Commits are
@@ -488,7 +504,7 @@ Items, by kind:
 | tasks | `id`, `title`, `status`, `final_summary` (the task's Final Summary section, or null when it has none), `commits` (the ids of the range's commits of the component whose messages name it), `on_board` (bool; `false` for an id found in a message but not on the board, whose title, status and final summary are then null) |
 | decisions | `id`, `title`, `status`, `commit` (the commit that added it, or null, §4.1) |
 | migrations | `path`, `commit` (or null, §4.1) |
-| contract | `id` (the oasdiff rule id), `impact` (`breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`), `level` (`error`, `warning` or `info`, as oasdiff reports it), `operation` (for example `GET /v1/items`, or null), `text`, `commits` (commits in the range that changed a file the change was found in, §4.1) |
+| contract | `id` (the oasdiff rule id, or `spec-added` or `spec-removed`, §4.1), `impact` (`breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`), `level` (`error`, `warning` or `info`, as oasdiff reports it), `operation` (for example `GET /v1/items`, or null), `text`, `commits` (commits in the range that changed a file the change was found in, §4.1), `spec` (the file stem of the `openapi` file it came from; absent in facts written before ARZ-28) |
 | consumers | `hint` (name; `contract` and `migrations` for the implicit hints), `action`, `audiences`, `paths`, `commits` |
 
 Determinism rules:
@@ -500,7 +516,7 @@ Determinism rules:
 - Order: commits by `committed_at`, then `id`; tasks and decisions by id, comparing the number
   after the prefix numerically, a subtask's part by part (`ARZ-2` before `ARZ-2.1` before
   `ARZ-10`); migrations, consumers by `hint` and consumers' `paths` by
-  byte order; contract changes by `operation` (null first), then `id`, then `text`; every id list by byte
+  byte order; contract changes by `operation` (null first), then `id`, then `text`, then `spec`; every id list by byte
   order. A canonical order, not git's traversal order, is what lets fact sets merge (§8).
 - Commits belong to a component by the files they change under its path prefix, as
   release-please and the semantic-release monorepo plugins attribute them: a commit belongs when

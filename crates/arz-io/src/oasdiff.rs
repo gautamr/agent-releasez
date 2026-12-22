@@ -80,6 +80,21 @@ impl Oasdiff {
             revision.as_str(),
         ];
         let finished = process::run(&self.env, "oasdiff", &args, git.root(), None)?;
+        if let Some(end) = contract::failed_end(&finished.stderr).filter(|_| !finished.success) {
+            let at = match end {
+                contract::FailedEnd::Base => from,
+                contract::FailedEnd::Revision => to,
+            };
+            return Err(Problem::error(
+                Code::ToolFailed,
+                format!(
+                    "oasdiff cannot load {path} at {} ({}): {}",
+                    arz_core::untrusted_text(at.named.as_bytes()),
+                    at.commit.short12(),
+                    arz_core::untrusted_text(finished.stderr.trim_ascii())
+                ),
+            ));
+        }
         if !finished.success {
             return Err(Problem::error(
                 Code::ToolFailed,

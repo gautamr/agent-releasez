@@ -114,7 +114,7 @@ mod tests {
                 "--grep",
                 subject,
                 "-1",
-                "v1.1.0",
+                "--all",
             ],
         )
     }
@@ -174,80 +174,153 @@ mod tests {
         );
     }
 
-    // AC #2: each contract change carries its impact and oasdiff's level; a change in a file the
-    // contract references cites the commit that changed that file.
+    // AC #2 (ARZ-5, ARZ-28): each contract change carries its impact, oasdiff's level and the
+    // spec it came from, YAML and JSON alike; a change in a file the contract references cites
+    // the commit that changed that file.
     #[test]
-    fn contract_changes_are_marked_breaking_or_compatible() {
+    fn contract_changes_are_marked_breaking_or_compatible_with_their_spec() {
         let (_dir, repo) = fixture();
         arz(&repo, "v1.0.0", "v1.1.0").assert().success();
         let facts = facts(&repo, "v1.0.0", "v1.1.0");
         let contract = &facts["kinds"]["contract"];
         assert_eq!(contract["status"], "produced");
-        let summary: Vec<(String, String, String, String)> = contract["items"]
+        let summary: Vec<[String; 5]> = contract["items"]
             .as_array()
             .unwrap()
             .iter()
             .map(|item| {
-                (
-                    item["operation"].as_str().unwrap().to_owned(),
-                    item["id"].as_str().unwrap().to_owned(),
-                    item["impact"].as_str().unwrap().to_owned(),
-                    item["level"].as_str().unwrap().to_owned(),
-                )
+                ["operation", "id", "impact", "level", "spec"]
+                    .map(|key| item[key].as_str().unwrap().to_owned())
             })
             .collect();
-        let row = |operation: &str, id: &str, impact: &str, level: &str| {
-            (
-                operation.to_owned(),
-                id.to_owned(),
-                impact.to_owned(),
-                level.to_owned(),
-            )
-        };
+        let row = |fields: [&str; 5]| fields.map(str::to_owned);
         assert_eq!(
             summary,
             [
-                row(
+                row([
                     "GET /v1/items",
                     "request-parameter-removed",
                     "breaking",
-                    "warning"
-                ),
-                row(
+                    "warning",
+                    "openapi"
+                ]),
+                row([
                     "GET /v1/items",
                     "response-optional-property-added",
                     "compatible",
-                    "info"
-                ),
-                row(
+                    "info",
+                    "openapi"
+                ]),
+                row([
                     "GET /v1/old",
                     "api-path-removed-without-deprecation",
                     "breaking",
-                    "error"
-                ),
-                row("POST /v1/items", "endpoint-added", "compatible", "info"),
+                    "error",
+                    "openapi"
+                ]),
+                row([
+                    "POST /admin/users",
+                    "endpoint-added",
+                    "compatible",
+                    "info",
+                    "admin"
+                ]),
+                row([
+                    "POST /v1/items",
+                    "endpoint-added",
+                    "compatible",
+                    "info",
+                    "openapi"
+                ]),
             ]
         );
-        let schema_change = &contract["items"][1];
         assert_eq!(
-            schema_change["commits"],
+            contract["items"][1]["commits"],
             json!([commit(&repo, "feat(api): name each item")])
+        );
+        assert_eq!(
+            contract["items"][3]["commits"],
+            json!([commit(&repo, "feat(admin): add POST /admin/users")])
         );
         assert_eq!(facts["tools"]["oasdiff"], "1.38.0");
     }
 
-    // AC #2: the facts say plainly when no contract changes could be produced.
+    // ARZ-28 AC #3: a spec present at one end only is reported per file, as added or removed,
+    // and the other specs are still compared.
     #[test]
-    fn an_openapi_file_missing_at_one_ref_is_no_openapi_file() {
+    fn a_spec_at_one_end_only_is_added_or_removed() {
         let (_dir, repo) = fixture();
         arz(&repo, "v1.1.0", "v1.2.0").assert().success();
         let facts = facts(&repo, "v1.1.0", "v1.2.0");
+        assert_eq!(
+            facts["kinds"]["contract"],
+            json!({
+                "status": "produced",
+                "items": [
+                    {
+                        "id": "spec-added",
+                        "impact": "compatible",
+                        "level": "info",
+                        "operation": null,
+                        "text": "the OpenAPI file api/partner.yaml was added",
+                        "commits": [commit(&repo, "feat(partner): publish the partner API")],
+                        "spec": "partner",
+                    },
+                    {
+                        "id": "spec-removed",
+                        "impact": "breaking",
+                        "level": "error",
+                        "operation": null,
+                        "text": "the OpenAPI file api/openapi.yaml was removed",
+                        "commits": [commit(&repo, "chore(api): move the contract to its own repository")],
+                        "spec": "openapi",
+                    },
+                ],
+            })
+        );
+        // admin.json is at both ends, so oasdiff compared it.
+        assert_eq!(facts["tools"]["oasdiff"], "1.38.0");
+        let consumers = &facts["kinds"]["consumers"]["items"];
+        assert_eq!(consumers[0]["hint"], "contract");
+        assert_eq!(consumers[0]["paths"], json!(["api/openapi.yaml"]));
+    }
+
+    // AC #2: the facts say plainly when no contract could be compared: no configured file is
+    // at either end.
+    #[test]
+    fn no_configured_spec_at_either_end_is_no_openapi_file() {
+        let (_dir, repo) = fixture();
+        std::fs::write(
+            repo.join(".arz.toml"),
+            "version = 1\n[components.api]\nopenapi = [\"api/nowhere.yaml\", \"api/partner.yaml\"]\n",
+        )
+        .unwrap();
+        arz(&repo, "v1.0.0", "v1.1.0").assert().success();
+        let facts = facts(&repo, "v1.0.0", "v1.1.0");
         assert_eq!(
             facts["kinds"]["contract"],
             json!({ "status": "unavailable", "reason": "no-openapi-file", "items": [] })
         );
         // oasdiff is not needed, so it did not run.
         assert!(facts["tools"].get("oasdiff").is_none());
+    }
+
+    // ARZ-28 AC #1: a list of one gives exactly the kinds the string gives.
+    #[test]
+    fn a_list_of_one_spec_behaves_like_the_string() {
+        let kinds = |openapi: &str| {
+            let (_dir, repo) = fixture();
+            std::fs::write(
+                repo.join(".arz.toml"),
+                format!("version = 1\n[components.api]\nopenapi = {openapi}\n"),
+            )
+            .unwrap();
+            arz(&repo, "v1.0.0", "v1.2.0").assert().success();
+            facts(&repo, "v1.0.0", "v1.2.0")["kinds"].clone()
+        };
+        let string = kinds("\"api/openapi.yaml\"");
+        assert_eq!(string, kinds("[\"api/openapi.yaml\"]"));
+        assert_eq!(string["contract"]["items"][0]["id"], "spec-removed");
     }
 
     // AC #3: a path hint marks the commits that touch its paths as action required, and the
@@ -332,16 +405,25 @@ mod tests {
         assert!(!repo.join("release-notes").exists());
     }
 
-    // SPEC §4.1: a contract that does not load at both ends exits 3, naming the file.
+    // ARZ-28 AC #4: a spec that does not load names that file and ref; every other spec is still
+    // compared, so each failure is reported, and the run exits 3 without facts.
     #[test]
-    fn a_contract_that_does_not_load_exits_3_naming_the_file() {
+    fn a_spec_that_does_not_load_names_the_file_and_ref_and_the_others_are_compared() {
         let (_dir, repo) = fixture();
         let output = arz(&repo, "broken-1", "broken-2").output().unwrap();
         assert_eq!(output.status.code(), Some(3));
         let message = stderr(&output);
         assert!(message.contains("error[tool-failed]"), "{message}");
-        assert!(message.contains("api/openapi.yaml"), "{message}");
-        assert!(message.contains("broken-1"), "{message}");
+        assert!(
+            message.contains("oasdiff cannot load api/openapi.yaml at broken-1"),
+            "{message}"
+        );
+        assert!(
+            message.contains("oasdiff cannot load api/admin.json at broken-2"),
+            "{message}"
+        );
+        assert!(!message.contains("partner.yaml"), "{message}");
+        assert!(!repo.join("release-notes").exists());
     }
 
     // AC #4, SPEC §4.1: a contract whose $ref leaves the repository's git tree (a URL, a file URL,
