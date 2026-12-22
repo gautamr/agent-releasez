@@ -104,7 +104,7 @@ change asks something of a reader of the notes:
 
 ```toml
 [components.api]
-openapi = "services/api/openapi.yaml"         # compared at the two ends with oasdiff
+openapi = ["services/api/openapi.yaml", "services/api/admin.json"]  # or one path as a string
 migrations = ["services/api/migrations/**"]   # a file added under these is a migration
 
 [[components.api.hints]]
@@ -114,11 +114,15 @@ action = "Add the new configuration keys before deploying."
 audiences = ["operations"]                    # default: every audience of the component
 ```
 
-- **Contract.** arz runs oasdiff (the version `mise.toml` pins) on the file at both commits,
+- **Contract.** arz runs oasdiff (the version `mise.toml` pins) on each file at both commits,
   read from git. Each change is `breaking` (oasdiff's error or warning level) or `compatible`
-  (info), and keeps oasdiff's `level`. When the file is missing at one end, the facts say
+  (info), keeps oasdiff's `level`, and names its `spec`: the file stem, so two files of a
+  component need different stems. A file at one end only is a `spec-added` (compatible) or
+  `spec-removed` (breaking) change. When no file is at either end, the facts say
   `no-openapi-file` and oasdiff is not needed; otherwise a missing oasdiff stops arz with exit
-  3. Endpoints marked `draft` or `alpha` are left out, as oasdiff does by default.
+  3. A file that does not load is named with the ref it failed at; arz still compares the
+  others, then exits 3 without writing facts. Endpoints marked `draft` or `alpha` are left
+  out, as oasdiff does by default.
 - **Migrations** are the files the range adds that match a glob.
 - **Hints** mark the commits that change a matching file as action required, with your action
   text. Two hints need no configuration: `contract` for a breaking contract change and
@@ -367,7 +371,7 @@ Every problem has a stable code and says what to do. The common ones:
 | `tool-missing`, `tool-version` | git, git-cliff or oasdiff is missing or at another version | install the pinned version: git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`), oasdiff 1.38.0 when a component names `openapi` (`mise x github:oasdiff/oasdiff@1.38.0 -- arz …`) |
 | `flag-invalid` | a flag that does not fit, such as `--release` without a `tags` glob | follow the message |
 | `config-invalid`, `config-unsupported` | the configuration has a mistake, or a key for a feature not built yet | fix or remove the key the message names |
-| `tool-failed` | a tool failed, for example oasdiff could not load the OpenAPI file at one end | fix the file the message names, or compare other refs |
+| `tool-failed` | a tool failed, for example oasdiff could not load an OpenAPI file at one end | fix each file the messages name, or compare other refs |
 | `board-missing` | a hub board without a usable `--board-checkout` | pass a clone of the hub, at the right `--board-ref` |
 | `pushed-missing` | the configured `pushed` ref is not in this clone | run the fetch command the message shows |
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |

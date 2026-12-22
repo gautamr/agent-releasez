@@ -1,9 +1,11 @@
 #!/bin/sh
-# A component with an API contract, migrations and a path hint (SPEC §3.2, §4.1; ARZ-5): between
-# v1.0.0 and v1.1.0 the OpenAPI file gains a compatible endpoint, loses a path (breaking, oasdiff
-# ERR) and a query parameter (may break, WARN), and a schema in a file it references changes; a
-# migration is added and a hinted configuration file changes. The OpenAPI file is gone at v1.2.0,
-# and broken-1 and broken-2 hold one that does not load. A hostile .oasdiff.yaml asks oasdiff for
+# A component with an API contract in several OpenAPI files, migrations and a path hint
+# (SPEC §3.2, §4.1; ARZ-5, ARZ-28). Between v1.0.0 and v1.1.0 api/openapi.yaml gains a compatible
+# endpoint, loses a path (breaking, oasdiff ERR) and a query parameter (may break, WARN), and a
+# schema in a file it references changes; the JSON spec api/admin.json gains an endpoint; a
+# migration is added and a hinted configuration file changes. Between v1.1.0 and v1.2.0
+# api/openapi.yaml is removed and api/partner.yaml added. At broken-1 api/openapi.yaml does not
+# load, and at broken-2 api/admin.json does not either. A hostile .oasdiff.yaml asks oasdiff for
 # text output and must be ignored.
 # Usage: sh fixtures/repos/contract.sh <new directory>
 set -eu
@@ -14,7 +16,7 @@ write .arz.toml 'version = 1
 audiences = ["engineering", "operations", "integrators"]
 
 [components.api]
-openapi = "api/openapi.yaml"
+openapi = ["api/openapi.yaml", "api/admin.json", "api/partner.yaml"]
 migrations = ["db/migrations/**"]
 
 [[components.api.hints]]
@@ -25,6 +27,7 @@ audiences = ["operations"]'
 write .oasdiff.yaml 'format: text
 fetch: true'
 write README.md '# api'
+write api/admin.json '{"openapi": "3.0.3", "info": {"title": "admin", "version": "1"}, "paths": {"/admin/users": {"get": {"responses": {"200": {"description": "ok"}}}}}}'
 write config/app.toml 'limit = 10'
 write db/migrations/0001_init.sql 'create table things (id text);'
 write api/schemas.yaml 'Item:
@@ -115,6 +118,8 @@ write api/schemas.yaml 'Item:
     id: {type: string}
     name: {type: string}'
 commit "feat(api): name each item"
+write api/admin.json '{"openapi": "3.0.3", "info": {"title": "admin", "version": "1"}, "paths": {"/admin/users": {"get": {"responses": {"200": {"description": "ok"}}}, "post": {"responses": {"201": {"description": "created"}}}}}}'
+commit "feat(admin): add POST /admin/users"
 write db/migrations/0002_items.sql 'create table items (id text, name text);'
 write db/seed.sql 'insert into items values (1);'
 commit "feat(db): add the items table"
@@ -127,11 +132,19 @@ tag v1.1.0
 
 git rm -q api/openapi.yaml api/schemas.yaml
 commit "chore(api): move the contract to its own repository"
+write api/partner.yaml 'openapi: 3.0.3
+info: {title: partner, version: "1"}
+paths:
+  /partner/orders:
+    get:
+      responses:
+        "200": {description: ok}'
+commit "feat(partner): publish the partner API"
 tag v1.2.0
 
 write api/openapi.yaml 'openapi: [this is not'
 commit "chore(api): bring back a broken contract"
 tag broken-1
-write README.md '# api, broken'
-commit "docs: note the breakage"
+write api/admin.json '{"openapi": [this is not'
+commit "chore(admin): break the admin contract too"
 tag broken-2

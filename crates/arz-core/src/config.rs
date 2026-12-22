@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::component::{PathPrefix, is_relative_path};
 use crate::consumers::{CONTRACT_HINT, MIGRATIONS_HINT};
+use crate::contract::spec_name;
 
 /// The configuration format this arz reads.
 pub const VERSION: u32 = 1;
@@ -51,8 +52,9 @@ pub struct Component {
     pub tags: Option<String>,
     /// The audiences its notes are written for, a subset of the top-level list.
     pub audiences: Vec<String>,
-    /// The `OpenAPI` file oasdiff compares.
-    pub openapi: Option<String>,
+    /// The `OpenAPI` files oasdiff compares, in the order written; empty when none is configured.
+    /// Each has its own file stem, the spec name its contract changes carry.
+    pub openapi: Vec<String>,
     /// Globs under which an added file is a migration.
     pub migrations: Vec<String>,
     /// Environments by name.
@@ -182,7 +184,7 @@ impl Component {
             path: PathPrefix::whole_repository(),
             tags: None,
             audiences,
-            openapi: None,
+            openapi: Vec::new(),
             migrations: Vec::new(),
             environments: BTreeMap::new(),
             hints: Vec::new(),
@@ -218,13 +220,21 @@ struct ComponentFile {
     path: String,
     tags: Option<String>,
     audiences: Option<Vec<String>>,
-    openapi: Option<String>,
+    openapi: Option<OneOrMany>,
     #[serde(default)]
     migrations: Vec<String>,
     #[serde(default)]
     environments: BTreeMap<String, EnvironmentFile>,
     #[serde(default)]
     hints: Vec<HintFile>,
+}
+
+/// A value written as one string or as a list of strings.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
 }
 
 #[derive(Deserialize)]
@@ -322,9 +332,7 @@ impl ComponentFile {
                 self.path
             ))
         })?;
-        self.openapi
-            .iter()
-            .try_for_each(|file| path(&format!("components.{component}.openapi"), file))?;
+        let openapi = openapi_files(component, self.openapi)?;
         self.migrations
             .iter()
             .try_for_each(|glob| path(&format!("components.{component}.migrations"), glob))?;
@@ -382,7 +390,7 @@ impl ComponentFile {
             path: prefix,
             tags: self.tags,
             audiences,
-            openapi: self.openapi,
+            openapi,
             migrations: self.migrations,
             environments,
             hints,
@@ -426,6 +434,41 @@ fn pushed_ref(text: &str) -> Result<(), Invalid> {
         )))
     } else {
         Ok(())
+    }
+}
+
+/// The `OpenAPI` files of a component: one path or a list of at least one, each a valid path,
+/// written once and with its own file stem, so each spec name is unambiguous (ARZ-28).
+fn openapi_files(component: &str, value: Option<OneOrMany>) -> Result<Vec<String>, Invalid> {
+    let key = format!("components.{component}.openapi");
+    let files = match value {
+        None => return Ok(Vec::new()),
+        Some(OneOrMany::One(file)) => vec![file],
+        Some(OneOrMany::Many(files)) if files.is_empty() => {
+            return Err(Invalid(format!(
+                "{key} is an empty list; name at least one OpenAPI file, or leave the key out"
+            )));
+        }
+        Some(OneOrMany::Many(files)) => files,
+    };
+    files.iter().try_for_each(|file| path(&key, file))?;
+    let twice = files.iter().enumerate().find_map(|(at, file)| {
+        files.iter().take(at).find_map(|earlier| {
+            if earlier == file {
+                Some(format!("{key} names {file} twice"))
+            } else if spec_name(earlier) == spec_name(file) {
+                Some(format!(
+                    "{key} names {earlier} and {file}, which share the spec name {:?} (the file stem); rename one",
+                    spec_name(file)
+                ))
+            } else {
+                None
+            }
+        })
+    });
+    match twice {
+        Some(message) => Err(Invalid(message)),
+        None => Ok(files),
     }
 }
 
@@ -570,6 +613,28 @@ anchor = "build"
         }
     }
 
+    // ARZ-28 AC #1: openapi takes a string or a list, and a list of one is the string.
+    #[test]
+    fn openapi_takes_a_string_or_a_list() {
+        let one = Config::parse("version = 1\n[components.api]\nopenapi = \"api/openapi.yaml\"\n")
+            .unwrap();
+        let list =
+            Config::parse("version = 1\n[components.api]\nopenapi = [\"api/openapi.yaml\"]\n")
+                .unwrap();
+        assert_eq!(one, list);
+        assert_eq!(one.components["api"].openapi, ["api/openapi.yaml"]);
+        let two = Config::parse(
+            "version = 1\n[components.api]\nopenapi = [\"api/openapi.yaml\", \"api/admin.json\"]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            two.components["api"].openapi,
+            ["api/openapi.yaml", "api/admin.json"]
+        );
+        let none = Config::parse("version = 1\n[components.api]\n").unwrap();
+        assert_eq!(none.components["api"].openapi, Vec::<String>::new());
+    }
+
     #[test]
     fn unknown_keys_are_named_at_every_level() {
         for (text, key) in [
@@ -601,6 +666,12 @@ anchor = "build"
             "version = 1\nboard = { repository = \"Hub\", path = \"backlog\" }\n",
             "version = 1\n[components.app]\naudiences = [\"integrators\"]\n",
             "version = 1\n[components.app]\naudiences = [\"engineering\"]\n[[components.app.hints]]\nname = \"x\"\npaths = [\"a\"]\naction = \"y\"\naudiences = [\"operations\"]\n",
+            // openapi: at least one file, each once, each with its own file stem (ARZ-28).
+            "version = 1\n[components.app]\nopenapi = []\n",
+            "version = 1\n[components.app]\nopenapi = [\"api/a.yaml\", \"api/a.yaml\"]\n",
+            "version = 1\n[components.app]\nopenapi = [\"v1/openapi.yaml\", \"v2/openapi.json\"]\n",
+            "version = 1\n[components.app]\nopenapi = [\"../a.yaml\"]\n",
+            "version = 1\n[components.app]\nopenapi = 3\n",
             // The implicit hints' names are reserved, and a hint name is used once (SPEC §3.2).
             "version = 1\n[components.app]\n[[components.app.hints]]\nname = \"contract\"\npaths = [\"a\"]\naction = \"y\"\n",
             "version = 1\n[components.app]\n[[components.app.hints]]\nname = \"migrations\"\npaths = [\"a\"]\naction = \"y\"\n",
