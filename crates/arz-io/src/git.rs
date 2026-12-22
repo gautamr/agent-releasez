@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use arz_core::component::ChangedPaths;
-use arz_core::git_output::{self, CommitObject, MINIMUM_GIT, Unreadable};
+use arz_core::git_output::{self, CommitObject, MINIMUM_GIT, TreeEntry, Unreadable};
 use arz_core::{Code, ObjectId, Problem};
 
 use crate::env::EnvSnapshot;
@@ -288,6 +288,28 @@ impl Git {
         let mut files = git_output::utf8_paths(&self.output(&args, None)?);
         files.sort();
         Ok(files)
+    }
+
+    /// What `commit` holds at `path`: nothing, a file, or something else (a folder, a symbolic
+    /// link, a submodule).
+    ///
+    /// # Errors
+    ///
+    /// git fails.
+    pub fn entry_at(&self, commit: &ObjectId, path: &str) -> Result<TreeEntry, Problem> {
+        let output = self.output(
+            &[
+                "ls-tree",
+                "-z",
+                "--full-tree",
+                "--end-of-options",
+                commit.as_str(),
+                "--",
+                path,
+            ],
+            None,
+        )?;
+        Ok(git_output::tree_entry(&output))
     }
 
     /// The bytes of each of `paths` at `commit`, in order; `None` for a path that is missing

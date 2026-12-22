@@ -150,13 +150,20 @@ All accessed 2026-12-04.
 - arz takes (ARZ-5): `oasdiff changelog --format json <from-commit>:<path> <to-commit>:<path>`,
   with full commit ids so a multi-file contract resolves its relative `$ref`s, never `--fetch`,
   never `--fail-on`, and with external `$ref`s refused (`--allow-external-refs=false`, which
-  v1.41.0 documents; ARZ-5 checks it on 1.38.0), so an untrusted contract cannot make oasdiff
-  fetch a URL; `ERR` and `WARN` map to `Impact::Breaking` (a change that may break is
+  v1.41.0 documents and `oasdiff changelog --help` lists on 1.38.0, checked 2026-12-22: a URL
+  `$ref` then fails with exit 123 while a relative `$ref` to another file at the same git
+  revision still resolves), so an untrusted contract cannot make oasdiff fetch a URL; `ERR` and `WARN` map to `Impact::Breaking` (a change that may break is
   reported as breaking) and `INFO` to `Compatible`, and the facts keep oasdiff's `level`. A failure
   to load a spec at one ref is `no-openapi-file` when the file is absent there and exit 3
   otherwise.
-- Open (ARZ-5): the stability threshold silently excludes `draft` and `alpha` endpoints; ARZ-5
-  decides whether the facts say so.
+- Checked on 1.38.0 (ARZ-5, 2026-12-22): without `--config`, oasdiff reads a `.oasdiff.yaml` from
+  the working directory (a repository's file asking for `format: text` changed the output), so
+  arz passes `--config` with an empty file. The JSON levels are numbers: `3` for `ERR`, `2` for
+  `WARN`, `1` for `INFO`; `baseSource.file` and `revisionSource.file` are repository-relative
+  for a `<commit>:<path>` input.
+- Decided (ARZ-5, owner 2026-12-22): the stability threshold stays oasdiff's `beta`, passed
+  explicitly, and the facts do not list the `draft` and `alpha` endpoints it leaves out
+  (SPEC §4.1).
 
 ## Release tools and conventions
 

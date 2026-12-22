@@ -51,7 +51,7 @@ jobs:
   # Format check, clippy with -D warnings, and every test: unit, law, doc and command tests. The
   # command tests build the fixture repositories and compare the facts arz writes with
   # fixtures/expected byte for byte, so a difference between a terminal and a runner, or between
-  # Linux and macOS, fails here (SPEC §7). git-cliff is installed because arz runs it.
+  # Linux and macOS, fails here (SPEC §7). git-cliff and oasdiff are installed because arz runs them.
   rust:
     name: rust (${{ matrix.os }})
     if: github.event_name != 'schedule'
@@ -70,12 +70,12 @@ jobs:
       # cache is off: mise's Rust is a symlink into rustup's directory, which the mise cache does
       # not hold. persist_github_token is false: the action uses the workflow token only for its
       # own downloads, so build scripts and proc macros in later steps never see it.
-      - name: Install the pinned Rust toolchain and git-cliff through mise
+      - name: Install the pinned Rust toolchain, git-cliff and oasdiff through mise
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           version: ${{ env.PINNED_MISE_VERSION }}
           sha256: ${{ matrix.os == 'macos-latest' && env.PINNED_MISE_SHA256_MACOS_ARM64 || env.PINNED_MISE_SHA256_LINUX_X64 }}
-          install_args: rust git-cliff
+          install_args: rust git-cliff github:oasdiff/oasdiff
           cache: false
           persist_github_token: "false"
 

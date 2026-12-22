@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::component::{PathPrefix, is_relative_path};
+use crate::consumers::{CONTRACT_HINT, MIGRATIONS_HINT};
 
 /// The configuration format this arz reads.
 pub const VERSION: u32 = 1;
@@ -176,7 +177,7 @@ impl Config {
 }
 
 impl Component {
-    fn whole(audiences: Vec<String>) -> Self {
+    pub(crate) fn whole(audiences: Vec<String>) -> Self {
         Self {
             path: PathPrefix::whole_repository(),
             tags: None,
@@ -341,6 +342,13 @@ impl ComponentFile {
             .into_iter()
             .map(|hint| {
                 name("hint", &hint.name)?;
+                if [CONTRACT_HINT, MIGRATIONS_HINT].contains(&hint.name.as_str()) {
+                    return Err(Invalid(format!(
+                        "components.{component}.hints: the name {:?} is the implicit hint for {}, which needs no configuration; choose another name",
+                        hint.name,
+                        if hint.name == CONTRACT_HINT { "a breaking contract change" } else { "an added migration" }
+                    )));
+                }
                 hint.paths
                     .iter()
                     .try_for_each(|glob| path(&format!("hint {}", hint.name), glob))?;
@@ -354,7 +362,22 @@ impl ComponentFile {
                     audiences: hint.audiences,
                 })
             })
-            .collect::<Result<_, Invalid>>()?;
+            .collect::<Result<Vec<Hint>, Invalid>>()?;
+        if let Some(twice) = hints
+            .iter()
+            .enumerate()
+            .find(|(at, hint)| {
+                hints
+                    .iter()
+                    .take(*at)
+                    .any(|earlier| earlier.name == hint.name)
+            })
+            .map(|(_, hint)| hint.name.clone())
+        {
+            return Err(Invalid(format!(
+                "components.{component}.hints: two hints are named {twice:?}"
+            )));
+        }
         Ok(Component {
             path: prefix,
             tags: self.tags,
@@ -578,6 +601,10 @@ anchor = "build"
             "version = 1\nboard = { repository = \"Hub\", path = \"backlog\" }\n",
             "version = 1\n[components.app]\naudiences = [\"integrators\"]\n",
             "version = 1\n[components.app]\naudiences = [\"engineering\"]\n[[components.app.hints]]\nname = \"x\"\npaths = [\"a\"]\naction = \"y\"\naudiences = [\"operations\"]\n",
+            // The implicit hints' names are reserved, and a hint name is used once (SPEC §3.2).
+            "version = 1\n[components.app]\n[[components.app.hints]]\nname = \"contract\"\npaths = [\"a\"]\naction = \"y\"\n",
+            "version = 1\n[components.app]\n[[components.app.hints]]\nname = \"migrations\"\npaths = [\"a\"]\naction = \"y\"\n",
+            "version = 1\n[components.app]\n[[components.app.hints]]\nname = \"x\"\npaths = [\"a\"]\naction = \"y\"\n[[components.app.hints]]\nname = \"x\"\npaths = [\"b\"]\naction = \"z\"\n",
         ] {
             assert!(Config::parse(text).is_err(), "{text:?}");
         }

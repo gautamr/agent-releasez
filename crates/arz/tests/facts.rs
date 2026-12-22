@@ -591,6 +591,7 @@ mod tests {
             "single-v1.0.0..v1.1.0.json",
             "monorepo-api-start..end.json",
             "monorepo-web-start..end.json",
+            "contract-v1.0.0..v1.1.0.json",
         ] {
             let bytes = expected(name);
             let facts =
@@ -625,35 +626,6 @@ mod tests {
         }
         assert_eq!(kinds["consumers"]["status"], "produced");
         assert!(kinds["consumers"].get("reason").is_none());
-    }
-
-    // ARZ-3 AC #5: configuration for a kind this arz cannot build yet is refused, so the
-    // facts never say a configured kind was produced or why it was not when that is untrue.
-    #[test]
-    fn configuration_for_a_kind_not_built_yet_is_a_usage_error() {
-        for (config, key) in [
-            (
-                "version = 1\n[components.app]\nopenapi = \"openapi.yaml\"\n",
-                "components.app.openapi",
-            ),
-            (
-                "version = 1\n[components.app]\nmigrations = [\"db/**\"]\n",
-                "components.app.migrations",
-            ),
-            (
-                "version = 1\n[components.app]\n[[components.app.hints]]\nname = \"keys\"\npaths = [\"src/*\"]\naction = \"Add the keys.\"\n",
-                "components.app.hints",
-            ),
-        ] {
-            let (_dir, repo) = fixture("single");
-            with_config(&repo, config);
-            let output = arz(&repo).args(single_args()).output().unwrap();
-            assert_eq!(output.status.code(), Some(2), "{config}");
-            let message = stderr(&output);
-            assert!(message.contains("error[config-unsupported]"), "{message}");
-            assert!(message.contains(key), "{message}");
-            assert!(!repo.join("release-notes").exists());
-        }
     }
 
     // ARZ-3 AC #6: no absolute path, and every time is a git time written in UTC.

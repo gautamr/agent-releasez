@@ -12,6 +12,7 @@ pub mod commits;
 mod env;
 mod files;
 mod git;
+mod oasdiff;
 mod process;
 pub mod range;
 
@@ -19,3 +20,4 @@ pub use cliff::Cliff;
 pub use env::EnvSnapshot;
 pub use files::{Workspace, write_file};
 pub use git::Git;
+pub use oasdiff::{At, Oasdiff};

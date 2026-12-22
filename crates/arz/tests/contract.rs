@@ -1,0 +1,355 @@
+//! Command tests for migrations, API contract changes and path hints (ARZ-5) on
+//! `fixtures/repos/contract.sh`.
+//!
+//! git-cliff and oasdiff must be on `PATH` at the pinned versions: `mise run test` provides them.
+
+#[cfg(test)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "command tests build fixture repositories, read the files arz writes and set PATH"
+)]
+mod tests {
+    use std::ffi::OsString;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use assert_cmd::Command;
+    use assert_cmd::cargo::cargo_bin_cmd;
+    use serde_json::{Value, json};
+
+    /// A new folder under the system's temporary folder, removed when dropped.
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "arz-contract-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _stale = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ignored = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn workspace() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    fn fixture() -> (TestDir, PathBuf) {
+        let dir = TestDir::new();
+        let repo = dir.path().join("contract");
+        Command::new("sh")
+            .arg(workspace().join("fixtures/repos/contract.sh"))
+            .arg(&repo)
+            .assert()
+            .success();
+        (dir, repo)
+    }
+
+    fn git(repo: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .current_dir(repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    fn arz(repo: &Path, from: &str, to: &str) -> Command {
+        let mut command: Command = cargo_bin_cmd!("arz");
+        command
+            .current_dir(repo)
+            .args(["facts", "--from-ref", from, "--to-ref", to]);
+        command
+    }
+
+    /// Where `arz facts` writes the facts of `from..to` for component `api`.
+    fn facts_path(repo: &Path, from: &str, to: &str) -> String {
+        let short = |reference: &str| {
+            git(repo, &["rev-parse", &format!("{reference}^{{commit}}")])
+                .get(..12)
+                .unwrap()
+                .to_owned()
+        };
+        format!(
+            "release-notes/api/{}..{}/facts.json",
+            short(from),
+            short(to)
+        )
+    }
+
+    fn facts(repo: &Path, from: &str, to: &str) -> Value {
+        let path = repo.join(facts_path(repo, from, to));
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    fn commit(repo: &Path, subject: &str) -> String {
+        git(
+            repo,
+            &[
+                "log",
+                "--format=%H",
+                "--fixed-strings",
+                "--grep",
+                subject,
+                "-1",
+                "v1.1.0",
+            ],
+        )
+    }
+
+    fn stderr(output: &std::process::Output) -> String {
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    }
+
+    /// A folder whose only programs are links to the named ones on the current `PATH`.
+    fn bin_with(dir: &Path, programs: &[&str]) -> PathBuf {
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        for program in programs {
+            let found = std::env::split_paths(&path)
+                .map(|dir| dir.join(program))
+                .find(|candidate| candidate.is_file())
+                .unwrap_or_else(|| panic!("{program} is not on PATH"));
+            std::os::unix::fs::symlink(found, bin.join(program)).unwrap();
+        }
+        bin
+    }
+
+    // AC #1, #2, #3: the facts of the fixture's release, byte for byte (fixtures/README.md).
+    #[test]
+    fn the_contract_fixture_writes_the_expected_facts() {
+        let (_dir, repo) = fixture();
+        let written = facts_path(&repo, "v1.0.0", "v1.1.0");
+        arz(&repo, "v1.0.0", "v1.1.0")
+            .assert()
+            .success()
+            .stdout(format!("{written}\n"))
+            .stderr("");
+        assert_eq!(
+            std::fs::read(repo.join(&written)).unwrap(),
+            std::fs::read(workspace().join("fixtures/expected/contract-v1.0.0..v1.1.0.json"))
+                .unwrap()
+        );
+    }
+
+    // AC #1: a migration added in the range appears with the commit that added it; a file
+    // outside the migrations glob does not.
+    #[test]
+    fn migrations_added_in_the_range_appear_in_the_facts() {
+        let (_dir, repo) = fixture();
+        arz(&repo, "v1.0.0", "v1.1.0").assert().success();
+        let facts = facts(&repo, "v1.0.0", "v1.1.0");
+        assert_eq!(
+            facts["kinds"]["migrations"],
+            json!({
+                "status": "produced",
+                "items": [{
+                    "path": "db/migrations/0002_items.sql",
+                    "commit": commit(&repo, "feat(db): add the items table"),
+                }],
+            })
+        );
+    }
+
+    // AC #2: each contract change carries its impact and oasdiff's level; a change in a file the
+    // contract references cites the commit that changed that file.
+    #[test]
+    fn contract_changes_are_marked_breaking_or_compatible() {
+        let (_dir, repo) = fixture();
+        arz(&repo, "v1.0.0", "v1.1.0").assert().success();
+        let facts = facts(&repo, "v1.0.0", "v1.1.0");
+        let contract = &facts["kinds"]["contract"];
+        assert_eq!(contract["status"], "produced");
+        let summary: Vec<(String, String, String, String)> = contract["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                (
+                    item["operation"].as_str().unwrap().to_owned(),
+                    item["id"].as_str().unwrap().to_owned(),
+                    item["impact"].as_str().unwrap().to_owned(),
+                    item["level"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        let row = |operation: &str, id: &str, impact: &str, level: &str| {
+            (
+                operation.to_owned(),
+                id.to_owned(),
+                impact.to_owned(),
+                level.to_owned(),
+            )
+        };
+        assert_eq!(
+            summary,
+            [
+                row(
+                    "GET /v1/items",
+                    "request-parameter-removed",
+                    "breaking",
+                    "warning"
+                ),
+                row(
+                    "GET /v1/items",
+                    "response-optional-property-added",
+                    "compatible",
+                    "info"
+                ),
+                row(
+                    "GET /v1/old",
+                    "api-path-removed-without-deprecation",
+                    "breaking",
+                    "error"
+                ),
+                row("POST /v1/items", "endpoint-added", "compatible", "info"),
+            ]
+        );
+        let schema_change = &contract["items"][1];
+        assert_eq!(
+            schema_change["commits"],
+            json!([commit(&repo, "feat(api): name each item")])
+        );
+        assert_eq!(facts["tools"]["oasdiff"], "1.38.0");
+    }
+
+    // AC #2: the facts say plainly when no contract changes could be produced.
+    #[test]
+    fn an_openapi_file_missing_at_one_ref_is_no_openapi_file() {
+        let (_dir, repo) = fixture();
+        arz(&repo, "v1.1.0", "v1.2.0").assert().success();
+        let facts = facts(&repo, "v1.1.0", "v1.2.0");
+        assert_eq!(
+            facts["kinds"]["contract"],
+            json!({ "status": "unavailable", "reason": "no-openapi-file", "items": [] })
+        );
+        // oasdiff is not needed, so it did not run.
+        assert!(facts["tools"].get("oasdiff").is_none());
+    }
+
+    // AC #3: a path hint marks the commits that touch its paths as action required, and the
+    // implicit hints do the same for a breaking contract change and an added migration.
+    #[test]
+    fn path_hints_mark_the_affected_items_as_action_required() {
+        let (_dir, repo) = fixture();
+        arz(&repo, "v1.0.0", "v1.1.0").assert().success();
+        let facts = facts(&repo, "v1.0.0", "v1.1.0");
+        let consumers = facts["kinds"]["consumers"]["items"].as_array().unwrap();
+        let hints: Vec<&str> = consumers
+            .iter()
+            .map(|item| item["hint"].as_str().unwrap())
+            .collect();
+        assert_eq!(hints, ["config-keys", "contract", "migrations"]);
+        assert_eq!(
+            consumers[0],
+            json!({
+                "hint": "config-keys",
+                "action": "Add the new configuration keys before deploying.",
+                "audiences": ["operations"],
+                "paths": ["config/app.toml"],
+                "commits": [commit(&repo, "feat(config): add the page size")],
+            })
+        );
+        let mut breaking = vec![
+            commit(&repo, "feat(api)!: remove /v1/old"),
+            commit(&repo, "refactor(api): drop the legacy parameter"),
+            commit(&repo, "feat(api): add POST /v1/items"),
+        ];
+        breaking.sort();
+        assert_eq!(consumers[1]["paths"], json!(["api/openapi.yaml"]));
+        assert_eq!(consumers[1]["commits"], json!(breaking));
+        assert_eq!(
+            consumers[1]["audiences"],
+            json!(["engineering", "operations", "integrators"])
+        );
+        assert_eq!(
+            consumers[2]["paths"],
+            json!(["db/migrations/0002_items.sql"])
+        );
+    }
+
+    // AC #5: oasdiff at another version than the pin is a problem with the surroundings.
+    #[test]
+    fn an_oasdiff_at_another_version_exits_3() {
+        let (dir, repo) = fixture();
+        let bin = dir.path().join("fake");
+        std::fs::create_dir_all(&bin).unwrap();
+        let fake = bin.join("oasdiff");
+        std::fs::write(&fake, "#!/bin/sh\necho 'oasdiff version 9.9.9'\n").unwrap();
+        Command::new("chmod")
+            .arg("+x")
+            .arg(&fake)
+            .assert()
+            .success();
+        let mut path = OsString::from(&bin);
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap_or_default());
+        let output = arz(&repo, "v1.0.0", "v1.1.0")
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(3));
+        assert!(stderr(&output).contains("error[tool-version]"));
+        assert!(stderr(&output).contains("1.38.0"));
+        assert!(!repo.join("release-notes").exists());
+    }
+
+    // AC #5: a missing oasdiff is reported, never skipped.
+    #[test]
+    fn a_missing_oasdiff_exits_3() {
+        let (dir, repo) = fixture();
+        let bin = bin_with(dir.path(), &["git", "git-cliff"]);
+        let output = arz(&repo, "v1.0.0", "v1.1.0")
+            .env("PATH", &bin)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+        assert!(stderr(&output).contains("error[tool-missing]"));
+        assert!(stderr(&output).contains("oasdiff"));
+        assert!(!repo.join("release-notes").exists());
+    }
+
+    // SPEC §4.1: a contract that does not load at both ends exits 3, naming the file.
+    #[test]
+    fn a_contract_that_does_not_load_exits_3_naming_the_file() {
+        let (_dir, repo) = fixture();
+        let output = arz(&repo, "broken-1", "broken-2").output().unwrap();
+        assert_eq!(output.status.code(), Some(3));
+        let message = stderr(&output);
+        assert!(message.contains("error[tool-failed]"), "{message}");
+        assert!(message.contains("api/openapi.yaml"), "{message}");
+        assert!(message.contains("broken-1"), "{message}");
+    }
+
+    // SPEC §3.2: the implicit hints' names are reserved.
+    #[test]
+    fn a_hint_named_like_an_implicit_hint_is_a_usage_error() {
+        let (_dir, repo) = fixture();
+        std::fs::write(
+            repo.join(".arz.toml"),
+            "version = 1\n[components.api]\n[[components.api.hints]]\nname = \"contract\"\npaths = [\"a\"]\naction = \"b\"\n",
+        )
+        .unwrap();
+        let output = arz(&repo, "v1.0.0", "v1.1.0").output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(stderr(&output).contains("error[config-invalid]"));
+    }
+}

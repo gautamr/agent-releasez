@@ -1,6 +1,6 @@
 //! `arz facts`: resolve the range and write the facts file (SPEC §2, §3.1, §4).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use arz_core::cliff::DEFAULT_CONFIG;
 use arz_core::component::is_relative_path;
@@ -14,6 +14,7 @@ use arz_core::{Code, Problem};
 use arz_io::board::BoardRead;
 use arz_io::{Cliff, EnvSnapshot, Git, Workspace};
 
+use crate::delta::{self, EndNames};
 use crate::output::OutputArgs;
 
 /// The flags of `arz facts`.
@@ -77,7 +78,6 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
     let (component_name, component) = config
         .component(args.component.as_deref())
         .map_err(|invalid| Problem::error(Code::ComponentUnknown, invalid.0))?;
-    refuse_unbuilt_kinds(component_name, component)?;
     refuse_unused_board_flags(args, config.board.as_ref())?;
     let (cliff_path, cliff_config) = load_cliff_config(&config, &workspace)?;
     let (from, to) = range_ends(args, &git, component_name, component)?;
@@ -96,6 +96,13 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
         .as_ref()
         .map(|board| read_board(args, env, &git, &range, board))
         .transpose()?;
+    // A contract path that is not a file is a usage problem, found before the tools are
+    // looked for (SPEC §7.1).
+    let names = EndNames {
+        from: &from.recorded,
+        to: &to.recorded,
+    };
+    let contract = delta::prepare(env, &git, &range, names, component_name, component)?;
     let cliff = Cliff::pinned(env)?;
     let pushed_commits = match &pushed {
         Some(commit) => arz_io::range::pushed_commits(&git, &range, commit)?,
@@ -110,6 +117,8 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
         &pushed_commits,
         board.as_ref().map(|board| &board.snapshot),
     )?;
+    let component_commits = gathered.items.iter().map(|item| item.id.clone()).collect();
+    let path_kinds = delta::gather(&contract, &git, &range, component, &component_commits)?;
     let from_board = match (&board, &config.board) {
         (Some(read), Some(configured)) => board_kinds(&git, &range, read, configured, &gathered)?,
         _ => BoardKinds::not_configured(),
@@ -132,20 +141,15 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
             blob: git.hash_blob(&cliff_config)?,
         },
         board: board.as_ref().map(|board| board.facts.clone()),
-        tools: if gathered.cliff_ran {
-            facts::tools_with_cliff()
-        } else {
-            BTreeMap::new()
-        },
+        tools: facts::tools(gathered.cliff_ran, path_kinds.oasdiff_ran),
         kinds: Kinds {
             commits: Kind::produced(gathered.items),
             // Without a board no message is searched (SPEC §4.1).
             tasks: from_board.tasks,
             decisions: from_board.decisions,
-            migrations: Kind::unavailable(Reason::NotConfigured),
-            contract: Kind::unavailable(Reason::NotConfigured),
-            // No hints and no contract or migrations: nothing for consumers to do.
-            consumers: Kind::produced(Vec::new()),
+            migrations: path_kinds.migrations,
+            contract: path_kinds.contract,
+            consumers: path_kinds.consumers,
         },
     };
     let json = facts.to_json().map_err(|error| {
@@ -453,36 +457,6 @@ fn board_kinds(
         tasks: Kind::produced(tasks),
         decisions: Kind::produced(decisions),
     })
-}
-
-/// Refuses configuration for a kind this arz cannot produce yet, so the facts never mark a
-/// configured kind as produced with no items, or as unavailable for a reason that is not true.
-fn refuse_unbuilt_kinds(component_name: &str, component: &Component) -> Result<(), Problem> {
-    let unbuilt = [
-        (
-            component.openapi.is_some(),
-            format!("components.{component_name}.openapi"),
-        ),
-        (
-            !component.migrations.is_empty(),
-            format!("components.{component_name}.migrations"),
-        ),
-        (
-            !component.hints.is_empty(),
-            format!("components.{component_name}.hints"),
-        ),
-    ];
-    unbuilt
-        .into_iter()
-        .find(|(set, _)| *set)
-        .map_or(Ok(()), |(_, key)| {
-            Err(Problem::error(
-                Code::ConfigUnsupported,
-                format!(
-                    "{key} is configured, but this version of arz cannot read it yet; remove it from the configuration for now"
-                ),
-            ))
-        })
 }
 
 /// The git-cliff configuration: the configured file, or arz's embedded default.

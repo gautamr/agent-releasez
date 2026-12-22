@@ -3,10 +3,11 @@ id: ARZ-5
 title: >-
   Add migrations and API contract changes: oasdiff between the two refs, each
   marked breaking or not
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-22T15:42:00Z'
+updated_date: '2026-12-22T15:47:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -30,6 +31,19 @@ Two delta kinds that matter most to consumers. Migrations added under a configur
 - [ ] #4 oasdiff runs through arz-io as a pinned binary with an argument array, never a shell string (code review)
 - [ ] #5 A missing oasdiff or one at another version than the pin is reported with an exit code for the surroundings, never skipped silently (command test)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Approved by the owner 2026-12-22 ("Start the plan"), with the recommendations: the decision-2 hold on ARZ-5 is lifted; oasdiff runs with --stability-level beta explicitly (SPEC §10 answered).
+1. Tests first: fixtures/repos/contract.sh (openapi.yaml with ERR, WARN and INFO changes between v1.0.0 and v1.1.0, a migration under db/migrations/, a hinted file, a tag without openapi.yaml), snapshot fixtures/expected/contract-v1.0.0..v1.1.0.json, command tests (no-openapi-file, tool-missing, tool-version, unloadable spec exits 3), core unit tests (oasdiff JSON parse, path glob, hints and implicit consumers).
+2. arz-core: contract.rs parses oasdiff JSON into ContractItems in canonical order and holds the pinned VERSION; path_glob.rs (gitignore-style); consumers from configured and implicit hints.
+3. arz-io: oasdiff.rs, Oasdiff::pinned and changelog with an argument array: changelog --format json --allow-external-refs=false --stability-level beta --config <empty scratch file> <from>:<path> <to>:<path>; never --fetch, --fail-on or --open. Presence of the file at each ref checked with git first (absent: no-openapi-file).
+4. Migrations from added_files filtered by the core glob; contract commits are the component's range commits that changed the file.
+5. crates/arz/src/facts.rs: drop refuse_unbuilt_kinds, wire migrations, contract, consumers; tools.oasdiff only when it ran.
+6. Docs: SPEC §3.1, §4.1/4.2, §10; research.md; usage.md; fixtures README.
+7. Verify: mise run lint, mise run test, mise run rust:ci; fresh-context architect-review; PR.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

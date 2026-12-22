@@ -198,6 +198,27 @@ pub fn utf8_paths(output: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// What a commit holds at one path, from `git ls-tree -z --full-tree <commit> -- <path>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreeEntry {
+    /// Nothing is there.
+    Missing,
+    /// A regular or executable file.
+    File,
+    /// A folder, a symbolic link or a submodule.
+    Other,
+}
+
+/// Reads the entry `git ls-tree -z` printed for one path: `<mode> <type> <id>\t<path>\0`.
+#[must_use]
+pub fn tree_entry(output: &[u8]) -> TreeEntry {
+    match output.split(|&byte| byte == b' ').next() {
+        None | Some([]) => TreeEntry::Missing,
+        Some(b"100644" | b"100755") => TreeEntry::File,
+        Some(_) => TreeEntry::Other,
+    }
+}
+
 /// Whether `git rev-parse --is-shallow-repository` said the clone is shallow.
 #[must_use]
 pub fn is_true(output: &[u8]) -> bool {
@@ -237,7 +258,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{changed_paths, commit_objects, git_version, object_ids};
+    use super::{TreeEntry, changed_paths, commit_objects, git_version, object_ids, tree_entry};
     use crate::ObjectId;
     use crate::component::RepoPath;
 
@@ -246,6 +267,32 @@ mod tests {
 
     fn id(text: &str) -> ObjectId {
         ObjectId::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_tree_entry_is_a_file_only_for_a_regular_or_executable_blob() {
+        let entry = |mode: &str, kind: &str| format!("{mode} {kind} {A}\tapi/openapi.yaml\0");
+        assert_eq!(tree_entry(b""), TreeEntry::Missing);
+        assert_eq!(
+            tree_entry(entry("100644", "blob").as_bytes()),
+            TreeEntry::File
+        );
+        assert_eq!(
+            tree_entry(entry("100755", "blob").as_bytes()),
+            TreeEntry::File
+        );
+        assert_eq!(
+            tree_entry(entry("120000", "blob").as_bytes()),
+            TreeEntry::Other
+        );
+        assert_eq!(
+            tree_entry(entry("040000", "tree").as_bytes()),
+            TreeEntry::Other
+        );
+        assert_eq!(
+            tree_entry(entry("160000", "commit").as_bytes()),
+            TreeEntry::Other
+        );
     }
 
     #[test]

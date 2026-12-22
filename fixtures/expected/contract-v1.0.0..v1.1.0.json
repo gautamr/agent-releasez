@@ -1,0 +1,248 @@
+{
+  "schema_version": 1,
+  "component": {
+    "name": "api",
+    "path": ""
+  },
+  "range": {
+    "from": {
+      "ref": "v1.0.0",
+      "commit": "589a70a77bcd61182d7023f3e0b5c79cdaeacb35",
+      "source": "ref"
+    },
+    "to": {
+      "ref": "v1.1.0",
+      "commit": "0075bc910202782270eacbfd2877d82f59d01c50",
+      "source": "ref"
+    },
+    "shape": "linear",
+    "merge_base": null,
+    "dropped": 0,
+    "environment": null,
+    "pushed": null
+  },
+  "config": {
+    "path": ".arz.toml",
+    "blob": "707d6c85704d13eee0d217ec4e9e100c8adbf440"
+  },
+  "cliff": {
+    "path": null,
+    "blob": "c559c8895702b04dd9ec6312158401295bed4e02"
+  },
+  "board": null,
+  "tools": {
+    "git-cliff": "2.14.2",
+    "oasdiff": "1.38.0"
+  },
+  "kinds": {
+    "commits": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "db7388d06db9349d59939d97c7696d4cf15f223c",
+          "committed_at": "2026-01-01T03:00:00Z",
+          "type": "feat",
+          "scope": "api",
+          "breaking": false,
+          "summary": "add POST /v1/items",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
+          "committed_at": "2026-01-01T04:00:00Z",
+          "type": "feat",
+          "scope": "api",
+          "breaking": true,
+          "summary": "remove /v1/old",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "72d29fedf9723028f0af56d432b9a395f46f7db6",
+          "committed_at": "2026-01-01T05:00:00Z",
+          "type": "refactor",
+          "scope": "api",
+          "breaking": false,
+          "summary": "drop the legacy parameter",
+          "breaking_note": null,
+          "group": "Refactoring",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "1ad751bb273311ae3345d30c383c694940fbdfc2",
+          "committed_at": "2026-01-01T06:00:00Z",
+          "type": "feat",
+          "scope": "api",
+          "breaking": false,
+          "summary": "name each item",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "6437194859d42b4e01577ea04e0f12da9312e16d",
+          "committed_at": "2026-01-01T07:00:00Z",
+          "type": "feat",
+          "scope": "db",
+          "breaking": false,
+          "summary": "add the items table",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "8cfabd618c08ffa497f83d435a673b1c5d20a473",
+          "committed_at": "2026-01-01T08:00:00Z",
+          "type": "feat",
+          "scope": "config",
+          "breaking": false,
+          "summary": "add the page size",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [],
+          "delivery": "committed"
+        },
+        {
+          "id": "0075bc910202782270eacbfd2877d82f59d01c50",
+          "committed_at": "2026-01-01T09:00:00Z",
+          "type": "docs",
+          "scope": null,
+          "breaking": false,
+          "summary": "describe the items",
+          "breaking_note": null,
+          "group": "Documentation",
+          "tasks": [],
+          "delivery": "committed"
+        }
+      ]
+    },
+    "tasks": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "decisions": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "migrations": {
+      "status": "produced",
+      "items": [
+        {
+          "path": "db/migrations/0002_items.sql",
+          "commit": "6437194859d42b4e01577ea04e0f12da9312e16d"
+        }
+      ]
+    },
+    "contract": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "request-parameter-removed",
+          "impact": "breaking",
+          "level": "warning",
+          "operation": "GET /v1/items",
+          "text": "deleted the `query` request parameter `legacy`",
+          "commits": [
+            "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
+            "72d29fedf9723028f0af56d432b9a395f46f7db6",
+            "db7388d06db9349d59939d97c7696d4cf15f223c"
+          ]
+        },
+        {
+          "id": "response-optional-property-added",
+          "impact": "compatible",
+          "level": "info",
+          "operation": "GET /v1/items",
+          "text": "added the optional property `name` to the response with the `200` status",
+          "commits": [
+            "1ad751bb273311ae3345d30c383c694940fbdfc2"
+          ]
+        },
+        {
+          "id": "api-path-removed-without-deprecation",
+          "impact": "breaking",
+          "level": "error",
+          "operation": "GET /v1/old",
+          "text": "API path removed without deprecation",
+          "commits": [
+            "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
+            "72d29fedf9723028f0af56d432b9a395f46f7db6",
+            "db7388d06db9349d59939d97c7696d4cf15f223c"
+          ]
+        },
+        {
+          "id": "endpoint-added",
+          "impact": "compatible",
+          "level": "info",
+          "operation": "POST /v1/items",
+          "text": "endpoint added",
+          "commits": [
+            "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
+            "72d29fedf9723028f0af56d432b9a395f46f7db6",
+            "db7388d06db9349d59939d97c7696d4cf15f223c"
+          ]
+        }
+      ]
+    },
+    "consumers": {
+      "status": "produced",
+      "items": [
+        {
+          "hint": "config-keys",
+          "action": "Add the new configuration keys before deploying.",
+          "audiences": [
+            "operations"
+          ],
+          "paths": [
+            "config/app.toml"
+          ],
+          "commits": [
+            "8cfabd618c08ffa497f83d435a673b1c5d20a473"
+          ]
+        },
+        {
+          "hint": "contract",
+          "action": "Update the API clients for the breaking contract changes before this release reaches them.",
+          "audiences": [
+            "engineering",
+            "operations",
+            "integrators"
+          ],
+          "paths": [
+            "api/openapi.yaml"
+          ],
+          "commits": [
+            "4c93d0cf0bb1701d1b1388d9e00938c16e8df7f6",
+            "72d29fedf9723028f0af56d432b9a395f46f7db6",
+            "db7388d06db9349d59939d97c7696d4cf15f223c"
+          ]
+        },
+        {
+          "hint": "migrations",
+          "action": "Apply the added migrations when this release is deployed.",
+          "audiences": [
+            "engineering",
+            "operations",
+            "integrators"
+          ],
+          "paths": [
+            "db/migrations/0002_items.sql"
+          ],
+          "commits": [
+            "6437194859d42b4e01577ea04e0f12da9312e16d"
+          ]
+        }
+      ]
+    }
+  }
+}
