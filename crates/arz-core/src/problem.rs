@@ -53,6 +53,8 @@ pub enum Code {
     FactsInvalid,
     /// `--component` names no component, or is missing when there are several.
     ComponentUnknown,
+    /// `--audience` names an audience the configuration does not list.
+    AudienceUnknown,
     /// The clone is shallow and the range needs history it lacks.
     ShallowHistory,
     /// A ref does not resolve and the clone has no tags.
@@ -112,6 +114,7 @@ impl Code {
             Self::FlagInvalid => "flag-invalid",
             Self::FactsInvalid => "facts-invalid",
             Self::ComponentUnknown => "component-unknown",
+            Self::AudienceUnknown => "audience-unknown",
             Self::ShallowHistory => "shallow-history",
             Self::TagsMissing => "tags-missing",
             Self::PushedMissing => "pushed-missing",
@@ -148,7 +151,8 @@ impl Code {
             | Self::ConfigUnsupported
             | Self::FlagInvalid
             | Self::FactsInvalid
-            | Self::ComponentUnknown => Outcome::Usage,
+            | Self::ComponentUnknown
+            | Self::AudienceUnknown => Outcome::Usage,
             Self::ShallowHistory
             | Self::TagsMissing
             | Self::PushedMissing

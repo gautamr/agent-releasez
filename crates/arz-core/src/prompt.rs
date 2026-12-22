@@ -1,0 +1,149 @@
+//! The writer prompt every writing mode follows (SPEC §6.3): a person or coding agent reads it
+//! from `arz prompt`, and `arz write` embeds the same text, so no mode keeps a copy that drifts.
+//!
+//! The prompt states the rules `arz check` enforces (SPEC §6.1) and the sections of the
+//! audience's template (SPEC §6.2). It is a function of the audience alone.
+
+use crate::render::AUDIENCES;
+
+/// The wording, with `{{audience}}`, `{{title}}`, `{{sections}}` and `{{focus}}` to fill.
+const TEMPLATE: &str = include_str!("prompt.md");
+
+/// The sections of an audience's note, in order, as the renderer writes them (SPEC §6.2).
+#[must_use]
+pub fn sections(audience: &str) -> &'static [&'static str] {
+    match audience {
+        "stakeholders" => &["Needs attention", "Work", "Other changes", "Decisions"],
+        "operations" => &["Breaking changes", "Migrations", "Action required"],
+        "integrators" => &["Breaking API changes", "API changes", "Action required"],
+        _ => &[
+            "Breaking changes",
+            "Added",
+            "Changed",
+            "Deprecated",
+            "Removed",
+            "Fixed",
+            "Security",
+            "Other",
+            "API changes",
+            "Migrations",
+            "Action required",
+            "Tasks",
+            "Decisions",
+        ],
+    }
+}
+
+/// What the note is for, in one line.
+fn focus(audience: &str) -> &'static str {
+    match audience {
+        "stakeholders" => {
+            "Write for people who use what the team delivers and do not read code: outcomes, not \
+             implementation. Needs attention holds the breaking commits; Work the tasks whose \
+             `on_board` is true, with their status and final summary; Other changes the commits \
+             of type feat, perf, refactor, deprecate, revert, fix or security that no task on the \
+             board names. Leave out tasks that are not on the board and every other commit."
+        }
+        "operations" => {
+            "Write for the people who run the software: what breaks, which migrations run, and what \
+             someone must do, from the consumer items' actions."
+        }
+        "integrators" => {
+            "Write for the consumers of the API: breaking contract changes and breaking commits \
+             first, then compatible API changes, then the actions they must take. When \
+             `kinds.contract` is unavailable, say on a line citing the to-commit that the contract \
+             was not compared, and why."
+        }
+        _ => {
+            "Write for the engineers: every change, breaking commits first, then each commit in \
+             the section of its Conventional Commit `type`: feat Added, perf and refactor \
+             Changed, deprecate Deprecated, revert Removed, fix Fixed, security Security, \
+             anything else Other; then the API changes, migrations, actions, every task (saying \
+             which are not on the board) and the decisions."
+        }
+    }
+}
+
+/// The note's title: it names an audience with a template, and no other, since a configured name
+/// is free text and a heading has no citation to back a claim (SPEC §6.2).
+fn title(audience: &str) -> String {
+    if AUDIENCES.contains(&audience) {
+        format!("# Release note for {audience}")
+    } else {
+        "# Release note".to_owned()
+    }
+}
+
+/// The writer prompt for `audience`, Markdown ending with a newline.
+#[must_use]
+pub fn writer_prompt(audience: &str) -> String {
+    let sections = sections(audience)
+        .iter()
+        .map(|section| format!("  - {section}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    TEMPLATE
+        .replace("{{audience}}", audience)
+        .replace("{{title}}", &title(audience))
+        .replace("{{sections}}", &sections)
+        .replace("{{focus}}", focus(audience))
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::{sections, writer_prompt};
+    use crate::arbitrary::facts;
+    use crate::render::{AUDIENCES, render};
+
+    fn every_audience() -> impl Iterator<Item = &'static str> {
+        AUDIENCES.iter().copied().chain(["release-team"])
+    }
+
+    #[test]
+    fn every_placeholder_is_filled() {
+        for audience in every_audience() {
+            let prompt = writer_prompt(audience);
+            assert!(!prompt.contains("{{"), "{audience}: {prompt}");
+            assert!(prompt.ends_with('\n'));
+        }
+    }
+
+    #[test]
+    fn an_audience_without_a_template_gets_the_engineering_sections_and_a_plain_title() {
+        let prompt = writer_prompt("release-team");
+        assert_eq!(sections("release-team"), sections("engineering"));
+        assert!(prompt.contains("`# Release note`,"), "{prompt}");
+        assert!(writer_prompt("operations").contains("`# Release note for operations`"));
+    }
+
+    #[test]
+    fn the_prompt_is_a_function_of_the_audience() {
+        for audience in every_audience() {
+            assert_eq!(writer_prompt(audience), writer_prompt(audience));
+        }
+    }
+
+    proptest! {
+        // The prompt never drifts from the templates: every section a rendered note has is one the
+        // prompt names for that audience, in the prompt's order.
+        #[test]
+        fn the_prompt_names_every_section_the_renderer_writes(facts in facts()) {
+            for audience in every_audience() {
+                let note = render(&facts, audience);
+                let written: Vec<&str> = note
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("## "))
+                    .collect();
+                let named = sections(audience);
+                let positions: Vec<Option<usize>> = written
+                    .iter()
+                    .map(|heading| named.iter().position(|name| name == heading))
+                    .collect();
+                prop_assert!(positions.iter().all(Option::is_some), "{audience}: {written:?}");
+                prop_assert!(positions.is_sorted(), "{audience}: {written:?}");
+            }
+        }
+    }
+}
