@@ -895,7 +895,7 @@
           "const": "not-configured"
         },
         {
-          "description": "The `OpenAPI` file is missing at one of the two refs.",
+          "description": "No configured `OpenAPI` file is at either ref.",
           "type": "string",
           "const": "no-openapi-file"
         }
