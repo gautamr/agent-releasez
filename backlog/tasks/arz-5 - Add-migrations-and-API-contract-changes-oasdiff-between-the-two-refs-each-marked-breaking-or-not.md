@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-22T16:22:00Z'
+updated_date: '2026-12-22T16:23:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -87,3 +87,15 @@ After the first version's check-in (decision-2, owner 2026-12-05): not built unt
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Migrations, API contract changes and path hints now appear in the facts (PR https://github.com/gautamr/agent-releasez/pull/1, branch feat/arz-5-contract-migrations).
+- arz-core: path_glob (gitignore-style, anchored, folder matches its contents, polynomial), contract (oasdiff JSON to ContractItems, impact from level, commits from source files), consumers (configured and implicit hints, migration filter), reserved hint names.
+- arz-io: Oasdiff capability with the pinned 1.38.0, an argument array, external refs refused, explicit beta stability, empty --config; Git::entry_at.
+- arz: delta.rs locates the contract before the board and tools, checks oasdiff only when the file is at both ends.
+- Fixture contract.sh and snapshot; 14 command tests; CI installs oasdiff (owner approved).
+Checks: mise run rust:ci exit 0; mise run workflows:lint no findings; architect and security reviews, no blockers, findings fixed.
+Left: CI on GitHub for both OSes; ARZ-30 (tool limits); ARZ-21 comment (oasdiff checksum). ARZ-28 extends openapi to several files on top of this.
+<!-- SECTION:FINAL_SUMMARY:END -->
