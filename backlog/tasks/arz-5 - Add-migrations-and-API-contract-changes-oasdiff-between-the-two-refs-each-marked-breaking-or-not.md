@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-22T16:17:00Z'
+updated_date: '2026-12-22T16:22:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -71,6 +71,8 @@ Evidence:
 - Follow-ups: ARZ-30 (time and output limits for tools, discovered); checksum pinning of the oasdiff download added as a comment to ARZ-21.
 - Evidence after the fixes: mise run rust:ci exit 0 (arz-core 120 unit and 12 doc tests, contract 14, facts 49, notes 7, laws 2+1+1, deny ok, audit clean); mise run workflows:lint no findings. The schema snapshot is unchanged.
 - Open: the CI change (.github/workflows/ci.yml installs github:oasdiff/oasdiff) needs the owner's approval, and a green run on ubuntu and macos.
+
+22 Dec: the owner approved the CI change (oasdiff in the rust job install_args) and the push and pull request.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
