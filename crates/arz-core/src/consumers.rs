@@ -11,7 +11,7 @@ use crate::config::Component;
 use crate::contract::Impact;
 use crate::facts::{ConsumerItem, ContractItem, MigrationItem};
 use crate::path_glob;
-use crate::text::clean;
+use crate::text::{clean, untrusted_text};
 
 /// The name of the implicit hint for a breaking contract change; no configured hint may take it.
 pub const CONTRACT_HINT: &str = "contract";
@@ -36,7 +36,10 @@ pub fn migration_items(
     added
         .into_iter()
         .filter(|(path, _)| globs.iter().any(|glob| path_glob::matches(glob, path)))
-        .map(|(path, commit)| MigrationItem { path, commit })
+        .map(|(path, commit)| MigrationItem {
+            path: clean(&path),
+            commit,
+        })
         .collect()
 }
 
@@ -57,9 +60,10 @@ pub fn consumer_items(
             .map(|(id, changed)| {
                 let paths = changed
                     .iter()
-                    .filter_map(|path| std::str::from_utf8(path.as_bytes()).ok())
+                    // A name that is not UTF-8 is matched and listed as cleaned text, so a
+                    // hinted change in it is never missed.
+                    .map(|path| untrusted_text(path.as_bytes()))
                     .filter(|path| hint.paths.iter().any(|glob| path_glob::matches(glob, path)))
-                    .map(str::to_owned)
                     .collect();
                 (id, paths)
             })
@@ -203,6 +207,22 @@ mod tests {
                     commit: None
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn file_names_from_the_repository_are_cleaned() {
+        let hostile = "db/migrations/a\u{202E}b\u{1b}[31m.sql";
+        let items = migration_items(
+            BTreeMap::from([(hostile.to_owned(), Some(id(A)))]),
+            &["db/**".to_owned()],
+        );
+        assert_eq!(items[0].path, "db/migrations/a\u{FFFD}b\u{FFFD}[31m.sql");
+        let component = component(vec![hint("db", &["db/**"], None)], None);
+        let consumers = consumer_items(&component, &commits(&[(A, &[hostile])]), &[], &[]);
+        assert_eq!(
+            consumers[0].paths,
+            ["db/migrations/a\u{FFFD}b\u{FFFD}[31m.sql"]
         );
     }
 

@@ -116,7 +116,8 @@ pub const fn impact(level: Level) -> Impact {
     }
 }
 
-/// The contract items of `reported` in canonical order (operation, then id, then text), each
+/// The contract items of `reported` in canonical order (operation, then id, then text, then
+/// level and commits), each
 /// citing the commits of `changed` (the range's commits with the files each changes) that
 /// changed a file the change was found in, or the `OpenAPI` file `openapi` when oasdiff named
 /// none.
@@ -149,7 +150,17 @@ pub fn items(reported: Vec<Change>, openapi: &str, changed: &CommitSet) -> Vec<C
             }
         })
         .collect();
-    items.sort_by(|a, b| (&a.operation, &a.id, &a.text).cmp(&(&b.operation, &b.id, &b.text)));
+    // Operation, id and text, as SPEC §4.2 orders them; level and commits break the remaining
+    // ties, so the order never depends on oasdiff's.
+    items.sort_by(|a, b| {
+        (&a.operation, &a.id, &a.text, a.level, &a.commits).cmp(&(
+            &b.operation,
+            &b.id,
+            &b.text,
+            b.level,
+            &b.commits,
+        ))
+    });
     items
 }
 

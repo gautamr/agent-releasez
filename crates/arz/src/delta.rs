@@ -12,15 +12,23 @@ use arz_core::range::Range;
 use arz_core::{Code, ObjectId, Problem, path_glob};
 use arz_io::{At, EnvSnapshot, Git, Oasdiff};
 
-/// What the facts can say about the API contract, decided from git before any tool is looked
-/// for, so a usage problem comes before a missing oasdiff (SPEC §7.1).
-#[derive(Debug)]
-enum ContractPlan {
+/// Where the component's `OpenAPI` file stands at the two ends, read from git.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Found {
     /// No `openapi` is configured.
     NotConfigured,
     /// The file is missing at one of the two ends: `no-openapi-file`, and oasdiff is not needed.
     Missing,
-    /// The file is at both ends; the pinned oasdiff compares it.
+    /// The file is at both ends.
+    Both(String),
+}
+
+/// What the facts can say about the API contract, with the checked oasdiff when there is a
+/// contract to compare.
+#[derive(Debug)]
+enum ContractPlan {
+    NotConfigured,
+    Missing,
     Compare { path: String, oasdiff: Oasdiff },
 }
 
@@ -31,8 +39,15 @@ pub(crate) struct EndNames<'a> {
     pub(crate) to: &'a str,
 }
 
-/// The contract comparison, prepared: where the `OpenAPI` file stands, and the checked oasdiff
-/// when there is something to compare.
+/// The `OpenAPI` file located at the two ends, before any tool is looked for.
+#[derive(Debug)]
+pub(crate) struct Located {
+    found: Found,
+    from: String,
+    to: String,
+}
+
+/// The contract comparison, ready to run.
 #[derive(Debug)]
 pub(crate) struct Contract {
     plan: ContractPlan,
@@ -40,30 +55,28 @@ pub(crate) struct Contract {
     to: String,
 }
 
-/// Prepares the contract comparison: reads with git what each end of `range` holds at the
-/// component's `OpenAPI` path, then, only when the file is at both ends, checks oasdiff. oasdiff
-/// is never skipped when there is a contract to compare.
+/// Reads with git what each end of `range` holds at the component's `OpenAPI` path. It reads
+/// nothing else, so it runs with the other usage checks, before the board and the tools
+/// (SPEC §7.1).
 ///
 /// # Errors
 ///
-/// git fails; the configured path holds a folder, a symbolic link or a submodule at an end
-/// (`config-invalid`); oasdiff is missing or at another version (`tool-missing`,
-/// `tool-version`).
-pub(crate) fn prepare(
-    env: &EnvSnapshot,
+/// git fails, or the configured path holds a folder, a symbolic link or a submodule at an end
+/// (`config-invalid`).
+pub(crate) fn locate(
     git: &Git,
     range: &Range,
     names: EndNames<'_>,
     component_name: &str,
     component: &Component,
-) -> Result<Contract, Problem> {
-    let contract = |plan| Contract {
-        plan,
+) -> Result<Located, Problem> {
+    let located = |found| Located {
+        found,
         from: names.from.to_owned(),
         to: names.to.to_owned(),
     };
     let Some(path) = component.openapi.as_deref() else {
-        return Ok(contract(ContractPlan::NotConfigured));
+        return Ok(located(Found::NotConfigured));
     };
     let ends = [(&range.from, names.from), (&range.to, names.to)];
     let entries = ends
@@ -83,16 +96,39 @@ pub(crate) fn prepare(
             ),
         ));
     }
-    if entries
-        .iter()
-        .all(|(entry, _, _)| *entry == TreeEntry::File)
-    {
-        Ok(contract(ContractPlan::Compare {
-            path: path.to_owned(),
-            oasdiff: Oasdiff::pinned(env)?,
-        }))
-    } else {
-        Ok(contract(ContractPlan::Missing))
+    Ok(located(
+        if entries
+            .iter()
+            .all(|(entry, _, _)| *entry == TreeEntry::File)
+        {
+            Found::Both(path.to_owned())
+        } else {
+            Found::Missing
+        },
+    ))
+}
+
+impl Located {
+    /// Checks oasdiff when the file is at both ends; it is never skipped then, and never needed
+    /// otherwise.
+    ///
+    /// # Errors
+    ///
+    /// oasdiff is missing or at another version (`tool-missing`, `tool-version`).
+    pub(crate) fn with_tools(self, env: &EnvSnapshot) -> Result<Contract, Problem> {
+        let plan = match self.found {
+            Found::NotConfigured => ContractPlan::NotConfigured,
+            Found::Missing => ContractPlan::Missing,
+            Found::Both(path) => ContractPlan::Compare {
+                path,
+                oasdiff: Oasdiff::pinned(env)?,
+            },
+        };
+        Ok(Contract {
+            plan,
+            from: self.from,
+            to: self.to,
+        })
     }
 }
 

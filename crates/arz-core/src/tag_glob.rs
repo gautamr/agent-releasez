@@ -16,35 +16,86 @@
 pub fn matches(glob: &str, name: &str) -> bool {
     let glob: Vec<char> = glob.chars().collect();
     let name: Vec<char> = name.chars().collect();
-    match_from(&glob, &name)
+    let mut memo = Memo::new(glob.len(), name.len());
+    match_from(&glob, 0, &name, 0, &mut memo)
 }
 
-fn match_from(glob: &[char], name: &[char]) -> bool {
-    match glob.split_first() {
-        None => name.is_empty(),
-        Some(('*', rest)) => {
-            (0..=name.len()).any(|skip| match_from(rest, name.get(skip..).unwrap_or_default()))
-        }
-        Some((&first, rest)) => {
-            let Some((&character, name_rest)) = name.split_first() else {
-                return false;
-            };
-            match first {
-                '?' => match_from(rest, name_rest),
-                '[' => match class(rest, character) {
-                    Some((true, after)) => match_from(after, name_rest),
-                    Some((false, _)) => false,
-                    // An unclosed `[` is a literal `[`.
-                    None => character == '[' && match_from(rest, name_rest),
-                },
-                '\\' => match rest.split_first() {
-                    Some((&literal, after)) => literal == character && match_from(after, name_rest),
-                    None => character == '\\' && name_rest.is_empty(),
-                },
-                literal => literal == character && match_from(rest, name_rest),
-            }
+/// The results already known for a position in the glob and one in the text, so a glob with
+/// many `*` takes time polynomial in the two lengths, never exponential: globs and the names
+/// they are matched against may both come from the repository being read.
+pub(crate) struct Memo {
+    width: usize,
+    known: Vec<Option<bool>>,
+}
+
+impl Memo {
+    pub(crate) fn new(glob_len: usize, text_len: usize) -> Self {
+        let width = text_len.saturating_add(1);
+        Self {
+            width,
+            known: vec![None; glob_len.saturating_add(1).saturating_mul(width)],
         }
     }
+
+    fn slot(&self, glob_at: usize, text_at: usize) -> usize {
+        glob_at.saturating_mul(self.width).saturating_add(text_at)
+    }
+
+    pub(crate) fn get(&self, glob_at: usize, text_at: usize) -> Option<bool> {
+        self.known
+            .get(self.slot(glob_at, text_at))
+            .copied()
+            .flatten()
+    }
+
+    pub(crate) fn set(&mut self, glob_at: usize, text_at: usize, result: bool) -> bool {
+        let slot = self.slot(glob_at, text_at);
+        if let Some(known) = self.known.get_mut(slot) {
+            *known = Some(result);
+        }
+        result
+    }
+}
+
+fn match_from(glob: &[char], at: usize, name: &[char], from: usize, memo: &mut Memo) -> bool {
+    if let Some(known) = memo.get(at, from) {
+        return known;
+    }
+    let next = at.saturating_add(1);
+    let result = match glob.get(at..).unwrap_or_default().split_first() {
+        None => from == name.len(),
+        Some(('*', _)) => (from..=name.len()).any(|skip| match_from(glob, next, name, skip, memo)),
+        Some((&first, rest)) => match name.get(from) {
+            None => false,
+            Some(&character) => {
+                let after = from.saturating_add(1);
+                match first {
+                    '?' => match_from(glob, next, name, after, memo),
+                    '[' => match class(rest, character) {
+                        Some((true, behind)) => match_from(
+                            glob,
+                            glob.len().saturating_sub(behind.len()),
+                            name,
+                            after,
+                            memo,
+                        ),
+                        Some((false, _)) => false,
+                        // An unclosed `[` is a literal `[`.
+                        None => character == '[' && match_from(glob, next, name, after, memo),
+                    },
+                    '\\' => match rest.first() {
+                        Some(&literal) => {
+                            literal == character
+                                && match_from(glob, next.saturating_add(1), name, after, memo)
+                        }
+                        None => character == '\\' && after == name.len(),
+                    },
+                    literal => literal == character && match_from(glob, next, name, after, memo),
+                }
+            }
+        },
+    };
+    memo.set(at, from, result)
 }
 
 /// Whether `character` is in the class that starts after `[`, and the glob after its `]`; `None`
@@ -84,6 +135,14 @@ fn class(glob: &[char], character: char) -> Option<(bool, &[char])> {
 #[cfg(test)]
 mod tests {
     use super::matches;
+
+    #[test]
+    fn many_stars_take_polynomial_time() {
+        let glob = format!("{}b", "*a".repeat(40));
+        let name = "a".repeat(200);
+        assert!(!matches(&glob, &name));
+        assert!(matches(&glob, &format!("{name}b")));
+    }
 
     #[test]
     fn globs_match_as_git_describe_does() {

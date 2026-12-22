@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-22T15:47:00Z'
+updated_date: '2026-12-22T16:17:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -25,11 +25,11 @@ Two delta kinds that matter most to consumers. Migrations added under a configur
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Migrations added in the range appear in the facts (fixture, command test)
-- [ ] #2 Contract changes between the two refs appear with Impact breaking or compatible, and the facts say plainly when none could be produced (fixtures with and without an OpenAPI file)
-- [ ] #3 A path hint in the configuration marks the affected items as action required without any model (test)
-- [ ] #4 oasdiff runs through arz-io as a pinned binary with an argument array, never a shell string (code review)
-- [ ] #5 A missing oasdiff or one at another version than the pin is reported with an exit code for the surroundings, never skipped silently (command test)
+- [x] #1 Migrations added in the range appear in the facts (fixture, command test)
+- [x] #2 Contract changes between the two refs appear with Impact breaking or compatible, and the facts say plainly when none could be produced (fixtures with and without an OpenAPI file)
+- [x] #3 A path hint in the configuration marks the affected items as action required without any model (test)
+- [x] #4 oasdiff runs through arz-io as a pinned binary with an argument array, never a shell string (code review)
+- [x] #5 A missing oasdiff or one at another version than the pin is reported with an exit code for the surroundings, never skipped silently (command test)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -53,6 +53,24 @@ ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): run 'oasdiff c
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): refuse external $refs (--allow-external-refs=false, documented in oasdiff v1.41.0; check it exists in the 1.38.0 pin) so an untrusted contract cannot make oasdiff fetch a URL. The stability-threshold question is listed in SPEC §10 for this task.
 
 22 Dec: now on the critical path. ARZ-28 extends the openapi key to several files per component, and ARZ-29 (arz version) computes the next release version from these contract changes; both depend on this card. oasdiff's breaking, may-break (warning) and compatible levels are what ARZ-29's contract rule reads, so keep the level in the facts.
+
+22 Dec, implementation (branch feat/arz-5-contract-migrations, commit 6bf9e58):
+- arz-core: path_glob.rs (gitignore-style, anchored; segments matched with tag_glob), contract.rs (oasdiff JSON levels 3/2/1 to error/warning/info, impact, operation "METHOD /path", repository-relative sources, cleaned text; items cite the range commits that changed the source files), consumers.rs (migration_items; configured hints matched on component commits' changed files; implicit contract and migrations hints with fixed action text; ordered by hint), git_output::tree_entry, config reserves the hint names contract and migrations and refuses duplicate hint names, facts::tools(cliff_ran, oasdiff_ran).
+- arz-io: oasdiff.rs (Oasdiff::pinned, changelog as an argument array: changelog --format json --allow-external-refs=false --stability-level beta --config <empty scratch file> <from>:<path> <to>:<path>), Git::entry_at.
+- arz: delta.rs prepares the contract from git before git-cliff is looked for (a non-file path is config-invalid), checks oasdiff only when the file is at both ends, and gathers the three kinds; refuse_unbuilt_kinds removed.
+- Checked on oasdiff 1.38.0: --allow-external-refs exists; a URL $ref exits 123; a relative $ref to another file at the same git revision resolves; without --config a repository .oasdiff.yaml is read (format: text changed the output), hence the empty --config.
+- Fixture fixtures/repos/contract.sh with a hostile .oasdiff.yaml; snapshot fixtures/expected/contract-v1.0.0..v1.1.0.json reviewed by hand.
+- CI: the rust job's mise install_args gain github:oasdiff/oasdiff (needs owner approval: CI change).
+Evidence:
+- Tests first: cargo test -p arz --test contract failed 9/9 before the code (config-unsupported).
+- mise run lint: exit 0. mise run test: all pass (arz-core 116 unit and 12 doc tests, arz contract 9, facts 49, notes 7, laws). mise run rust:ci: exit 0 (deny: advisories, bans, licenses, sources ok; audit clean). mise run workflows:lint: actionlint and zizmor, no findings.
+- AC #1: migrations_added_in_the_range_appear_in_the_facts and the snapshot. AC #2: contract_changes_are_marked_breaking_or_compatible, an_openapi_file_missing_at_one_ref_is_no_openapi_file. AC #3: path_hints_mark_the_affected_items_as_action_required plus consumers unit tests. AC #4: crates/arz-io/src/oasdiff.rs uses process::run with an argument array (fresh-context reviews running). AC #5: an_oasdiff_at_another_version_exits_3, a_missing_oasdiff_exits_3; also a_contract_that_does_not_load_exits_3_naming_the_file.
+
+22 Dec, reviews (fresh context: architect-review and security-reviewer, both no blockers) and what was done:
+- Fixed: file names from the repository are cleaned before they enter migrations and consumers (unit test file_names_from_the_repository_are_cleaned); path and tag globs memoised, polynomial time (tests many_stars_take_polynomial_time, many_double_stars_take_polynomial_time); a glob that matches a folder matches what is inside it, anchored at the root (SPEC §3.1; command test migrations_globs_may_name_a_folder_or_start_with_a_wildcard); external $refs (URL, file URL, absolute path) refused with exit 3 and nothing from the outside file in the output (command test a_contract_with_an_external_ref_is_refused; a ../ ref resolves inside the git tree); unchanged contract is produced with [] (test an_unchanged_contract_is_produced_with_no_changes; oasdiff prints []); the openapi path check runs before the board and the tools, oasdiff is checked beside git-cliff (test an_openapi_path_that_is_a_folder_is_a_usage_error_before_any_tool); contract order made total (level, then commits); non-UTF-8 changed paths matched as cleaned text; render then check round trip on the contract facts for every audience (test notes_rendered_from_the_contract_facts_pass_the_check); SPEC states that commits are attributed per file.
+- Follow-ups: ARZ-30 (time and output limits for tools, discovered); checksum pinning of the oasdiff download added as a comment to ARZ-21.
+- Evidence after the fixes: mise run rust:ci exit 0 (arz-core 120 unit and 12 doc tests, contract 14, facts 49, notes 7, laws 2+1+1, deny ok, audit clean); mise run workflows:lint no findings. The schema snapshot is unchanged.
+- Open: the CI change (.github/workflows/ci.yml installs github:oasdiff/oasdiff) needs the owner's approval, and a green run on ubuntu and macos.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

@@ -1,14 +1,15 @@
 //! Path globs of the configuration (SPEC §3.1): gitignore-style matching on repository-relative
-//! paths, anchored at the root. `*` and `?` stop at `/`, `**` as a whole segment crosses
+//! paths, anchored at the root (a glob without `/` does not float to other folders), and a glob
+//! that matches a folder matches everything inside it. `*` and `?` stop at `/`, `**` as a whole segment crosses
 //! directories, and a segment is otherwise matched as a release tag glob is, classes and `\\`
 //! escapes included ([`crate::tag_glob`]).
 
-use crate::tag_glob;
+use crate::tag_glob::{self, Memo};
 
 /// Whether the repository-relative `path` matches `glob`.
 ///
 /// A leading or inner `**` matches no directory or several; a trailing `**` matches everything
-/// inside, but not the folder itself.
+/// inside, but not the folder itself. A path matches when it, or a folder it lies in, matches.
 ///
 /// ```
 /// use arz_core::path_glob::matches;
@@ -17,25 +18,36 @@ use crate::tag_glob;
 /// assert!(matches("config/*.toml", "config/app.toml"));
 /// assert!(!matches("config/*.toml", "config/env/app.toml"));
 /// assert!(matches("**/openapi.yaml", "openapi.yaml"));
+/// assert!(matches("db/migrations", "db/migrations/0001.sql"));
 /// ```
 #[must_use]
 pub fn matches(glob: &str, path: &str) -> bool {
     let glob: Vec<&str> = glob.split('/').collect();
     let path: Vec<&str> = path.split('/').collect();
-    match_segments(&glob, &path)
+    // The path itself, then each folder it lies in, deepest first.
+    (1..=path.len()).rev().any(|end| {
+        let prefix = path.get(..end).unwrap_or_default();
+        let mut memo = Memo::new(glob.len(), prefix.len());
+        match_segments(&glob, 0, prefix, 0, &mut memo)
+    })
 }
 
-fn match_segments(glob: &[&str], path: &[&str]) -> bool {
-    match glob.split_first() {
-        None => path.is_empty(),
-        Some((&"**", [])) => !path.is_empty(),
-        Some((&"**", rest)) => {
-            (0..=path.len()).any(|skip| match_segments(rest, path.get(skip..).unwrap_or_default()))
-        }
-        Some((segment, rest)) => path.split_first().is_some_and(|(name, path_rest)| {
-            tag_glob::matches(segment, name) && match_segments(rest, path_rest)
-        }),
+fn match_segments(glob: &[&str], at: usize, path: &[&str], from: usize, memo: &mut Memo) -> bool {
+    if let Some(known) = memo.get(at, from) {
+        return known;
     }
+    let next = at.saturating_add(1);
+    let rest = path.get(from..).unwrap_or_default();
+    let result = match glob.get(at..).unwrap_or_default() {
+        [] => rest.is_empty(),
+        ["**"] => !rest.is_empty(),
+        ["**", ..] => (from..=path.len()).any(|skip| match_segments(glob, next, path, skip, memo)),
+        [segment, ..] => rest.first().is_some_and(|name| {
+            tag_glob::matches(segment, name)
+                && match_segments(glob, next, path, from.saturating_add(1), memo)
+        }),
+    };
+    memo.set(at, from, result)
 }
 
 /// The folder every match of `glob` lies in: its leading segments without a wildcard, or `.`
@@ -67,7 +79,9 @@ mod tests {
     #[test]
     fn a_single_star_stops_at_a_slash() {
         assert!(matches("src/*", "src/a.rs"));
-        assert!(!matches("src/*", "src/a/b.rs"));
+        assert!(!matches("src/*.rs", "src/a/b.rs"));
+        // src/a matches src/*, so what is inside it does too, as in gitignore.
+        assert!(matches("src/*", "src/a/b.rs"));
         assert!(!matches("*.toml", "config/app.toml"));
         assert!(matches("src/?.rs", "src/a.rs"));
         assert!(!matches("src/?.rs", "src/ab.rs"));
@@ -87,10 +101,27 @@ mod tests {
     }
 
     #[test]
+    fn many_double_stars_take_polynomial_time() {
+        let glob = format!("{}x", "**/".repeat(30));
+        let path = format!("{}b", "a/".repeat(60));
+        assert!(!matches(&glob, &path));
+        assert!(matches(&glob, &format!("{}x", "a/".repeat(60))));
+    }
+
+    #[test]
     fn globs_are_anchored_at_the_root() {
         assert!(matches("openapi.yaml", "openapi.yaml"));
         assert!(!matches("openapi.yaml", "api/openapi.yaml"));
-        assert!(!matches("api", "api/openapi.yaml"));
+        assert!(!matches("*.toml", "config/app.toml"));
+    }
+
+    #[test]
+    fn a_glob_that_matches_a_folder_matches_what_is_inside() {
+        assert!(matches("api", "api/openapi.yaml"));
+        assert!(matches("db/migrations", "db/migrations/2026/0001.sql"));
+        assert!(matches("db/*", "db/migrations/0001.sql"));
+        assert!(!matches("db/migrations", "db/migrations-old/0001.sql"));
+        assert!(!matches("db/migrations", "db"));
     }
 
     #[test]
