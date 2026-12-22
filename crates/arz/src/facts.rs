@@ -82,122 +82,227 @@ impl From<Problem> for Failed {
 
 pub(crate) const DEFAULT_CONFIG_PATH: &str = ".arz.toml";
 
+/// The git-cliff configuration a run classifies commits with: its path in the repository, if
+/// configured, and its bytes.
+pub(crate) type CliffConfig = (Option<String>, Vec<u8>);
+
+/// What every command that gathers facts opens first: the repository, the configuration and the
+/// component it chose.
+#[derive(Debug)]
+pub(crate) struct Setup {
+    pub(crate) git: Git,
+    workspace: Workspace,
+    config: Config,
+    config_file: Option<FileFacts>,
+    pub(crate) name: String,
+    pub(crate) component: Component,
+}
+
+impl Setup {
+    /// Finds the repository, reads the configuration (`--config`, else `.arz.toml`) and picks
+    /// the component (`--component`, else the only one).
+    ///
+    /// # Errors
+    ///
+    /// No repository, a configuration that is invalid, or a component that does not exist.
+    pub(crate) fn open(
+        env: &EnvSnapshot,
+        config_path: Option<&str>,
+        component: Option<&str>,
+    ) -> Result<Self, Problem> {
+        let git = Git::discover(env)?;
+        let workspace = Workspace::new(git.root());
+        let (config, config_file) = load_config(&git, &workspace, config_path)?;
+        let (name, component) = config
+            .component(component)
+            .map_err(|invalid| Problem::error(Code::ComponentUnknown, invalid.0))?;
+        let (name, component) = (name.to_owned(), component.clone());
+        Ok(Self {
+            git,
+            workspace,
+            config,
+            config_file,
+            name,
+            component,
+        })
+    }
+
+    /// The same setup for the component with `component`'s settings in place of its own, such as
+    /// one with the kinds a command does not read left out.
+    pub(crate) fn with_component(self, component: Component) -> Self {
+        Self { component, ..self }
+    }
+
+    /// The git-cliff configuration: the configured file, or arz's embedded default.
+    pub(crate) fn cliff(&self) -> Result<CliffConfig, Problem> {
+        load_cliff_config(&self.config, &self.workspace)
+    }
+}
+
+/// What one gathering of facts is given besides the `Setup`.
+#[derive(Debug)]
+pub(crate) struct Gather<'a> {
+    pub(crate) env: &'a EnvSnapshot,
+    pub(crate) cliff: &'a CliffConfig,
+    pub(crate) ends: (RangeEnd, RangeEnd),
+    /// The flags that say where the board is, or `None` when the facts are not to read it.
+    pub(crate) board: Option<&'a FactsArgs>,
+}
+
+/// The facts of a range, in memory.
+#[derive(Debug)]
+pub(crate) struct Collected {
+    pub(crate) facts: Facts,
+    pub(crate) range: Range,
+    /// Warnings about the range and the board.
+    pub(crate) warnings: Vec<Problem>,
+}
+
 pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Failed> {
-    let git = Git::discover(env)?;
-    let workspace = Workspace::new(git.root());
-    let (config, config_file) = load_config(&git, &workspace, args.config.as_deref())?;
-    let (component_name, component) = config
-        .component(args.component.as_deref())
-        .map_err(|invalid| Problem::error(Code::ComponentUnknown, invalid.0))?;
-    refuse_unused_board_flags(args, config.board.as_ref())?;
-    let (cliff_path, cliff_config) = load_cliff_config(&config, &workspace)?;
-    let (from, to) = range_ends(args, &git, component_name, component)?;
-    // Usage problems come before problems with the surroundings (SPEC §7.1): the refs are
-    // resolved before the pushed ref and git-cliff are looked for.
-    let (range, pushed) = arz_io::range::resolve_with_pushed(
-        &git,
-        &from.revision,
-        &to.revision,
-        config.pushed.as_deref(),
-    )?;
-    // A contract path that is not a file is a usage problem, found with git before the board
-    // and the tools are looked for (SPEC §7.1).
-    let names = EndNames {
-        from: &from.recorded,
-        to: &to.recorded,
-    };
-    let located = delta::locate(&git, &range, names, component_name, component)?;
-    // The board before git-cliff: a board path in this repository with no board is a usage
-    // problem, which comes before a missing tool (SPEC §7.1).
-    let board = config
-        .board
-        .as_ref()
-        .map(|board| read_board(args, env, &git, &range, board))
-        .transpose()?;
-    let cliff = Cliff::pinned(env)?;
-    let contract = located.with_tools(env)?;
-    let pushed_commits = match &pushed {
-        Some(commit) => arz_io::range::pushed_commits(&git, &range, commit)?,
-        None => BTreeSet::new(),
-    };
-    let gathered = arz_io::commits::gather(
-        &git,
-        &cliff,
-        &range,
-        &component.path,
-        &cliff_config,
-        &pushed_commits,
-        board.as_ref().map(|board| &board.snapshot),
-    )?;
-    let component_commits = gathered.items.iter().map(|item| item.id.clone()).collect();
-    let path_kinds = delta::gather(&contract, &git, &range, component, &component_commits)?;
-    let from_board = match (&board, &config.board) {
-        (Some(read), Some(configured)) => board_kinds(&git, &range, read, configured, &gathered)?,
-        _ => BoardKinds::not_configured(),
-    };
-    let facts = Facts {
-        schema_version: facts::SCHEMA_VERSION,
-        component: ComponentFacts {
-            name: component_name.to_owned(),
-            path: component.path.as_str().to_owned(),
-        },
-        range: RangeFacts::from_refs(
-            &range,
-            (&from.recorded, from.source),
-            (&to.recorded, to.source),
-            config.pushed.as_deref().zip(pushed),
-        ),
-        config: config_file,
-        cliff: FileFacts {
-            path: cliff_path,
-            blob: git.hash_blob(&cliff_config)?,
-        },
-        board: board.as_ref().map(|board| board.facts.clone()),
-        tools: facts::tools(gathered.cliff_ran, path_kinds.oasdiff_ran),
-        kinds: Kinds {
-            commits: Kind::produced(gathered.items),
-            // Without a board no message is searched (SPEC §4.1).
-            tasks: from_board.tasks,
-            decisions: from_board.decisions,
-            migrations: path_kinds.migrations,
-            contract: path_kinds.contract,
-            consumers: path_kinds.consumers,
-        },
-    };
-    let json = facts.to_json().map_err(|error| {
+    let setup = Setup::open(env, args.config.as_deref(), args.component.as_deref())?;
+    refuse_unused_board_flags(args, setup.config.board.as_ref())?;
+    let cliff = setup.cliff()?;
+    let ends = range_ends(args, &setup.git, &setup.name, &setup.component)?;
+    let collected = setup.gather(Gather {
+        env,
+        cliff: &cliff,
+        ends,
+        board: Some(args),
+    })?;
+    let json = collected.facts.to_json().map_err(|error| {
         Problem::error(
             Code::Internal,
             format!("cannot write the facts as JSON: {error}"),
         )
     })?;
     let written = format!(
-        "{}/{component_name}/{}..{}/facts.json",
-        config.output,
-        range.from.short12(),
-        range.to.short12()
+        "{}/{}/{}..{}/facts.json",
+        setup.config.output,
+        setup.name,
+        collected.range.from.short12(),
+        collected.range.to.short12()
     );
-    workspace.write(&written, json.as_bytes())?;
+    setup.workspace.write(&written, json.as_bytes())?;
     Ok(Report {
         written,
-        kinds: facts.kinds,
-        warnings: warnings(&range, &from.recorded, &to.recorded)
+        kinds: collected.facts.kinds,
+        warnings: collected.warnings,
+    })
+}
+
+impl Setup {
+    /// Gathers the facts of the range between `ends` for the component, in memory: nothing is
+    /// written. The board is read only when `board` is given.
+    ///
+    /// # Errors
+    ///
+    /// The refs, the board, the tools or the files the facts come from are missing or wrong;
+    /// every `OpenAPI` file that fails to load is reported.
+    pub(crate) fn gather(&self, request: Gather<'_>) -> Result<Collected, Failed> {
+        let Gather {
+            env,
+            cliff: (cliff_path, cliff_config),
+            ends: (from, to),
+            board: board_flags,
+        } = request;
+        let (git, component, config) = (&self.git, &self.component, &self.config);
+        // Usage problems come before problems with the surroundings (SPEC §7.1): the refs are
+        // resolved before the pushed ref and git-cliff are looked for.
+        let (range, pushed) = arz_io::range::resolve_with_pushed(
+            git,
+            &from.revision,
+            &to.revision,
+            config.pushed.as_deref(),
+        )?;
+        // A contract path that is not a file is a usage problem, found with git before the board
+        // and the tools are looked for (SPEC §7.1).
+        let names = EndNames {
+            from: &from.recorded,
+            to: &to.recorded,
+        };
+        let located = delta::locate(git, &range, names, &self.name, component)?;
+        // The board before git-cliff: a board path in this repository with no board is a usage
+        // problem, which comes before a missing tool (SPEC §7.1).
+        let board = board_flags
+            .zip(config.board.as_ref())
+            .map(|(args, board)| read_board(args, env, git, &range, board))
+            .transpose()?;
+        let cliff = Cliff::pinned(env)?;
+        let contract = located.with_tools(env)?;
+        let pushed_commits = match &pushed {
+            Some(commit) => arz_io::range::pushed_commits(git, &range, commit)?,
+            None => BTreeSet::new(),
+        };
+        let gathered = arz_io::commits::gather(
+            git,
+            &cliff,
+            &range,
+            &component.path,
+            cliff_config,
+            &pushed_commits,
+            board.as_ref().map(|board| &board.snapshot),
+        )?;
+        let component_commits = gathered.items.iter().map(|item| item.id.clone()).collect();
+        let path_kinds = delta::gather(&contract, git, &range, component, &component_commits)?;
+        let from_board = match (&board, &config.board) {
+            (Some(read), Some(configured)) => {
+                board_kinds(git, &range, read, configured, &gathered)?
+            }
+            _ => BoardKinds::not_configured(),
+        };
+        let facts = Facts {
+            schema_version: facts::SCHEMA_VERSION,
+            component: ComponentFacts {
+                name: self.name.clone(),
+                path: component.path.as_str().to_owned(),
+            },
+            range: RangeFacts::from_refs(
+                &range,
+                (&from.recorded, from.source),
+                (&to.recorded, to.source),
+                config.pushed.as_deref().zip(pushed),
+            ),
+            config: self.config_file.clone(),
+            cliff: FileFacts {
+                path: cliff_path.clone(),
+                blob: git.hash_blob(cliff_config)?,
+            },
+            board: board.as_ref().map(|board| board.facts.clone()),
+            tools: facts::tools(gathered.cliff_ran, path_kinds.oasdiff_ran),
+            kinds: Kinds {
+                commits: Kind::produced(gathered.items),
+                // Without a board no message is searched (SPEC §4.1).
+                tasks: from_board.tasks,
+                decisions: from_board.decisions,
+                migrations: path_kinds.migrations,
+                contract: path_kinds.contract,
+                consumers: path_kinds.consumers,
+            },
+        };
+        let warnings = warnings(&range, &from.recorded, &to.recorded)
             .into_iter()
             .chain(board.into_iter().flat_map(|board| board.warnings))
             .chain(from_board.warnings)
-            .collect(),
-    })
+            .collect();
+        Ok(Collected {
+            facts,
+            range,
+            warnings,
+        })
+    }
 }
 
 /// One end of the range: the revision git resolves, the name the facts record and how it was
 /// found (SPEC §4.2 `source`).
-struct RangeEnd {
-    revision: String,
-    recorded: String,
-    source: Source,
+#[derive(Debug)]
+pub(crate) struct RangeEnd {
+    pub(crate) revision: String,
+    pub(crate) recorded: String,
+    pub(crate) source: Source,
 }
 
 impl RangeEnd {
-    fn flag(value: &str) -> Self {
+    pub(crate) fn flag(value: &str) -> Self {
         Self {
             revision: value.to_owned(),
             recorded: value.to_owned(),
@@ -205,7 +310,7 @@ impl RangeEnd {
         }
     }
 
-    fn tag(name: &str, source: Source) -> Self {
+    pub(crate) fn tag(name: &str, source: Source) -> Self {
         Self {
             revision: format!("refs/tags/{name}"),
             recorded: name.to_owned(),
@@ -472,10 +577,7 @@ fn board_kinds(
 }
 
 /// The git-cliff configuration: the configured file, or arz's embedded default.
-fn load_cliff_config(
-    config: &Config,
-    workspace: &Workspace,
-) -> Result<(Option<String>, Vec<u8>), Problem> {
+fn load_cliff_config(config: &Config, workspace: &Workspace) -> Result<CliffConfig, Problem> {
     match &config.cliff {
         Some(path) => {
             let bytes = workspace.read(path)?.ok_or_else(|| {

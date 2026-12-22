@@ -5,6 +5,7 @@ mod delta;
 mod facts;
 mod notes;
 mod output;
+mod version;
 
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
@@ -12,6 +13,7 @@ use std::process::ExitCode;
 
 use arz_core::facts::{Facts, Kinds};
 use arz_core::result::{RunOutcome, RunResult};
+use arz_core::version::Release;
 use arz_core::{Code, Problem};
 use arz_io::EnvSnapshot;
 use clap::{Parser, Subcommand};
@@ -21,7 +23,8 @@ use crate::output::OutputArgs;
 /// Release notes you can trust, from a git range, for a repository or a path inside a monorepo.
 ///
 /// `arz facts` gathers the facts of a range, `arz render` writes a note per audience from them,
-/// and `arz check` rejects any line of a note that does not cite them. See docs/usage.md.
+/// `arz check` rejects any line of a note that does not cite them, and `arz version` prints the
+/// next version of a component. See docs/usage.md.
 #[derive(Debug, Parser)]
 #[command(name = "arz", version, about, long_about = None, arg_required_else_help = true)]
 struct Cli {
@@ -40,6 +43,9 @@ enum Command {
     /// Reject a note with a line that cites nothing in the facts, or a deployed claim the facts
     /// do not back; exits 1 when it rejects.
     Check(notes::CheckArgs),
+    /// Print the next release version of a component, counted from its latest release tag; exits
+    /// 1 and prints nothing when there is nothing to release. It never creates a tag.
+    Version(version::VersionArgs),
     /// Panics on purpose, so a command test can prove that a bug exits 5 with a result. Built
     /// only into debug builds; a release binary has no such command.
     #[cfg(debug_assertions)]
@@ -47,11 +53,13 @@ enum Command {
     DebugPanic(OutputArgs),
 }
 
-/// What a command produced: the files it wrote, the kinds of the facts it made or read, and the
-/// problems it found without failing to run (warnings, and the lines a check rejects).
+/// What a command produced: the files it wrote, the kinds of the facts it made or read, the
+/// release it found and the problems it found without failing to run (warnings, and the lines a
+/// check rejects).
 pub(crate) struct Done {
     pub(crate) written: Vec<String>,
     pub(crate) kinds: Option<Kinds>,
+    pub(crate) release: Option<Release>,
     pub(crate) problems: Vec<Problem>,
 }
 
@@ -82,12 +90,30 @@ fn dispatch(cli: Cli) -> ExitCode {
                 Ok(report) => Done {
                     written: vec![report.written],
                     kinds: Some(report.kinds),
+                    release: None,
                     problems: report.warnings,
                 },
                 // No facts are written; every problem found is reported.
                 Err(facts::Failed(problems)) => Done {
                     written: Vec::new(),
                     kinds: None,
+                    release: None,
+                    problems,
+                },
+            })
+        }),
+        Command::Version(args) => run("version", &args.output.clone(), |env| {
+            Ok(match version::run(&args, env) {
+                Ok(found) => Done {
+                    written: Vec::new(),
+                    kinds: None,
+                    release: Some(found.release),
+                    problems: found.warnings,
+                },
+                Err(facts::Failed(problems)) => Done {
+                    written: Vec::new(),
+                    kinds: None,
+                    release: None,
                     problems,
                 },
             })
@@ -115,18 +141,24 @@ fn run(
 ) -> ExitCode {
     let env = guarded(EnvSnapshot::capture);
     let outcome = guarded(|| env.as_ref().map_err(Clone::clone).and_then(body));
-    let (written, kinds, mut problems) = match outcome {
-        Ok(done) => (done.written, done.kinds, done.problems),
-        Err(problem) => (Vec::new(), None, vec![problem]),
+    let (written, kinds, release, mut problems) = match outcome {
+        Ok(done) => (done.written, done.kinds, done.release, done.problems),
+        Err(problem) => (Vec::new(), None, None, vec![problem]),
     };
-    let mut result = finish(command, written.clone(), kinds.as_ref(), &problems);
+    let mut result = finish(
+        command,
+        written.clone(),
+        kinds.as_ref(),
+        &problems,
+        release.clone(),
+    );
     let result_failure = match (&output.result, &env) {
         (Some(path), Ok(env)) => output::write_result(path, env, &result).err(),
         _ => None,
     };
     if let Some(problem) = result_failure {
         problems.push(problem);
-        result = finish(command, written, kinds.as_ref(), &problems);
+        result = finish(command, written, kinds.as_ref(), &problems, release);
     }
     output::print(output.format, &result, &problems);
     ExitCode::from(result.exit_code)
@@ -137,14 +169,19 @@ fn finish(
     written: Vec<String>,
     kinds: Option<&Kinds>,
     problems: &[Problem],
+    release: Option<Release>,
 ) -> RunResult {
-    RunResult::new(
+    let result = RunResult::new(
         command,
         exit_code(RunOutcome::of(problems)),
         written,
         kinds,
         problems,
-    )
+    );
+    match release {
+        Some(release) => result.with_release(release),
+        None => result,
+    }
 }
 
 /// Runs `body`, turning a panic into an `internal` problem, so a bug exits 5 with a message

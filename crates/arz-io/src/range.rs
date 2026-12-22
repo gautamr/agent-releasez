@@ -83,6 +83,16 @@ pub fn resolve_with_pushed(
     ))
 }
 
+/// The commit `reference` names, for a command that needs one end and no range.
+///
+/// # Errors
+///
+/// A ref that does not resolve (`ref-not-found`, or `shallow-history` or `tags-missing` when the
+/// clone lacks history or tags), or git failing.
+pub fn resolve_end(git: &Git, reference: &str) -> Result<ObjectId, Problem> {
+    end(git, reference, &git.shallow_commits()?)
+}
+
 /// The commits of `range` that `pushed` reaches: those it records as `pushed`.
 ///
 /// # Errors

@@ -88,6 +88,11 @@ pub enum Code {
     UnknownCitation,
     /// A deployed claim the facts do not back.
     UnsupportedDeployed,
+    /// `arz version` found nothing to release since the component's latest release.
+    NoRelease,
+    /// `arz version` found no release tag in a complete clone with tags, and printed the
+    /// initial version.
+    FirstRelease,
     /// A tool printed output arz cannot read.
     Internal,
 }
@@ -121,13 +126,15 @@ impl Code {
             Self::UncitedLine => "uncited-line",
             Self::UnknownCitation => "unknown-citation",
             Self::UnsupportedDeployed => "unsupported-deployed",
+            Self::NoRelease => "no-release",
+            Self::FirstRelease => "first-release",
             Self::Internal => "internal",
         }
     }
 
     /// The outcome when this problem is an error. `diverged-range`, `rollback-range`,
-    /// `task-not-on-board`, `decision-not-on-board` and `board-file-unreadable` are only ever
-    /// warnings, which leave the exit code at 0; their row here is never used.
+    /// `task-not-on-board`, `decision-not-on-board`, `board-file-unreadable` and `first-release`
+    /// are only ever warnings, which leave the exit code at 0; their row here is never used.
     #[must_use]
     pub const fn outcome(self) -> Outcome {
         match self {
@@ -151,10 +158,12 @@ impl Code {
             | Self::RollbackRange
             | Self::TaskNotOnBoard
             | Self::DecisionNotOnBoard
-            | Self::BoardFileUnreadable => Outcome::Surroundings,
-            Self::UncitedLine | Self::UnknownCitation | Self::UnsupportedDeployed => {
-                Outcome::Rejected
-            }
+            | Self::BoardFileUnreadable
+            | Self::FirstRelease => Outcome::Surroundings,
+            Self::UncitedLine
+            | Self::UnknownCitation
+            | Self::UnsupportedDeployed
+            | Self::NoRelease => Outcome::Rejected,
             Self::Internal => Outcome::Internal,
         }
     }

@@ -185,6 +185,64 @@ release is found in the tag's own history. One limit: describe follows first par
 release tagged on a side branch (a hotfix `v1.0.1` merged into `v1.1.0`) is not the previous
 release of the merge, and the hotfix's commits appear in both release notes (ARZ-25).
 
+### 2.4 The next version of a component
+
+`arz version` prints the version that the next release of a component should have, so a pipeline
+can tag the merge commit without a person choosing the number (ARZ-29). It prints the version
+alone on standard output, and nothing else on it:
+
+```text
+arz version --component api                  # 1.5.0
+arz version --component api --to-ref main
+```
+
+The range is exactly that of `--since-release` (§2.3): from the component's latest release to
+the to-ref (default `HEAD`), with the same `tags` glob (`flag-invalid` without one). The facts
+of the range are gathered in memory: arz writes no facts file, reads no board (a board in
+another repository needs no `--board-checkout` here) and looks for git-cliff and, only for the
+`contract` rule, oasdiff. It never creates, moves or pushes a tag and runs no git command that
+writes; the tag is the pipeline's to create (ARZ-7). The same refs and configuration print the
+same output, on a terminal and on a runner.
+
+**Reading a version.** The version of a tag is the tag without the literal prefix of the glob:
+`api-v1.4.0` under `api-v*` is `1.4.0`. For `arz version` the glob must be that prefix and one
+trailing `*`, with no other wildcard or escape in it (`config-invalid`, naming
+`components.<name>.tags`), and the rest of the tag must be `MAJOR.MINOR.PATCH`: digits only, up
+to nine, no leading zeros. A latest release tag that is not (a pre-release such as
+`api-v1.5.0-rc.1`, say) is `config-invalid` (exit 2) and names the tag. The next tag is the
+prefix and the next version, so `api-v1.5.0`; it appears as `tag` in the result and is never
+created.
+
+**The rules.** Each component has a `version_rule` (§3.1). Under both, each change asks for a
+bump (none, patch, minor or major), the bump of the whole range is the greatest, and the
+changes that asked for it are the ones the result cites. A bump moves its part and resets the
+lower ones; while the major is 0, a major bump moves the minor, so a breaking change never
+takes 0.x to 1.0 by itself.
+
+| Rule | Reads | major | minor | patch | none |
+| --- | --- | --- | --- | --- | --- |
+| `semver` (default) | the component's commits | a breaking commit (`!` or a `BREAKING CHANGE` footer) | a `feat` commit | any other commit | no commit |
+| `contract` | the contract changes (§4.1) | a breaking change: oasdiff's `ERR` or `WARN`, or `spec-removed` | – | a compatible change: oasdiff's `INFO`, or `spec-added` | no contract change, whatever the commits say, and no `OpenAPI` file at either end |
+
+**Nothing to release.** When the bump is none, standard output is empty and the exit code is 1,
+the `rejected` outcome of §7.1, with the problem `no-release`. Any error wins over it (the
+order 5, 2, 3, 4, 1, 0), and there is no code of its own: a workflow tells "nothing to release"
+(1) from a failure (2 and above).
+
+**No release found.** When no release tag is found in the history of the to-ref, the clone decides, as it does
+for `--since-release`: a shallow clone is `shallow-history` and a clone with no tags at all is
+`tags-missing` (exit 3), since either may hide a release and arz would tag the first release
+twice. `--first-release` says that the repository has never released: in a complete clone with
+no tags at all, arz then prints the component's `initial_version` (default `0.1.0`) with no
+warning. A shallow clone stays `shallow-history` even with the flag, since its releases may lie
+beyond the boundary and a shallow checkout must never print the initial version again. The flag
+changes nothing where a release is found. A complete clone that has tags, none matching the glob, prints the initial
+version with the warning `first-release`. A first release has no range, so it reads no commits
+and cites no change.
+
+`--result` and `--format json` carry a `version` object in the result (§7.2); `--format github`
+prints it as one notice. The version is printed in `text` mode only when a release was found.
+
 ## 3. Configuration
 
 ### 3.1 The file
@@ -216,6 +274,8 @@ tags = "api-v*"                              # glob for this component's release
 audiences = ["engineering", "stakeholders", "operations", "integrators"]  # optional; default every audience
 openapi = ["services/api/openapi.yaml", "services/api/admin.json"]  # contracts oasdiff compares at the two refs; one path or a list; optional
 migrations = ["services/api/migrations/**"]  # a file added under these is a migration; optional
+version_rule = "contract"                    # what decides `arz version`: "semver" (the default) or "contract"; optional
+initial_version = "0.1.0"                    # the version of a first release; the default 0.1.0; optional
 
 [components.api.environments.production]
 anchor = "deploy-tag"                        # the default; see §3.3
@@ -282,6 +342,12 @@ Rules for values:
   (exit 2), so every spec name is unambiguous. When the range's to-commit or from-commit holds a
   folder, a symbolic link or a submodule at a configured path, the configuration is invalid
   (`config-invalid`, exit 2), found before any tool is looked for.
+- `version_rule` is `semver` (Conventional Commits decide, the default) or `contract` (the contract
+  changes decide), as §2.4 describes; any other value is `config-invalid`, as is `contract`
+  for a component with no `openapi`, which would have nothing to read. `initial_version` is a
+  plain `MAJOR.MINOR.PATCH` (digits, no leading zeros, no suffix), the version of a first release
+  (§2.4); it is validated whether or not `arz version` runs. `arz version` also needs the
+  component's `tags` glob to be a literal prefix and one `*` (§2.4).
 - `output` is created if missing. Facts go to
   `<output>/<component>/<from12>..<to12>/facts.json` and notes to `<audience>.md` beside it, where
   `<from12>` and `<to12>` are the first twelve hex digits of the resolved commits. Ref names are
@@ -556,6 +622,7 @@ In build order. ARZ-2 builds the first, `arz facts` with `--from-ref` and `--to-
 | `arz schema` | print the facts file's JSON schema | none | ARZ-3 | yes |
 | `arz render` | write a plain note per audience from templates | none | ARZ-6 | yes |
 | `arz check` | reject a note with any line that cites nothing in the facts | none | ARZ-6 | yes |
+| `arz version` | print the next release version of a component, from its contract changes or commits since its latest release tag | none | ARZ-29 | after the check-in |
 | `arz prompt --audience <a>` | print the writer prompt every writing mode follows | none | ARZ-8 | after the check-in |
 | `arz tag` | create a deploy tag once the deploy is confirmed | none | ARZ-7 | after the check-in |
 | `arz write --engine claude-cli` | mode 2: pipe the facts to headless `claude -p` | the agent's login | ARZ-12 | after the check-in |
@@ -726,7 +793,7 @@ Only the `arz` binary chooses the code.
 | Code | Outcome | Examples |
 | --- | --- | --- |
 | 0 | `success` | facts written; a note accepted; a diverged range reported as a warning |
-| 1 | `rejected` | `arz check` found an uncited line, an unknown citation, or a deployed claim the facts do not support; `arz write` produced a draft that failed the check |
+| 1 | `rejected` | `arz check` found an uncited line, an unknown citation, or a deployed claim the facts do not support; `arz write` produced a draft that failed the check; `arz version` found nothing to release (`no-release`, §2.4) |
 | 2 | `usage` | an unknown flag or ref, an invalid configuration, a facts file that is malformed or of another schema version (clap uses 2 for its own usage errors) |
 | 3 | `surroundings` | shallow history or missing tags, git missing or older than 2.34, git-cliff or oasdiff missing or at another version than the pin, a missing credential, an endpoint that fails or answers with an unknown commit, a path that cannot be read or written |
 | 4 | `refused` | `arz tag` before the deploy is confirmed, or on a tag that exists; any action a rule of §6 forbids |
@@ -741,7 +808,7 @@ A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-c
 `unsupported-deployed`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
 `grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`, `config-unsupported`,
 `flag-invalid`, `pushed-missing`, `board-missing`, `task-not-on-board`, `decision-not-on-board`,
-`board-file-unreadable`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
+`board-file-unreadable`, `no-release`, `first-release`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
 severity (`error`, `warning` or `info`). New codes may be added without a schema change; the exit
 code of an outcome never changes.
 
@@ -774,10 +841,33 @@ from an internal failure.
 
   `result_version` follows the versioning rule of §4.2 on its own counter. `counts` and
   `unavailable` appear for commands that read facts and are empty objects or lists otherwise.
+  `arz version` adds a last key, `version`, when it found a release (it is absent for every other
+  command, and when there is nothing to release):
+
+  ```json
+  "version": {
+    "version": "1.5.0",
+    "tag": "api-v1.5.0",
+    "from": { "tag": "api-v1.4.0", "commit": "<40 hex digits>" },
+    "to": "<40 hex digits>",
+    "rule": "contract",
+    "bump": "minor",
+    "changes": [
+      { "spec": "openapi", "id": "endpoint-added", "operation": "POST /v1/items", "impact": "compatible", "commits": ["<40 hex digits>"] }
+    ]
+  }
+  ```
+
+  `from` is null for a first release, whose `bump` is null and `changes` empty. `bump` is what the
+  changes called for, so `major` with a version that moved the minor means a breaking change
+  while the major is 0 (§2.4). `changes` are the changes that asked for that bump: under the
+  `contract` rule `spec`, `id`, `operation`, `impact` and `commits` of each contract change, under
+  `semver` the `commit`, `type` and `breaking` of each commit.
 - `--format github`: one workflow command per problem on standard output,
   `::error file=<path>,line=<n>,title=arz <code>::<message>` (`::warning` and `::notice` for the
   other severities; `file` and `line` left out when unknown), then one plain line
-  `arz <command>: <outcome> (exit <code>)`. In the message `%`, `\r` and `\n` become `%25`, `%0D`
+  `arz <command>: <outcome> (exit <code>)`. `arz version` adds one `::notice title=arz version::…`
+  line for the release before the summary. In the message `%`, `\r` and `\n` become `%25`, `%0D`
   and `%0A`; in property values `:` and `,` also become `%3A` and `%2C`. A value from the
   repository therefore cannot start a line of its own and cannot issue a workflow command. arz
   prints every problem; GitHub shows only the first ten of each severity per step, so the full

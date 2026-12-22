@@ -79,8 +79,16 @@ pub(crate) fn print(format: Format, result: &RunResult, problems: &[Problem]) {
             for problem in problems {
                 let _ignored = writeln!(stderr, "{}", shown(problem, colour));
             }
-            for path in &result.written {
-                let _ignored = writeln!(stdout, "{path}");
+            // A release is the whole output of arz version: its version, alone.
+            match &result.version {
+                Some(release) => {
+                    let _ignored = writeln!(stdout, "{}", release.version);
+                }
+                None => {
+                    for path in &result.written {
+                        let _ignored = writeln!(stdout, "{path}");
+                    }
+                }
             }
         }
         Format::Json => match result.to_json() {
