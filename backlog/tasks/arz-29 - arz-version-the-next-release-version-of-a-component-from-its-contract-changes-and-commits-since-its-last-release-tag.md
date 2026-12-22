@@ -3,11 +3,11 @@ id: ARZ-29
 title: >-
   arz version: the next release version of a component, from its contract
   changes and commits since its last release tag
-status: In Progress
+status: Done
 assignee:
   - '@backend-engineer'
 created_date: '2026-12-22T15:42:00Z'
-updated_date: '2026-12-22T18:23:00Z'
+updated_date: '2026-12-22T19:40:00Z'
 labels: []
 dependencies:
   - ARZ-5
@@ -58,6 +58,8 @@ Reviews (fresh context, 22 Dec): security-reviewer and architect-review, no bloc
 - the version is printed only on exit 0; doc examples use 1.4.1 and patch, which the contract rule can produce; SPEC 2.1 lists --first-release; usage notes tags for arz version and ! after any type.
 Evidence: mise run rust:ci exit 0 (arz-core 148 unit tests, version 15, facts 49, contract 16, notes 7, laws, doc tests; deny ok; audit clean); mise run workflows:lint no findings.
 AC #1: the_contract_rule_moves_the_version_by_the_impact_of_the_contract_changes, the_to_ref_is_head_unless_given. AC #2: the contract test (0.x breaking, 0.x compatible, 1.x WARN, 1.x compatible, spec-removed) and a_contract_with_no_change_releases_nothing (exit 1, empty stdout). AC #3: the_semver_rule_moves_the_version_by_the_commit_types (default rule, 0.x shift). AC #4: without_a_release_tag_the_initial_version_is_printed_with_a_warning, a_clone_without_tags_or_history_needs_first_release. AC #5: the_result_file_carries_the_version_and_the_contract_changes_that_decided_it, the_result_file_carries_the_commits_that_decided_a_semver_version, the_github_format_prints_the_release_as_a_notice. AC #6: the_output_is_the_same_every_time_and_no_tag_is_touched (two time zones and locales; refs and status unchanged; no facts file).
+
+22 Dec: the owner merged PR #3 (rebase, d3a6223) after all six checks passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
