@@ -36,6 +36,7 @@ pub mod result;
 pub mod tag_glob;
 mod text;
 mod time;
+pub mod version;
 mod yaml;
 
 pub use component::PathPrefix;

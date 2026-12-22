@@ -6,6 +6,7 @@ use serde::ser::SerializeMap;
 
 use crate::facts::{Availability, Kinds, Reason};
 use crate::problem::{Outcome, Problem, Severity};
+use crate::version::Release;
 
 /// The JSON result's version, on its own counter (SPEC §7.2).
 pub const RESULT_VERSION: u32 = 1;
@@ -92,6 +93,9 @@ pub struct RunResult {
     pub unavailable: Vec<UnavailableKind>,
     /// Every problem, sorted by file, line, then code.
     pub problems: Vec<ProblemEntry>,
+    /// The next release, for `arz version` when there is one; absent for every other run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<Release>,
 }
 
 /// Item counts per kind, in the kind order of SPEC §4.2.
@@ -173,6 +177,16 @@ impl RunResult {
             counts,
             unavailable,
             problems: entries,
+            version: None,
+        }
+    }
+
+    /// The same result, with the release `arz version` found.
+    #[must_use]
+    pub fn with_release(self, release: Release) -> Self {
+        Self {
+            version: Some(release),
+            ..self
         }
     }
 
@@ -185,13 +199,23 @@ impl RunResult {
         serde_json::to_string_pretty(self).map(|json| json + "\n")
     }
 
-    /// The lines `--format github` prints: one workflow command per problem, then the summary
-    /// line `arz <command>: <outcome> (exit <code>)`.
+    /// The lines `--format github` prints: one workflow command per problem, one notice for the
+    /// release when there is one, then the summary line `arz <command>: <outcome> (exit <code>)`.
     #[must_use]
     pub fn github_lines(&self) -> Vec<String> {
+        let notice = self.version.as_ref().map(|release| {
+            annotation(&ProblemEntry {
+                severity: "info",
+                code: "version",
+                file: None,
+                line: None,
+                message: release.notice(),
+            })
+        });
         self.problems
             .iter()
             .map(annotation)
+            .chain(notice)
             .chain(std::iter::once(format!(
                 "arz {}: {} (exit {})",
                 self.command,
@@ -258,8 +282,10 @@ fn escape_property(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{ProblemEntry, RunOutcome, RunResult, annotation};
+    use crate::ObjectId;
     use crate::facts::{Kind, Kinds, Reason};
     use crate::problem::{Code, Problem};
+    use crate::version::{Release, Version, VersionRule};
 
     fn kinds() -> Kinds {
         Kinds {
@@ -345,6 +371,65 @@ mod tests {
             [
                 "::warning title=arz diverged-range::diverged".to_owned(),
                 "arz facts: success (exit 0)".to_owned()
+            ]
+        );
+    }
+
+    // ARZ-29: nothing to release is the rejected outcome, so any other error wins over it (SPEC §7.1).
+    #[test]
+    fn nothing_to_release_is_rejected_and_loses_to_every_other_error() {
+        let none = Problem::error(Code::NoRelease, "x");
+        assert_eq!(Code::NoRelease.as_str(), "no-release");
+        assert_eq!(
+            RunOutcome::of(std::slice::from_ref(&none)),
+            RunOutcome::Rejected
+        );
+        for other in [Code::ConfigInvalid, Code::TagsMissing, Code::Internal] {
+            let outcome = RunOutcome::of(&[none.clone(), Problem::error(other, "y")]);
+            assert_ne!(outcome, RunOutcome::Rejected, "{other:?}");
+        }
+        let warning = Problem::warning(Code::FirstRelease, "x");
+        assert_eq!(Code::FirstRelease.as_str(), "first-release");
+        assert_eq!(RunOutcome::of(&[warning]), RunOutcome::Success);
+    }
+
+    // ARZ-29 AC #5: the version object is part of the result only when a command made one.
+    #[test]
+    fn the_version_object_is_absent_unless_the_command_made_a_release() {
+        let plain = RunResult::new("facts", 0, Vec::new(), None, &[]);
+        assert!(!plain.to_json().unwrap().contains("\"version\""));
+        let release = Release::first(
+            "app-v",
+            VersionRule::Semver,
+            Version::parse("0.1.0").unwrap(),
+            ObjectId::parse("1111111111111111111111111111111111111111").unwrap(),
+        );
+        let result = RunResult::new("version", 0, Vec::new(), None, &[]).with_release(release);
+        let json = result.to_json().unwrap();
+        let problems = json.find("\"problems\"").unwrap();
+        let version = json.find("\"version\": {").unwrap();
+        assert!(problems < version, "the version object comes last: {json}");
+        assert!(json.contains("\"tag\": \"app-v0.1.0\""), "{json}");
+    }
+
+    // ARZ-29 AC #5: --format github prints the release as one notice before the summary line.
+    #[test]
+    fn github_lines_hold_one_notice_for_a_release() {
+        let release = Release::first(
+            "app-v",
+            VersionRule::Semver,
+            Version::parse("0.1.0").unwrap(),
+            ObjectId::parse("1111111111111111111111111111111111111111").unwrap(),
+        );
+        let warning = Problem::warning(Code::FirstRelease, "no release yet");
+        let result =
+            RunResult::new("version", 0, Vec::new(), None, &[warning]).with_release(release);
+        assert_eq!(
+            result.github_lines(),
+            [
+                "::warning title=arz first-release::no release yet".to_owned(),
+                "::notice title=arz version::first release app-v0.1.0 (version 0.1.0; the configured initial version)".to_owned(),
+                "arz version: success (exit 0)".to_owned()
             ]
         );
     }

@@ -9,6 +9,7 @@ where the two seem to differ, the specification wins.
 - [Which changes a note covers](#which-changes-a-note-covers)
 - [Tasks and decisions from a board](#tasks-and-decisions-from-a-board)
 - [Notes and the check](#notes-and-the-check)
+- [The next version of a component](#the-next-version-of-a-component)
 - [Output and exit codes](#output-and-exit-codes)
 - [In GitHub Actions](#in-github-actions)
 - [When something goes wrong](#when-something-goes-wrong)
@@ -90,6 +91,8 @@ audiences = ["engineering", "integrators"]    # overrides the top-level list
 | `components.<name>.path` | the component's path prefix |
 | `components.<name>.tags` | the glob of its release tags, needed for `--release` and `--since-release` |
 | `components.<name>.audiences` | its audiences, a subset of the top-level list |
+| `components.<name>.version_rule` | what decides `arz version`: `semver` (Conventional Commits, the default) or `contract` (the API contract changes; needs `openapi`) |
+| `components.<name>.initial_version` | the version of a first release, `MAJOR.MINOR.PATCH`; default `0.1.0` |
 
 `model` and `components.<name>.environments` are accepted and reserved for features not built
 yet (writing with a model, deploy anchors); they change nothing today.
@@ -279,6 +282,67 @@ error[unsupported-deployed]: notes/api-1.4.0.md:9: the line says deployed (…),
 The check limits what a writer can invent; it does not prove that a cited item is described
 correctly. Read the note.
 
+## The next version of a component
+
+`arz version` prints the version the next release of a component should have, so a pipeline can
+tag the merge commit without a person choosing the number. It counts from the component's latest
+release tag, the same one `--since-release` starts from, to `HEAD` or `--to-ref`:
+
+```sh
+arz version --component api              # prints 1.5.0, and nothing else
+arz version --component api --to-ref main
+```
+
+```toml
+[components.api]
+tags = "api-v*"            # a literal prefix and one star: the version is what follows it
+openapi = "services/api/openapi.yaml"
+version_rule = "contract"  # or "semver", the default
+initial_version = "0.1.0"  # the default
+```
+
+The version of `api-v1.4.0` is `1.4.0`: the tag without the prefix of the glob, which must be plain
+`MAJOR.MINOR.PATCH`. If the latest release tag is anything else, such as `api-v1.5.0-rc.1`, arz
+exits 2 and names the tag. The tag the version would carry (`api-v1.5.0`) is in the result;
+**arz never creates, moves or pushes it**: your workflow tags the commit.
+
+Two rules decide, and both pick the greatest bump among the changes. A bump resets the lower
+parts, and while the major is 0 a major bump moves the minor.
+
+| Rule | Major | Minor | Patch |
+| --- | --- | --- | --- |
+| `semver` | a breaking commit (`feat!:` or a `BREAKING CHANGE` footer) | a `feat` commit | any other commit of the component |
+| `contract` | a breaking contract change, including a removed OpenAPI file | – | a compatible contract change, including an added OpenAPI file |
+
+Under `contract`, commits that change no contract release nothing, whatever their type: a
+service with a release per API change tags only when the API changed. Under `semver` a range with
+no commit of the component releases nothing either.
+
+When there is nothing to release, arz prints nothing and **exits 1** (problem `no-release`), so a
+workflow can skip the tag; every real failure is 2 or above. For example:
+
+```sh
+version=$(arz version --component api) || { [ $? -eq 1 ] && exit 0; exit 1; }
+git tag -a "api-v$version" -m "api $version"
+```
+
+When no release tag exists:
+
+- in a complete clone that has tags, none matching the glob, arz prints `initial_version` and
+  warns (`first-release`);
+- in a shallow clone, or one with no tags at all, arz stops with `shallow-history` or
+  `tags-missing` (exit 3), because the release may simply not be fetched, and tagging a first
+  release twice is worse than stopping. Fetch the history and tags. For a repository that has
+  never released, pass `--first-release` in a complete clone (`fetch-depth: 0`) to print the
+  initial version; a shallow clone still stops.
+
+`arz version` reads the facts of its range in memory: it writes no facts file and does not read a
+board. `--result <file>` and `--format json` add a `version` object to the result with the
+version, the tag, the release it follows (tag and commit), the commit, the rule, the bump and the
+changes that decided it, each citing its commit or contract change; `--format github` prints
+it as one notice. `bump` is what the changes called for: `major` next to a version whose minor
+moved is a breaking change while the major is 0.
+
 ## Output and exit codes
 
 Files are the same whatever you print. `--format` changes only what arz prints:
@@ -295,7 +359,7 @@ annotations and hand its outputs to the next step.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | done; warnings may have been printed |
-| 1 | `arz check` rejected a note |
+| 1 | `arz check` rejected a note, or `arz version` found nothing to release |
 | 2 | a usage problem: an unknown flag or ref, an invalid configuration or facts file |
 | 3 | a problem with the surroundings: shallow history, missing tags, git or git-cliff missing, failing or at another version, not inside a git repository, a grafts file, a file that cannot be read or written |
 | 4 | an action a rule forbids (reserved for tagging deploys) |
@@ -375,6 +439,7 @@ Every problem has a stable code and says what to do. The common ones:
 | `board-missing` | a hub board without a usable `--board-checkout` | pass a clone of the hub, at the right `--board-ref` |
 | `pushed-missing` | the configured `pushed` ref is not in this clone | run the fetch command the message shows |
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |
+| `no-release` | `arz version` found nothing to release since the latest release tag (exit 1) | nothing: skip the tag |
 
 Warnings (`diverged-range`, `rollback-range`, `task-not-on-board`, `decision-not-on-board`,
-`board-file-unreadable`) do not change the exit code.
+`board-file-unreadable`, `first-release`) do not change the exit code.

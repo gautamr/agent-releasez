@@ -8,6 +8,7 @@ use serde::Deserialize;
 use crate::component::{PathPrefix, is_relative_path};
 use crate::consumers::{CONTRACT_HINT, MIGRATIONS_HINT};
 use crate::contract::spec_name;
+use crate::version::{Version, VersionRule};
 
 /// The configuration format this arz reads.
 pub const VERSION: u32 = 1;
@@ -61,6 +62,11 @@ pub struct Component {
     pub environments: BTreeMap<String, Environment>,
     /// Path hints, in the order written.
     pub hints: Vec<Hint>,
+    /// How `arz version` decides the next version: from commits (the default) or from the
+    /// contract changes.
+    pub version_rule: VersionRule,
+    /// The version of the first release, when no release tag exists; 0.1.0 by default.
+    pub initial_version: Version,
 }
 
 /// How an environment's anchor is found (SPEC §3.3).
@@ -188,6 +194,8 @@ impl Component {
             migrations: Vec::new(),
             environments: BTreeMap::new(),
             hints: Vec::new(),
+            version_rule: VersionRule::default(),
+            initial_version: Version::default_initial(),
         }
     }
 }
@@ -227,6 +235,8 @@ struct ComponentFile {
     environments: BTreeMap<String, EnvironmentFile>,
     #[serde(default)]
     hints: Vec<HintFile>,
+    version_rule: Option<String>,
+    initial_version: Option<String>,
 }
 
 /// A value written as one string or as a list of strings.
@@ -386,6 +396,12 @@ impl ComponentFile {
                 "components.{component}.hints: two hints are named {twice:?}"
             )));
         }
+        let (version_rule, initial_version) = version_keys(
+            component,
+            self.version_rule.as_deref(),
+            self.initial_version.as_deref(),
+            !openapi.is_empty(),
+        )?;
         Ok(Component {
             path: prefix,
             tags: self.tags,
@@ -394,6 +410,8 @@ impl ComponentFile {
             migrations: self.migrations,
             environments,
             hints,
+            version_rule,
+            initial_version,
         })
     }
 }
@@ -472,6 +490,41 @@ fn openapi_files(component: &str, value: Option<OneOrMany>) -> Result<Vec<String
     }
 }
 
+/// `version_rule` and `initial_version` of a component (SPEC §3.1): the rule is `semver` or
+/// `contract`, the contract rule needs an `OpenAPI` file to read, and the initial version is a
+/// plain MAJOR.MINOR.PATCH.
+fn version_keys(
+    component: &str,
+    rule: Option<&str>,
+    initial: Option<&str>,
+    has_openapi: bool,
+) -> Result<(VersionRule, Version), Invalid> {
+    let key = |name: &str| format!("components.{component}.{name}");
+    let rule = match rule {
+        None => VersionRule::default(),
+        Some(text) => VersionRule::parse(text).ok_or_else(|| {
+            Invalid(format!(
+                "{} {:?} is not one of semver, contract",
+                key("version_rule"),
+                crate::clean(text)
+            ))
+        })?,
+    };
+    if rule == VersionRule::Contract && !has_openapi {
+        return Err(Invalid(format!(
+            "{} is \"contract\", which decides from the OpenAPI changes, so {} must name a file",
+            key("version_rule"),
+            key("openapi")
+        )));
+    }
+    let initial = match initial {
+        None => Version::default_initial(),
+        Some(text) => Version::parse(text)
+            .map_err(|invalid| Invalid(format!("{}: {}", key("initial_version"), invalid.0)))?,
+    };
+    Ok((rule, initial))
+}
+
 fn name(kind: &str, text: &str) -> Result<(), Invalid> {
     let valid = text
         .chars()
@@ -511,6 +564,7 @@ fn path(key: &str, text: &str) -> Result<(), Invalid> {
 #[cfg(test)]
 mod tests {
     use super::{Anchor, Config, DEFAULT_COMPONENT};
+    use crate::version::VersionRule;
 
     #[test]
     fn a_pushed_ref_must_name_one_ref_the_same_way_everywhere() {
@@ -692,5 +746,80 @@ anchor = "build"
         assert!(missing.0.contains("api, mobile"), "{}", missing.0);
         assert!(config.component(Some("web")).is_err());
         assert_eq!(config.component(Some("mobile")).unwrap().0, "mobile");
+    }
+
+    // ARZ-29 AC #3, #4: each component sets the rule that picks its next version and the
+    // version of its first release; they default to semver and 0.1.0.
+    #[test]
+    fn a_component_chooses_its_version_rule_and_initial_version() {
+        let config = Config::parse(
+            "version = 1\n[components.api]\nopenapi = \"api/openapi.yaml\"\nversion_rule = \"contract\"\ninitial_version = \"1.0.0\"\n[components.app]\n[components.lib]\nversion_rule = \"semver\"\n",
+        )
+        .unwrap();
+        let api = &config.components["api"];
+        assert_eq!(api.version_rule, VersionRule::Contract);
+        assert_eq!(api.initial_version.to_string(), "1.0.0");
+        for name in ["app", "lib"] {
+            let component = &config.components[name];
+            assert_eq!(component.version_rule, VersionRule::Semver, "{name}");
+            assert_eq!(component.initial_version.to_string(), "0.1.0", "{name}");
+        }
+        let implicit = Config::implicit();
+        let (_, whole) = implicit.component(None).unwrap();
+        assert_eq!(whole.version_rule, VersionRule::Semver);
+        assert_eq!(whole.initial_version.to_string(), "0.1.0");
+    }
+
+    #[test]
+    fn the_version_keys_refuse_what_they_cannot_use_and_name_the_key() {
+        for (text, key) in [
+            (
+                "version = 1\n[components.api]\nversion_rule = \"calendar\"\n",
+                "version_rule",
+            ),
+            (
+                "version = 1\n[components.api]\nversion_rule = \"Semver\"\n",
+                "version_rule",
+            ),
+            (
+                "version = 1\n[components.api]\nversion_rule = 2\n",
+                "version_rule",
+            ),
+            // The contract rule reads the OpenAPI changes, so it needs a file to read.
+            (
+                "version = 1\n[components.api]\nversion_rule = \"contract\"\n",
+                "components.api.openapi",
+            ),
+            (
+                "version = 1\n[components.api]\ninitial_version = \"1.0\"\n",
+                "initial_version",
+            ),
+            (
+                "version = 1\n[components.api]\ninitial_version = \"v1.0.0\"\n",
+                "initial_version",
+            ),
+            (
+                "version = 1\n[components.api]\ninitial_version = \"01.0.0\"\n",
+                "initial_version",
+            ),
+            (
+                "version = 1\n[components.api]\ninitial_version = \"1.0.0-rc.1\"\n",
+                "initial_version",
+            ),
+            (
+                "version = 1\n[components.api]\ninitial_version = \"\"\n",
+                "initial_version",
+            ),
+            (
+                "version = 1\n[components.api]\ninitial_version = 1\n",
+                "initial_version",
+            ),
+        ] {
+            let error = Config::parse(text).unwrap_err();
+            assert!(error.0.contains(key), "{text:?}: {}", error.0);
+        }
+        let error = Config::parse("version = 1\n[components.api]\nversion_rule = \"contract\"\n")
+            .unwrap_err();
+        assert!(error.0.contains("version_rule"), "{}", error.0);
     }
 }
