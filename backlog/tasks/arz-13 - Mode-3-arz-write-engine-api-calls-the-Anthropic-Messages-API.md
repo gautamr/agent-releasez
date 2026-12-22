@@ -4,7 +4,7 @@ title: 'Mode 3: arz write --engine api calls the Anthropic Messages API'
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T01:36:00Z'
+updated_date: '2026-12-22T15:42:00Z'
 labels: []
 milestone: m-2
 dependencies:
@@ -35,6 +35,8 @@ For CI and other machines. The engine sits behind the same writer trait as mode 
 ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): the default model is claude-sonnet-5-5, changed with --model or model in .arz.toml (SPEC §5).
 
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): HTTPS to the Messages API: same TLS choice as ARZ-7 (ring and aws-lc-rs compile C); make it once for both.
+
+22 Dec: the first user is a release workflow on a GitHub Actions runner that writes the notes after it tags a merge, with no person present. There mode 3 (the Anthropic API, key from a repository secret) is the one that works; mode 2 needs a signed-in claude CLI on the runner. Every written note must still pass arz check.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

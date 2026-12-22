@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-05T01:36:00Z'
+updated_date: '2026-12-22T15:42:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -37,6 +37,8 @@ Two delta kinds that matter most to consumers. Migrations added under a configur
 ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): run 'oasdiff changelog --format json <from-commit>:<path> <to-commit>:<path>' with full commit ids so relative $refs resolve; never --fetch, never --fail-on (docs/research.md#oasdiff). ERR and WARN map to Impact::Breaking, INFO to Compatible; the facts keep the level. A file absent at one ref is the unavailable reason no-openapi-file; another load failure (exit 102) exits 3. The pin stays 1.38.0 (gr-api-design) although 1.41.0 is newest. Open for this task: oasdiff's default beta stability threshold silently excludes draft and alpha endpoints; decide whether the facts say so. Migrations and the implicit contract and migrations hints are SPEC §3.2.
 
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): refuse external $refs (--allow-external-refs=false, documented in oasdiff v1.41.0; check it exists in the 1.38.0 pin) so an untrusted contract cannot make oasdiff fetch a URL. The stability-threshold question is listed in SPEC §10 for this task.
+
+22 Dec: now on the critical path. ARZ-28 extends the openapi key to several files per component, and ARZ-29 (arz version) computes the next release version from these contract changes; both depend on this card. oasdiff's breaking, may-break (warning) and compatible levels are what ARZ-29's contract rule reads, so keep the level in the facts.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
