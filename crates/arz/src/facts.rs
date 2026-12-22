@@ -89,6 +89,13 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
         &to.revision,
         config.pushed.as_deref(),
     )?;
+    // A contract path that is not a file is a usage problem, found with git before the board
+    // and the tools are looked for (SPEC §7.1).
+    let names = EndNames {
+        from: &from.recorded,
+        to: &to.recorded,
+    };
+    let located = delta::locate(&git, &range, names, component_name, component)?;
     // The board before git-cliff: a board path in this repository with no board is a usage
     // problem, which comes before a missing tool (SPEC §7.1).
     let board = config
@@ -96,14 +103,8 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Problem
         .as_ref()
         .map(|board| read_board(args, env, &git, &range, board))
         .transpose()?;
-    // A contract path that is not a file is a usage problem, found before the tools are
-    // looked for (SPEC §7.1).
-    let names = EndNames {
-        from: &from.recorded,
-        to: &to.recorded,
-    };
-    let contract = delta::prepare(env, &git, &range, names, component_name, component)?;
     let cliff = Cliff::pinned(env)?;
+    let contract = located.with_tools(env)?;
     let pushed_commits = match &pushed {
         Some(commit) => arz_io::range::pushed_commits(&git, &range, commit)?,
         None => BTreeSet::new(),

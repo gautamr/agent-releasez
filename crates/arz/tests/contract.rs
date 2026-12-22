@@ -339,6 +339,154 @@ mod tests {
         assert!(message.contains("broken-1"), "{message}");
     }
 
+    // AC #4, SPEC §4.1: a contract whose $ref leaves the repository's git tree (a URL, a file URL,
+    // an absolute path) is refused: oasdiff fetches and reads nothing outside it, and the run
+    // exits 3 with nothing from the outside file in its output.
+    #[test]
+    fn a_contract_with_an_external_ref_is_refused() {
+        let (dir, repo) = fixture();
+        let outside = dir.path().join("outside.yaml");
+        std::fs::write(
+            &outside,
+            "X:\n  type: object\n  properties:\n    outside-marker: {type: string}\n",
+        )
+        .unwrap();
+        let outside = outside.to_str().unwrap().to_owned();
+        for (n, reference) in [
+            "http://127.0.0.1:9/x.yaml#/X".to_owned(),
+            format!("file://{outside}#/X"),
+            format!("{outside}#/X"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let spec = format!(
+                "openapi: 3.0.3\ninfo: {{title: t, version: \"1\"}}\npaths:\n  /x:\n    get:\n      responses:\n        \"200\":\n          description: ok\n          content:\n            application/json:\n              schema: {{$ref: \"{reference}\"}}\n"
+            );
+            std::fs::write(repo.join("api/openapi.yaml"), spec).unwrap();
+            git(&repo, &["add", "api/openapi.yaml"]);
+            git(&repo, &["commit", "-q", "-m", "chore: refer outside"]);
+            git(&repo, &["tag", &format!("external-{n}-a")]);
+            git(
+                &repo,
+                &["commit", "-q", "--allow-empty", "-m", "chore: nothing"],
+            );
+            git(&repo, &["tag", &format!("external-{n}-b")]);
+            let output = arz(
+                &repo,
+                &format!("external-{n}-a"),
+                &format!("external-{n}-b"),
+            )
+            .output()
+            .unwrap();
+            assert_eq!(output.status.code(), Some(3), "{reference}");
+            let message = stderr(&output);
+            assert!(message.contains("error[tool-failed]"), "{message}");
+            assert!(message.contains("external $ref not allowed"), "{message}");
+            assert!(!message.contains("outside-marker"), "{message}");
+            assert!(!repo.join("release-notes").exists());
+        }
+    }
+
+    // AC #2: a contract at both ends with no change is produced with no items, and oasdiff ran.
+    #[test]
+    fn an_unchanged_contract_is_produced_with_no_changes() {
+        let (_dir, repo) = fixture();
+        arz(&repo, "v1.1.0~1", "v1.1.0").assert().success();
+        let facts = facts(&repo, "v1.1.0~1", "v1.1.0");
+        assert_eq!(
+            facts["kinds"]["contract"],
+            json!({ "status": "produced", "items": [] })
+        );
+        assert_eq!(facts["tools"]["oasdiff"], "1.38.0");
+        let hints: Vec<&str> = facts["kinds"]["consumers"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["hint"].as_str().unwrap())
+            .collect();
+        assert_eq!(hints, Vec::<&str>::new());
+    }
+
+    // SPEC §3.1, §7.1: an openapi path that is a folder is a usage error, found before oasdiff
+    // is looked for.
+    #[test]
+    fn an_openapi_path_that_is_a_folder_is_a_usage_error_before_any_tool() {
+        let (dir, repo) = fixture();
+        std::fs::write(
+            repo.join(".arz.toml"),
+            "version = 1\n[components.api]\nopenapi = \"api\"\n",
+        )
+        .unwrap();
+        let bin = bin_with(dir.path(), &["git"]);
+        let output = arz(&repo, "v1.0.0", "v1.1.0")
+            .env("PATH", &bin)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        let message = stderr(&output);
+        assert!(message.contains("error[config-invalid]"), "{message}");
+        assert!(message.contains("components.api.openapi"), "{message}");
+    }
+
+    // AC #1, SPEC §3.1: a glob naming a folder takes what is inside it, and a glob that starts
+    // with a wildcard is looked for from the repository root.
+    #[test]
+    fn migrations_globs_may_name_a_folder_or_start_with_a_wildcard() {
+        let (_dir, repo) = fixture();
+        std::fs::write(
+            repo.join(".arz.toml"),
+            "version = 1\n[components.api]\nmigrations = [\"db/migrations\", \"**/seed.sql\"]\n",
+        )
+        .unwrap();
+        arz(&repo, "v1.0.0", "v1.1.0").assert().success();
+        let facts = facts(&repo, "v1.0.0", "v1.1.0");
+        let paths: Vec<&str> = facts["kinds"]["migrations"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(paths, ["db/migrations/0002_items.sql", "db/seed.sql"]);
+    }
+
+    // SPEC §6.1: a note rendered from the contract facts passes arz check, for every audience.
+    #[test]
+    fn notes_rendered_from_the_contract_facts_pass_the_check() {
+        let (_dir, repo) = fixture();
+        arz(&repo, "v1.0.0", "v1.1.0").assert().success();
+        let written = facts_path(&repo, "v1.0.0", "v1.1.0");
+        let mut render: Command = cargo_bin_cmd!("arz");
+        let output = render
+            .current_dir(&repo)
+            .args(["render", "--facts", &written])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let notes = String::from_utf8(output.stdout).unwrap();
+        let notes: Vec<&str> = notes.lines().collect();
+        assert_eq!(notes.len(), 3);
+        for note in notes {
+            let text = std::fs::read_to_string(repo.join(note)).unwrap();
+            assert!(
+                text.contains("remove") || text.contains("removed"),
+                "{note}"
+            );
+            let mut check: Command = cargo_bin_cmd!("arz");
+            let checked = check
+                .current_dir(&repo)
+                .args(["check", "--facts", &written, note])
+                .output()
+                .unwrap();
+            assert_eq!(
+                checked.status.code(),
+                Some(0),
+                "{note}: {}",
+                stderr(&checked)
+            );
+        }
+    }
+
     // SPEC §3.2: the implicit hints' names are reserved.
     #[test]
     fn a_hint_named_like_an_implicit_hint_is_a_usage_error() {

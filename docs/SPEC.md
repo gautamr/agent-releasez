@@ -254,7 +254,10 @@ Rules for values:
   the root (`..`), or holds a control or format character is a usage error, and a file the
   configuration names (or the configuration itself) must not be a symbolic link.
 - Globs follow gitignore-style matching on repository-relative paths: `*` stops at `/`, `**`
-  crosses directories. They are matched by arz-core, never by a shell.
+  crosses directories, and a glob that matches a folder matches everything inside it. Unlike
+  gitignore, every glob is anchored at the root: one without `/` does not float to other
+  folders. They are matched by arz-core, never by a shell, in time polynomial in the lengths of
+  the glob and the path, and a file name is matched and written as cleaned text (§4.2).
 - `cliff` names a git-cliff configuration whose commit parsers and preprocessors classify
   commits (`[git]`); its templates and its `output` setting are never used (arz passes
   `--output -`, so the context goes to standard output and nothing is written to the working
@@ -417,7 +420,9 @@ places write the same facts. arz runs `oasdiff changelog --format json
   `$ref`) exits 3 with `tool-failed`, naming the file and both ends.
 - A contract change cites the commits of the range that changed a file oasdiff found the change
   in (`baseSource` and `revisionSource`, so a change in a referenced schema file cites the
-  commits that changed that file), or the `openapi` file when oasdiff names none.
+  commits that changed that file), or the `openapi` file when oasdiff names none. Commits are
+  attributed per file, not per change: every commit that changed the file is cited, including one
+  whose own edit was compatible, and so is it on the implicit `contract` hint.
 
 For migrations, git lists the files added under the folder before each glob's first wildcard (the
 root when the glob starts with one), and arz-core matches them against the globs.

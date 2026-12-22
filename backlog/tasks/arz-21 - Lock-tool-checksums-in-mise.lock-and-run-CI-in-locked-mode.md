@@ -4,6 +4,7 @@ title: Lock tool checksums in mise.lock and run CI in locked mode
 status: To Do
 assignee: []
 created_date: '2026-12-09T16:40:00Z'
+updated_date: '2026-12-22T16:15:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -24,3 +25,16 @@ ARZ-19's CI installs the versions pinned in mise.toml through a hash-pinned mise
 - [ ] #1 mise.lock holds a checksum for every tool in mise.toml for linux-x64 and macos-arm64 (mise lock --platform linux-x64,macos-arm64)
 - [ ] #2 ci.yml sets MISE_LOCKED=1 and every job still passes (CI run)
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @backend-engineer
+created: 2026-12-22T16:15:00Z
+
+---
+
+ARZ-5 (22 Dec) adds github:oasdiff/oasdiff to the install_args of the CI rust job, so the runner now downloads oasdiff 1.38.0 through mise as well; its checksum belongs in the same mise.lock. Raised by the ARZ-5 security review.
+
+---
+<!-- COMMENTS:END -->
