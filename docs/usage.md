@@ -21,6 +21,8 @@ You need:
 - [git-cliff](https://git-cliff.org) at exactly the version arz pins, **2.14.2**, on the `PATH`.
   arz checks it and stops with `tool-version` otherwise, so two machines never classify commits
   differently;
+- [oasdiff](https://github.com/oasdiff/oasdiff) at exactly **1.38.0** on the `PATH`, only when a
+  component names an `openapi` file;
 - until 0.1.0 publishes binaries, Rust 1.100 or newer to build arz.
 
 ```sh
@@ -95,9 +97,32 @@ yet (writing with a model, deploy anchors); they change nothing today.
 Names of components, audiences and the board repository use lowercase letters, digits and `-`.
 Paths are relative to the repository root and use `/`.
 
-The keys `openapi`, `migrations` and `hints` of a component are reserved for API contract changes
-and migration notes, which are not built yet; setting them is an error (`config-unsupported`) for
-now.
+### API contract, migrations and path hints
+
+A component can name its OpenAPI file, the folders its migrations live in, and paths whose
+change asks something of a reader of the notes:
+
+```toml
+[components.api]
+openapi = "services/api/openapi.yaml"         # compared at the two ends with oasdiff
+migrations = ["services/api/migrations/**"]   # a file added under these is a migration
+
+[[components.api.hints]]
+name = "config-keys"
+paths = ["services/api/config/*.toml"]        # * stays in one folder, ** crosses folders
+action = "Add the new configuration keys before deploying."
+audiences = ["operations"]                    # default: every audience of the component
+```
+
+- **Contract.** arz runs oasdiff (the version `mise.toml` pins) on the file at both commits,
+  read from git. Each change is `breaking` (oasdiff's error or warning level) or `compatible`
+  (info), and keeps oasdiff's `level`. When the file is missing at one end, the facts say
+  `no-openapi-file` and oasdiff is not needed; otherwise a missing oasdiff stops arz with exit
+  3. Endpoints marked `draft` or `alpha` are left out, as oasdiff does by default.
+- **Migrations** are the files the range adds that match a glob.
+- **Hints** mark the commits that change a matching file as action required, with your action
+  text. Two hints need no configuration: `contract` for a breaking contract change and
+  `migrations` for an added migration, so those names are taken.
 
 ## Which changes a note covers
 
@@ -339,9 +364,10 @@ Every problem has a stable code and says what to do. The common ones:
 | `not-a-repository` | arz was not run inside a git repository | run it from the repository you want notes for |
 | `grafts-present` | the repository has a grafts file, which would change how history is read | `git replace --convert-graft-file` |
 | `path-access` | a file arz must read or write cannot be | check the path, from the repository root, and its permissions |
-| `tool-missing`, `tool-version` | git or git-cliff is missing or at another version | install git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`) |
+| `tool-missing`, `tool-version` | git, git-cliff or oasdiff is missing or at another version | install the pinned version: git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`), oasdiff 1.38.0 when a component names `openapi` (`mise x github:oasdiff/oasdiff@1.38.0 -- arz …`) |
 | `flag-invalid` | a flag that does not fit, such as `--release` without a `tags` glob | follow the message |
 | `config-invalid`, `config-unsupported` | the configuration has a mistake, or a key for a feature not built yet | fix or remove the key the message names |
+| `tool-failed` | a tool failed, for example oasdiff could not load the OpenAPI file at one end | fix the file the message names, or compare other refs |
 | `board-missing` | a hub board without a usable `--board-checkout` | pass a clone of the hub, at the right `--board-ref` |
 | `pushed-missing` | the configured `pushed` ref is not in this clone | run the fetch command the message shows |
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |

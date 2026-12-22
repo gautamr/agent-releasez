@@ -17,3 +17,4 @@
 | `schema-v1.json` | none | `arz schema` |
 | none (assertions in the command tests) | `sprints.sh` | `arz facts --component app --release <tag>` and `--sprint <n>` |
 | `board-notes/<audience>.md` | `board.sh`, with every audience configured | `arz render --facts <the board facts>` |
+| `contract-v1.0.0..v1.1.0.json` | `contract.sh` (oasdiff on `PATH`) | `arz facts --from-ref v1.0.0 --to-ref v1.1.0` |

@@ -270,9 +270,12 @@ Rules for values:
   default `actions/checkout`, exits 3 with the fetch to run, and its walk is part of the shallow
   check (§2.2); it is never treated as unset.
 - Until the task that builds a kind lands, configuring it is a usage error (`config-unsupported`,
-  exit 2) that names the key: a component's `openapi`, `migrations` and `hints`
-  (ARZ-5). The facts then never mark a configured kind as produced
-  with no items, or as unavailable for a reason that is not true.
+  exit 2) that names the key, so the facts never mark a configured kind as produced with no
+  items, or as unavailable for a reason that is not true. No key is refused this way today:
+  `openapi`, `migrations` and `hints` are built (ARZ-5).
+- `openapi` names one file. When the range's to-commit or from-commit holds a folder, a symbolic
+  link or a submodule at that path, the configuration is invalid (`config-invalid`, exit 2),
+  found before any tool is looked for.
 - `output` is created if missing. Facts go to
   `<output>/<component>/<from12>..<to12>/facts.json` and notes to `<audience>.md` beside it, where
   `<from12>` and `<to12>` are the first twelve hex digits of the resolved commits. Ref names are
@@ -282,10 +285,17 @@ Rules for values:
 
 A hint marks the commits of the range that touch its `paths` as action required and attaches its
 `action` text for its audiences. Hints are matched by the core on the paths each commit changes,
-with no model. Two hints are implicit for every component, with no configuration beyond `openapi`
-and `migrations`: a breaking contract change and an added migration are always action required.
-Hint text comes from the configuration, which the owner controls; commit text never becomes an
-action.
+with no model; a commit belongs to the hint when one of the files it changes against its first
+parent matches one of the hint's globs, and only the component's commits are matched. Two hints
+are implicit for every component, with no configuration beyond `openapi` and `migrations`: a
+breaking contract change and an added migration are always action required. Their names,
+`contract` and `migrations`, are reserved, and two hints of a component never share a name
+(`config-invalid`). Their action text is fixed by arz: "Update the API clients for the breaking
+contract changes before this release reaches them." (paths: the `openapi` file; commits: those of
+the breaking changes) and "Apply the added migrations when this release is deployed." (paths and
+commits: those of the migrations). Both speak to every audience of the component. Hint text comes
+from the configuration, which the owner controls, and is cleaned like repository text (§4.2);
+commit text never becomes an action. A hint no commit touches gives no item.
 
 ### 3.3 Anchor sources
 
@@ -387,6 +397,31 @@ A kind is never omitted. A missing tool or a tool at another version than the pi
 `unavailable` kind but a problem with the surroundings (exit 3, §7 rule 8): otherwise a terminal
 with oasdiff and a runner without it would write different facts for the same refs.
 
+The contract is compared only when the `openapi` file is at both ends; then oasdiff must be there
+at the pin, and a file at one end only is `no-openapi-file` without looking for oasdiff, so both
+places write the same facts. arz runs `oasdiff changelog --format json
+--allow-external-refs=false --stability-level beta --config <empty file> <from-commit>:<path>
+<to-commit>:<path>` in the repository root, never with `--fetch`, `--fail-on` or `--open`:
+
+- Full commit ids, so oasdiff reads both ends from git and a contract split over several files
+  resolves its relative `$ref`s at the same commit.
+- External `$ref`s are refused, so an untrusted contract cannot make oasdiff fetch a URL; such a
+  contract fails to load.
+- The empty configuration file keeps oasdiff from reading a `.oasdiff.*` file from the repository
+  being read, which could turn on fetching or uploading or change the output.
+- The stability threshold is oasdiff's default, `beta`, passed explicitly so a later oasdiff with
+  another default cannot change the facts: endpoints marked `x-stability-level: draft` or
+  `alpha` are left out of the changelog, as unstable endpoints carry no promise to consumers.
+  The facts do not list what was left out.
+- A contract that oasdiff cannot load at the two ends (exit 102, or 123 for a refused external
+  `$ref`) exits 3 with `tool-failed`, naming the file and both ends.
+- A contract change cites the commits of the range that changed a file oasdiff found the change
+  in (`baseSource` and `revisionSource`, so a change in a referenced schema file cites the
+  commits that changed that file), or the `openapi` file when oasdiff names none.
+
+For migrations, git lists the files added under the folder before each glob's first wildcard (the
+root when the glob starts with one), and arz-core matches them against the globs.
+
 ### 4.2 The facts file, schema version 1
 
 The file is UTF-8 JSON without a byte order mark, indented by two spaces, with `\n` line endings
@@ -448,7 +483,7 @@ Items, by kind:
 | tasks | `id`, `title`, `status`, `final_summary` (the task's Final Summary section, or null when it has none), `commits` (the ids of the range's commits of the component whose messages name it), `on_board` (bool; `false` for an id found in a message but not on the board, whose title, status and final summary are then null) |
 | decisions | `id`, `title`, `status`, `commit` (the commit that added it, or null, §4.1) |
 | migrations | `path`, `commit` (or null, §4.1) |
-| contract | `id` (the oasdiff rule id), `impact` (`breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`), `level` (`error`, `warning` or `info`, as oasdiff reports it), `operation` (for example `GET /v1/items`, or null), `text`, `commits` (commits in the range that changed the file) |
+| contract | `id` (the oasdiff rule id), `impact` (`breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`), `level` (`error`, `warning` or `info`, as oasdiff reports it), `operation` (for example `GET /v1/items`, or null), `text`, `commits` (commits in the range that changed a file the change was found in, §4.1) |
 | consumers | `hint` (name; `contract` and `migrations` for the implicit hints), `action`, `audiences`, `paths`, `commits` |
 
 Determinism rules:
@@ -459,8 +494,8 @@ Determinism rules:
 - Every object id is written in full, lowercase: 40 hex digits, or 64 in a SHA-256 repository.
 - Order: commits by `committed_at`, then `id`; tasks and decisions by id, comparing the number
   after the prefix numerically, a subtask's part by part (`ARZ-2` before `ARZ-2.1` before
-  `ARZ-10`); migrations and consumers' `paths` by
-  byte order; contract changes by `operation`, then `id`, then `text`; every id list by byte
+  `ARZ-10`); migrations, consumers by `hint` and consumers' `paths` by
+  byte order; contract changes by `operation` (null first), then `id`, then `text`; every id list by byte
   order. A canonical order, not git's traversal order, is what lets fact sets merge (§8).
 - Commits belong to a component by the files they change under its path prefix, as
   release-please and the semantic-release monorepo plugins attribute them: a commit belongs when
@@ -754,7 +789,7 @@ Each is deferred to the task that needs it; none blocks the first version's chec
   sets merge as a join-semilattice, §8) or a note links one per repository: ARZ-6 with ARZ-9.
 - The flag names that resolve a range end from an anchor, and the confirmation input of
   `arz tag`: ARZ-7.
-- Whether the facts say that oasdiff's default stability threshold left out `draft` and `alpha`
-  endpoints: ARZ-5.
+- Answered by ARZ-5 (owner, 2026-12-22): oasdiff's `beta` stability threshold is passed
+  explicitly, and the facts do not say which `draft` or `alpha` endpoints it left out (§4.1).
 - Which Claude Code credential a runner may use for mode 2: ARZ-12 records it here, from the
   evidence in [research.md](research.md#claude-code-on-a-runner).

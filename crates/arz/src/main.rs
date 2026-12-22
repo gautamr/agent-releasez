@@ -1,6 +1,7 @@
 //! The `arz` binary: parses the command line, runs the command and maps the outcome to an exit
 //! code. Only this crate decides the exit code.
 
+mod delta;
 mod facts;
 mod notes;
 mod output;

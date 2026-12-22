@@ -641,10 +641,17 @@ impl RangeFacts {
     }
 }
 
-/// The tools map for a run that used git-cliff.
+/// The `tools` map: the pinned version of each tool that ran (SPEC §4.2).
 #[must_use]
-pub fn tools_with_cliff() -> BTreeMap<String, String> {
-    BTreeMap::from([("git-cliff".to_owned(), cliff::VERSION.to_owned())])
+pub fn tools(cliff_ran: bool, oasdiff_ran: bool) -> BTreeMap<String, String> {
+    [
+        (cliff_ran, "git-cliff", cliff::VERSION),
+        (oasdiff_ran, "oasdiff", crate::contract::OASDIFF_VERSION),
+    ]
+    .into_iter()
+    .filter(|(ran, _, _)| *ran)
+    .map(|(_, tool, version)| (tool.to_owned(), version.to_owned()))
+    .collect()
 }
 
 #[cfg(test)]
