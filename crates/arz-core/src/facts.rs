@@ -242,6 +242,10 @@ pub struct CommitItem {
     pub breaking: bool,
     /// The description of a Conventional Commit, otherwise the subject line.
     pub summary: String,
+    /// The message after the subject line, without its trailing footers and trailers, or null
+    /// when there is none; a facts file written before this field reads as null.
+    #[serde(default)]
+    pub body: Option<String>,
     /// The breaking-change footer, or null.
     pub breaking_note: Option<String>,
     /// The git-cliff group, or null when git-cliff gave none.
@@ -577,6 +581,7 @@ pub fn commit_items(
             let message = String::from_utf8_lossy(&object.message);
             let tasks = board.map_or_else(Vec::new, |board| board.task_ids_in(&message));
             let parsed = conventional::parse(&message);
+            let body = conventional::body(&message).as_deref().map(clean);
             let subject = message.lines().next().unwrap_or_default().trim_end();
             let group = groups.get(&object.id).cloned().flatten();
             let delivery = if pushed.contains(&object.id) {
@@ -592,6 +597,7 @@ pub fn commit_items(
                     scope: parsed.scope.as_deref().map(clean),
                     breaking: parsed.breaking,
                     summary: clean(&parsed.description),
+                    body,
                     breaking_note: parsed.breaking_note.as_deref().map(clean),
                     group,
                     tasks,
@@ -604,6 +610,7 @@ pub fn commit_items(
                     scope: None,
                     breaking: false,
                     summary: clean(subject),
+                    body,
                     breaking_note: None,
                     group,
                     tasks,
@@ -704,6 +711,46 @@ mod tests {
         assert!(items[1].breaking);
         assert_eq!(items[1].group.as_deref(), Some("Bug Fixes"));
         assert_eq!(items[2].summary, "Merge branch 'side'");
+        // ARZ-44 AC #1: the body, cleaned like the summary, or null.
+        assert_eq!(items[0].body.as_deref(), Some("body"));
+        assert_eq!(items[1].body, None);
+        assert_eq!(items[2].body, None);
+    }
+
+    // ARZ-44 AC #1: the body keeps its newlines, loses control characters and trailers.
+    #[test]
+    fn a_commit_body_is_cleaned_and_keeps_its_lines() {
+        let message = "feat: a\n\nfirst\u{7} line\n\nsecond [ARZ-1]\n# not a heading\n\nCo-Authored-By: X <x@e.test>\n";
+        let items = commit_items(
+            vec![object(1, 10, message)],
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            items[0].body.as_deref(),
+            Some("first\u{FFFD} line\n\nsecond [ARZ-1]\n# not a heading")
+        );
+    }
+
+    // ARZ-44 AC #1: body is optional, so a facts file written before it still reads.
+    #[test]
+    fn a_facts_file_without_commit_bodies_still_reads() {
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let mut facts = arbitrary::facts().new_tree(&mut runner).unwrap().current();
+        let mut json: serde_json::Value = serde_json::from_str(&facts.to_json().unwrap()).unwrap();
+        for item in json["kinds"]["commits"]["items"].as_array_mut().unwrap() {
+            item.as_object_mut().unwrap().remove("body");
+        }
+        let read = Facts::parse(&json.to_string()).unwrap();
+        facts
+            .kinds
+            .commits
+            .items
+            .iter_mut()
+            .for_each(|item| item.body = None);
+        assert_eq!(read, facts);
     }
 
     #[test]

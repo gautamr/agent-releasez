@@ -49,6 +49,7 @@
           "scope": "board",
           "breaking": false,
           "summary": "add two tasks",
+          "body": null,
           "breaking_note": null,
           "group": "Chores",
           "tasks": [],
@@ -61,6 +62,7 @@
           "scope": "core",
           "breaking": false,
           "summary": "add a (ARZ-1)",
+          "body": null,
           "breaking_note": null,
           "group": "Features",
           "tasks": [
@@ -75,6 +77,7 @@
           "scope": null,
           "breaking": false,
           "summary": "b for arz-2, and ARZ-99 that the board never had",
+          "body": null,
           "breaking_note": null,
           "group": "Bug Fixes",
           "tasks": [
@@ -90,6 +93,7 @@
           "scope": null,
           "breaking": false,
           "summary": "record decision-2",
+          "body": null,
           "breaking_note": null,
           "group": "Documentation",
           "tasks": [],
@@ -102,6 +106,7 @@
           "scope": null,
           "breaking": false,
           "summary": "a task file arz cannot read",
+          "body": null,
           "breaking_note": null,
           "group": "Chores",
           "tasks": [],
@@ -114,6 +119,7 @@
           "scope": null,
           "breaking": false,
           "summary": "c for ARZ-3.1 and ARZ-3, not XARZ-2",
+          "body": null,
           "breaking_note": null,
           "group": "Features",
           "tasks": [

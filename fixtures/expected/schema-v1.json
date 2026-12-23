@@ -104,6 +104,14 @@
       "description": "A commit in the facts.",
       "type": "object",
       "properties": {
+        "body": {
+          "description": "The message after the subject line, without its trailing footers and trailers, or null\nwhen there is none; a facts file written before this field reads as null.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "breaking": {
           "description": "Marked breaking with `!` or a `BREAKING CHANGE` footer.",
           "type": "boolean"

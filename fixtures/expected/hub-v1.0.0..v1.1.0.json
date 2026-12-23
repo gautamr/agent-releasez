@@ -49,6 +49,7 @@
           "scope": null,
           "breaking": false,
           "summary": "a (WEB-1), per decision-1 and decision-7",
+          "body": null,
           "breaking_note": null,
           "group": "Features",
           "tasks": [

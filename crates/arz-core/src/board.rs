@@ -413,6 +413,7 @@ mod tests {
             scope: None,
             breaking: false,
             summary: "x".to_owned(),
+            body: None,
             breaking_note: None,
             group: None,
             tasks: tasks.iter().map(|&t| t.to_owned()).collect(),

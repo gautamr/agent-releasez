@@ -105,6 +105,7 @@ impl Citable {
                 &item.id,
                 &[
                     Some(&item.summary),
+                    item.body.as_deref(),
                     item.kind.as_deref(),
                     item.scope.as_deref(),
                     item.breaking_note.as_deref(),
