@@ -104,6 +104,10 @@ pub(crate) fn run(args: &VersionArgs, env: &EnvSnapshot) -> Result<Found, Failed
             VersionRule::Contract => setup.component.openapi.clone(),
             VersionRule::Semver => Vec::new(),
         },
+        contract_changes: match setup.component.version_rule {
+            VersionRule::Contract => setup.component.contract_changes.clone(),
+            VersionRule::Semver => None,
+        },
         ..setup.component.clone()
     };
     let setup = setup.with_component(component);

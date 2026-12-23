@@ -91,7 +91,8 @@ audiences = ["engineering", "integrators"]    # overrides the top-level list
 | `components.<name>.path` | the component's path prefix |
 | `components.<name>.tags` | the glob of its release tags, needed for `--release`, `--since-release` and `arz version` (there a literal prefix and one star) |
 | `components.<name>.audiences` | its audiences, a subset of the top-level list |
-| `components.<name>.version_rule` | what decides `arz version`: `semver` (Conventional Commits, the default) or `contract` (the API contract changes; needs `openapi`) |
+| `components.<name>.contract_changes` | a committed JSON file of precomputed contract changes, read at the to-ref instead of comparing `openapi` files with oasdiff; counted only when the range changed it (SPEC §4.1) |
+| `components.<name>.version_rule` | what decides `arz version`: `semver` (Conventional Commits, the default) or `contract` (the API contract changes; needs `openapi` or `contract_changes`) |
 | `components.<name>.initial_version` | the version of a first release, `MAJOR.MINOR.PATCH`; default `0.1.0` |
 
 `model` names the model of `arz write --engine api` (see
@@ -127,6 +128,15 @@ audiences = ["operations"]                    # default: every audience of the c
   3. A file that does not load is named with the ref it failed at; arz still compares the
   others, then exits 3 without writing facts. Endpoints marked `draft` or `alpha` are left
   out, as oasdiff does by default.
+- **Precomputed contract changes.** When the OpenAPI file is generated at build time and not
+  committed, name a committed JSON file instead of `openapi`:
+  `contract_changes = "services/api/contract-changes.json"`. arz reads it at the to-ref,
+  without oasdiff, and only when the range changed it, so an older release's changes are not
+  repeated. It holds `{"changes": [...]}`, each change with `id`, `impact` (`breaking` or
+  `compatible`, agreeing with `level`: `error` or `warning` for breaking, `info` for
+  compatible), `level`, `operation` (or null), `text`, `spec` and optional `paths`, the files
+  whose commits it cites (the changes file itself when it names none). Anything else is
+  `config-invalid`, naming the item. The facts record the file as `contract_changes`.
 - **Migrations** are the files the range adds that match a glob.
 - **Hints** mark the commits that change a matching file as action required, with your action
   text. Two hints need no configuration: `contract` for a breaking contract change and

@@ -155,6 +155,178 @@ mod tests {
         );
     }
 
+    /// A repository whose component `api` reads its contract changes from a committed file
+    /// (ARZ-45): v1.0.0 has no file, v1.1.0 adds it after a route change, v1.2.0 leaves it
+    /// alone, v1.3.0 breaks its shape.
+    fn changes_file_repo() -> (TestDir, PathBuf) {
+        let dir = TestDir::new();
+        let repo = dir.path().join("changes");
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::create_dir_all(repo.join("api")).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        let write = |path: &str, text: &str| std::fs::write(repo.join(path), text).unwrap();
+        let commit = |subject: &str| {
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-q", "-m", subject]);
+        };
+        write(
+            ".arz.toml",
+            "version = 1\naudiences = [\"engineering\", \"integrators\"]\n[components.api]\ncontract_changes = \"api/contract-changes.json\"\n",
+        );
+        write("src/routes.ts", "old\n");
+        commit("chore: start");
+        write("README.md", "x\n");
+        commit("docs: a readme");
+        git(&repo, &["tag", "v1.0.0"]);
+        write("src/routes.ts", "new\n");
+        commit("feat(api): replace the old route");
+        write(
+            "api/contract-changes.json",
+            r#"{"changes": [
+  {"id": "api-path-removed-without-deprecation", "impact": "breaking", "level": "error", "operation": "GET /v1/old", "text": "the old route is rolled out of service", "spec": "public", "paths": ["src/routes.ts"]},
+  {"id": "endpoint-added", "impact": "compatible", "level": "info", "operation": "GET /v2/items", "text": "endpoint added", "spec": "public"}
+]}
+"#,
+        );
+        commit("docs(api): record the contract changes");
+        git(&repo, &["tag", "v1.1.0"]);
+        write("README.md", "y\n");
+        commit("docs: touch the readme");
+        git(&repo, &["tag", "v1.2.0"]);
+        write(
+            "api/contract-changes.json",
+            r#"{"changes": [{"id": "x", "impact": "breaking", "level": "info", "operation": null, "text": "t", "spec": "public"}]}"#,
+        );
+        commit("docs(api): a wrong contract change");
+        git(&repo, &["tag", "v1.3.0"]);
+        (dir, repo)
+    }
+
+    // ARZ-45 AC #1, #2 and #3: contract changes come from the committed file, each citing the
+    // commits that changed the files it names, and the facts say where they came from.
+    #[test]
+    fn contract_changes_come_from_a_committed_file() {
+        let (_dir, repo) = changes_file_repo();
+        arz(&repo, "v1.0.0", "v1.1.0").assert().success().stderr("");
+        let first = facts(&repo, "v1.0.0", "v1.1.0");
+        let route = commit(&repo, "feat(api): replace the old route");
+        let record = commit(&repo, "docs(api): record the contract changes");
+        assert_eq!(
+            first["kinds"]["contract"],
+            json!({
+                "status": "produced",
+                "items": [
+                    {
+                        "id": "api-path-removed-without-deprecation",
+                        "impact": "breaking",
+                        "level": "error",
+                        "operation": "GET /v1/old",
+                        "text": "the old route is rolled out of service",
+                        "commits": [route],
+                        "spec": "public",
+                    },
+                    {
+                        "id": "endpoint-added",
+                        "impact": "compatible",
+                        "level": "info",
+                        "operation": "GET /v2/items",
+                        "text": "endpoint added",
+                        "commits": [record],
+                        "spec": "public",
+                    },
+                ],
+            })
+        );
+        let blob = git(&repo, &["rev-parse", "v1.1.0:api/contract-changes.json"]);
+        assert_eq!(
+            first["contract_changes"],
+            json!({ "path": "api/contract-changes.json", "blob": blob })
+        );
+        assert!(
+            first["tools"].get("oasdiff").is_none(),
+            "{}",
+            first["tools"]
+        );
+        let consumers = &first["kinds"]["consumers"]["items"];
+        assert_eq!(consumers[0]["hint"], "contract");
+        assert_eq!(consumers[0]["paths"], json!(["api/contract-changes.json"]));
+        // A range that leaves the file alone has no contract change: the changes of v1.1.0 are
+        // not repeated.
+        arz(&repo, "v1.1.0", "v1.2.0").assert().success();
+        let later = facts(&repo, "v1.1.0", "v1.2.0");
+        assert_eq!(
+            later["kinds"]["contract"],
+            json!({ "status": "produced", "items": [] })
+        );
+        assert_eq!(
+            later["contract_changes"]["path"],
+            "api/contract-changes.json"
+        );
+    }
+
+    // ARZ-45 AC #1: a file that breaks the shape, or no file at the second end, is
+    // config-invalid (exit 2) and names the item or the file.
+    #[test]
+    fn a_wrong_or_missing_changes_file_is_config_invalid() {
+        let (_dir, repo) = changes_file_repo();
+        let output = arz(&repo, "v1.2.0", "v1.3.0").output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        let message = stderr(&output);
+        assert!(message.contains("error[config-invalid]"), "{message}");
+        assert!(
+            message.contains("changes[0] (\"x\"): impact breaking does not agree with level info"),
+            "{message}"
+        );
+        let output = arz(&repo, "v1.0.0~1", "v1.0.0").output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains(
+                "contract_changes names api/contract-changes.json, which is not a file at"
+            ),
+            "{}",
+            stderr(&output)
+        );
+    }
+
+    // ARZ-45 AC #2: arz check gates a line about a change from the file as for oasdiff's: the
+    // rendered notes pass, and quoting the change's text while citing another commit is a claim.
+    #[test]
+    fn arz_check_gates_changes_from_a_committed_file() {
+        let (_dir, repo) = changes_file_repo();
+        arz(&repo, "v1.0.0", "v1.1.0").assert().success();
+        let written = facts_path(&repo, "v1.0.0", "v1.1.0");
+        let run = |args: &[&str]| {
+            let mut command: Command = cargo_bin_cmd!("arz");
+            command.current_dir(&repo).args(args).output().unwrap()
+        };
+        assert_eq!(run(&["render", "--facts", &written]).status.code(), Some(0));
+        let folder = written.trim_end_matches("facts.json");
+        let integrators = format!("{folder}integrators.md");
+        let rendered = std::fs::read_to_string(repo.join(&integrators)).unwrap();
+        assert!(rendered.contains("rolled out of service"), "{rendered}");
+        let output = run(&["check", "--facts", &written, &integrators]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let short = |subject: &str| commit(&repo, subject).get(..7).unwrap().to_owned();
+        let note = "notes.md";
+        std::fs::write(
+            repo.join(note),
+            format!(
+                "- “the old route is rolled out of service” [{}]\n- “the old route is rolled out of service” [{}]\n",
+                short("feat(api): replace the old route"),
+                short("docs(api): record the contract changes"),
+            ),
+        )
+        .unwrap();
+        let output = run(&["check", "--facts", &written, note]);
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        let message = stderr(&output);
+        assert!(
+            message.contains("error[unsupported-deployed]: notes.md:2:"),
+            "{message}"
+        );
+        assert!(!message.contains("notes.md:1:"), "{message}");
+    }
+
     // AC #1: a migration added in the range appears with the commit that added it; a file
     // outside the migrations glob does not.
     #[test]

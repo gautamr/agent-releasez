@@ -289,6 +289,7 @@ impl Setup {
                 path: cliff_path.clone(),
                 blob: git.hash_blob(cliff_config)?,
             },
+            contract_changes: path_kinds.contract_file,
             board: board.as_ref().map(|board| board.facts.clone()),
             tools: facts::tools(gathered.cliff_ran, path_kinds.oasdiff_ran),
             kinds: Kinds {

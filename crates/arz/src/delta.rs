@@ -7,7 +7,7 @@ use arz_core::component::CommitSet;
 use arz_core::config::Component;
 use arz_core::consumers;
 use arz_core::contract::OneEnd;
-use arz_core::facts::{ConsumerItem, ContractItem, Kind, MigrationItem, Reason};
+use arz_core::facts::{ConsumerItem, ContractItem, FileFacts, Kind, MigrationItem, Reason};
 use arz_core::git_output::TreeEntry;
 use arz_core::range::Range;
 use arz_core::{Code, ObjectId, Problem, path_glob};
@@ -39,6 +39,8 @@ enum ContractPlan {
         files: Vec<(String, Standing)>,
         oasdiff: Option<Oasdiff>,
     },
+    /// A committed contract changes file, a file at the second end (ARZ-45).
+    File(String),
 }
 
 /// The names of the two ends, as given, for messages.
@@ -53,6 +55,7 @@ pub(crate) struct EndNames<'a> {
 #[derive(Debug)]
 pub(crate) struct Located {
     files: Vec<(String, Standing)>,
+    changes_file: Option<String>,
     from: String,
     to: String,
 }
@@ -108,8 +111,22 @@ pub(crate) fn locate(
             Ok((path.clone(), standing))
         })
         .collect::<Result<Vec<_>, Problem>>()?;
+    // A committed changes file is read at the second end, so it must be a file there (ARZ-45).
+    if let Some(path) = &component.contract_changes
+        && git.entry_at(&range.to, path)? != TreeEntry::File
+    {
+        return Err(Problem::error(
+            Code::ConfigInvalid,
+            format!(
+                "components.{component_name}.contract_changes names {path}, which is not a file at {} ({}); commit it there, or leave the key out",
+                arz_core::untrusted_text(names.to.as_bytes()),
+                range.to.short12()
+            ),
+        ));
+    }
     Ok(Located {
         files,
+        changes_file: component.contract_changes.clone(),
         from: names.from.to_owned(),
         to: names.to.to_owned(),
     })
@@ -123,7 +140,9 @@ impl Located {
     ///
     /// oasdiff is missing or at another version (`tool-missing`, `tool-version`).
     pub(crate) fn with_tools(self, env: &EnvSnapshot) -> Result<Contract, Problem> {
-        let plan = if self.files.is_empty() {
+        let plan = if let Some(path) = self.changes_file {
+            ContractPlan::File(path)
+        } else if self.files.is_empty() {
             ContractPlan::NotConfigured
         } else if self
             .files
@@ -158,6 +177,8 @@ pub(crate) struct PathKinds {
     pub(crate) contract: Kind<ContractItem>,
     pub(crate) consumers: Kind<ConsumerItem>,
     pub(crate) oasdiff_ran: bool,
+    /// The committed contract changes file read, with its blob id (ARZ-45).
+    pub(crate) contract_file: Option<FileFacts>,
 }
 
 /// Gathers the migrations added in `range`, the contract changes between its ends and the
@@ -183,16 +204,25 @@ pub(crate) fn gather(
             &component.migrations,
         ))
     };
-    let needs_paths =
-        !component.hints.is_empty() || matches!(contract.plan, ContractPlan::Compare { .. });
+    let needs_paths = !component.hints.is_empty()
+        || matches!(
+            contract.plan,
+            ContractPlan::Compare { .. } | ContractPlan::File(_)
+        );
     let changed: CommitSet = if needs_paths {
         git.changed_paths(&range.commits)?
     } else {
         CommitSet::new()
     };
+    let mut contract_file = None;
     let (contract_kind, oasdiff_ran) = match &contract.plan {
         ContractPlan::NotConfigured => (Kind::unavailable(Reason::NotConfigured), false),
         ContractPlan::Missing => (Kind::unavailable(Reason::NoOpenapiFile), false),
+        ContractPlan::File(path) => {
+            let (items, read) = changes_file(git, range, path, &contract.to, &changed)?;
+            contract_file = Some(read);
+            (Kind::produced(items), false)
+        }
         ContractPlan::Compare { files, oasdiff } => (
             Kind::produced(compare(
                 contract,
@@ -220,7 +250,59 @@ pub(crate) fn gather(
         contract: contract_kind,
         consumers,
         oasdiff_ran,
+        contract_file,
     })
+}
+
+/// The contract items of a committed changes file, read at the second end of `range`, with
+/// the file's path and blob id. Its changes count only when a commit of the range changed the
+/// file, so the changes of an earlier release are never repeated (SPEC §4.1, ARZ-45).
+fn changes_file(
+    git: &Git,
+    range: &Range,
+    path: &str,
+    to_named: &str,
+    changed: &CommitSet,
+) -> Result<(Vec<ContractItem>, FileFacts), Problem> {
+    let bytes = git
+        .files_content_at(&range.to, &[path.to_owned()])?
+        .into_iter()
+        .next()
+        .flatten()
+        .ok_or_else(|| {
+            Problem::error(
+                Code::Internal,
+                format!(
+                    "{} was a file at the second end and could not be read; this is a bug in arz, please report it",
+                    arz_core::untrusted_text(path.as_bytes())
+                ),
+            )
+        })?;
+    let read = FileFacts {
+        path: Some(arz_core::untrusted_text(path.as_bytes())),
+        blob: git.hash_blob(&bytes)?,
+    };
+    let touched = changed.values().any(|paths| {
+        paths
+            .iter()
+            .any(|changed| changed.as_bytes() == path.as_bytes())
+    });
+    if !touched {
+        return Ok((Vec::new(), read));
+    }
+    let items = arz_core::contract::file_items(&bytes, path, changed).map_err(|unreadable| {
+        Problem::error(
+            Code::ConfigInvalid,
+            format!(
+                "the contract changes file {} at {} ({}) cannot be read: {}",
+                arz_core::untrusted_text(path.as_bytes()),
+                arz_core::untrusted_text(to_named.as_bytes()),
+                range.to.short12(),
+                unreadable.0
+            ),
+        )
+    })?;
+    Ok((items, read))
 }
 
 /// The contract items of every configured file: oasdiff's changes for each file at both ends

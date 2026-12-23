@@ -291,6 +291,7 @@ path = "services/api"                        # path prefix; "" (the default) is 
 tags = "api-v*"                              # glob for this component's release tags; optional
 audiences = ["engineering", "stakeholders", "operations", "integrators"]  # optional; default every audience
 openapi = ["services/api/openapi.yaml", "services/api/admin.json"]  # contracts oasdiff compares at the two refs; one path or a list; optional
+# contract_changes = "services/api/contract-changes.json"  # or: a committed file of precomputed contract changes, instead of openapi; optional
 migrations = ["services/api/migrations/**"]  # a file added under these is a migration; optional
 version_rule = "contract"                    # what decides `arz version`: "semver" (the default) or "contract"; optional
 initial_version = "0.1.0"                    # the version of a first release; the default 0.1.0; optional
@@ -360,9 +361,13 @@ Rules for values:
   (exit 2), so every spec name is unambiguous. When the range's to-commit or from-commit holds a
   folder, a symbolic link or a submodule at a configured path, the configuration is invalid
   (`config-invalid`, exit 2), found before any tool is looked for.
+- `contract_changes` names one committed file of precomputed contract changes (ARZ-45), for a
+  contract generated at build time and not committed, which oasdiff cannot read at both refs. It
+  replaces `openapi`: a component that names both is `config-invalid` (exit 2), as is a path that
+  is not a file at the range's to-commit, found before any tool is looked for (§4.1).
 - `version_rule` is `semver` (Conventional Commits decide, the default) or `contract` (the contract
   changes decide), as §2.4 describes; any other value is `config-invalid`, as is `contract`
-  for a component with no `openapi`, which would have nothing to read. `initial_version` is a
+  for a component with neither `openapi` nor `contract_changes`, which would have nothing to read. `initial_version` is a
   plain `MAJOR.MINOR.PATCH` (digits, no leading zeros, no suffix), the version of a first release
   (§2.4); it is validated whether or not `arz version` runs. `arz version` also needs the
   component's `tags` glob to be a literal prefix and one `*` (§2.4).
@@ -569,6 +574,25 @@ For each such file arz runs `oasdiff changelog --format json
   attributed per file, not per change: every commit that changed the file is cited, including one
   whose own edit was compatible, and so is it on the implicit `contract` hint.
 
+A component with `contract_changes` (ARZ-45) reads its contract changes from that file instead,
+and oasdiff is neither looked for nor run:
+
+- The file is read from git at the to-commit, never from the working tree, and recorded in the
+  facts as `contract_changes` (its path and blob id).
+- Its changes count only when a commit of the range changed the file; a range that leaves it
+  alone has no contract changes, so the changes of an earlier release are never repeated. The
+  file says what the release ending at the commit that last changed it changed; keeping it true
+  is the project's job.
+- Shape: `{"changes": [{"id", "impact", "level", "operation", "text", "spec", "paths"}]}`. `impact`
+  is `breaking` or `compatible` and must agree with `level` (`error` or `warning` for
+  breaking, `info` for compatible), `operation` is a string or null, `id`, `text` and `spec`
+  are not empty, and `paths`, optional, lists repository-relative files. Unknown keys are refused.
+  The file is repository content: its text is cleaned like oasdiff's, and a file of another shape
+  is `config-invalid` (exit 2), naming the item by index and id without repeating its values.
+- Each change cites the commits of the range that changed a file in its `paths`, or that changed
+  the changes file when it names none; `arz check` then treats it as oasdiff's. A breaking change
+  puts the changes file on the implicit `contract` hint.
+
 For migrations, git lists the files added under the folder before each glob's first wildcard (the
 root when the glob starts with one), and arz-core matches them against the globs.
 
@@ -595,6 +619,7 @@ read the file, so the two cannot drift (snapshot: `fixtures/expected/schema-v1.j
   },
   "config": { "path": ".arz.toml", "blob": "<object id>" },
   "cliff": { "path": null, "blob": "<object id>" },
+  "contract_changes": null,
   "board": { "repository": null, "path": "backlog", "commit": "<object id>", "committed_at": "2026-12-04T10:15:00Z" },
   "tools": { "git-cliff": "2.14.2", "oasdiff": "1.38.0" },
   "kinds": {
@@ -621,6 +646,7 @@ Fields:
 | `range.environment` | string or null | the environment whose anchor gave `to`, if any |
 | `range.pushed` | object or null | the configured `pushed` ref and its resolved commit; `null` when none is configured |
 | `config`, `cliff` | object or null | the path and git blob id of `.arz.toml` and of the git-cliff configuration. `config` is `null` when no file was read; `cliff` is always set, with `path` null and the blob id of arz's embedded default when no file is named, so the facts show which classification ran |
+| `contract_changes` | object or null | the path and git blob id of the committed contract changes file the contract changes were read from, at the to-commit (ARZ-45); null when oasdiff compared `openapi` files or no contract is configured, and in facts written before this field |
 | `board` | object or null | the board read: `repository` (the configured label, or null for this repository), `path`, the `commit` it was read at and that commit's `committed_at` (UTC, as for commits), which orders board text when facts merge ([algebra.md](algebra.md)); `null` without a board |
 | `tools` | object | the pinned versions of the tools that ran; a tool that did not run is absent |
 | `kinds.<kind>` | object | `status`, `reason` (only when `unavailable`), `items` |
