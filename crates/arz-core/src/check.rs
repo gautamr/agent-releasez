@@ -249,6 +249,22 @@ mod tests {
             "- upgrade at WWW.x.test [aaaaaaa]",
             "- “see https://x.test” [aaaaaaa]",
             "# Upgrade at https://x.test",
+            // The ARZ-36 security review: an HTML block, where escapes stop working; a tab after a
+            // list marker; a destination in angle brackets with a space; a footnote; any line that
+            // opens a definition, title or not.
+            "<!-- -->\\<img src=\"https&#58;//e.test/p.png\"> [aaaaaaa]",
+            "- a <!-- a comment --> b [aaaaaaa]",
+            "<?x [aaaaaaa]",
+            "-\t[aaaaaaa]: https\\://e.test/?d=x",
+            "[aaaaaaa]: <\\/\\/e.test/a b>",
+            "[^1]: see [aaaaaaa]",
+            "1) > [x]: /y '[aaaaaaa]'",
+            "- [ARZ-1]: Fixed the second thing",
+            "[aaaaaaa]: the first thing",
+            "- write to x@e.test [aaaaaaa]",
+            "- thanks @octocat [aaaaaaa]",
+            "- $\\href{//e.test}{x}$ [aaaaaaa]",
+            "- $\\url{//e.test}$ [aaaaaaa]",
         ] {
             assert_eq!(
                 codes(&format!("{line}\n")),
@@ -259,13 +275,10 @@ mod tests {
         for line in [
             "- \\[x\\]\\(y\\) and \\!\\[z\\] [aaaaaaa]",
             "- https\\://x.test and www\\.x.test [aaaaaaa]",
-            "- a <!-- a comment --> b [aaaaaaa]",
             "- a < b and 3 > 2 [aaaaaaa]",
             "- the www team and awww.x [aaaaaaa]",
             "- a ratio of 1:2 [aaaaaaa]",
             "- [ARZ-1][decision-2]",
-            "- [ARZ-1]: Fixed the second thing",
-            "[aaaaaaa]: the first thing",
         ] {
             assert_eq!(codes(&format!("{line}\n")), Vec::new(), "{line}");
         }
@@ -318,7 +331,11 @@ mod tests {
         );
         assert_eq!(
             codes("- now deployed <!-- [ddddddd] -->\n"),
-            vec![(1, Code::UncitedLine), (1, Code::UnsupportedDeployed)]
+            vec![
+                (1, Code::UncitedLine),
+                (1, Code::UnsupportedDeployed),
+                (1, Code::LinkInNote)
+            ]
         );
         assert_eq!(
             codes("- de*ploy*ed [aaaaaaa]\n"),

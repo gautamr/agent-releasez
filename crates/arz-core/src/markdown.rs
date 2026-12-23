@@ -50,26 +50,27 @@ fn starts_autolink(chars: &[char], at: usize) -> bool {
     }
 }
 
-/// Whether the line is a `CommonMark` link reference definition, `[label]: destination` with
-/// nothing or a title after it, inside any block quote and list markers. `[ARZ-1]: Fixed it` is
-/// not one: its second word is no title.
+/// Whether the line opens a `CommonMark` link reference definition or footnote: after any block
+/// quote and list markers, an unescaped `[` whose label closes with `]:`. Any such line is taken
+/// for one, title or not, since a definition's destination may sit on the next line or in `<…>`
+/// with spaces; `[ARZ-1]: Fixed it` is refused with it, and `- Fixed it [ARZ-1]` says the same.
 fn is_reference_definition(line: &str) -> bool {
-    let mut rest = line.trim_start();
+    let mut rest = line.trim_start_matches([' ', '\t']);
     loop {
-        let marker = ["> ", ">", "- ", "* ", "+ "]
-            .iter()
-            .find_map(|marker| rest.strip_prefix(marker))
-            .or_else(|| {
-                let digits =
-                    rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-                rest.get(digits..).filter(|_| digits > 0).and_then(|after| {
-                    after
-                        .strip_prefix(". ")
-                        .or_else(|| after.strip_prefix(") "))
-                })
-            });
-        match marker {
-            Some(after) => rest = after.trim_start(),
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let marker = if rest.starts_with(['>', '-', '*', '+']) {
+            rest.get(1..)
+        } else if digits > 0 {
+            rest.get(digits..)
+                .and_then(|after| after.strip_prefix(['.', ')']))
+        } else {
+            None
+        };
+        // A marker counts when a space, a tab or the end follows it; `>` needs nothing after it.
+        match marker.filter(|after| {
+            rest.starts_with('>') || after.is_empty() || after.starts_with([' ', '\t'])
+        }) {
+            Some(after) => rest = after.trim_start_matches([' ', '\t']),
             None => break,
         }
     }
@@ -78,23 +79,14 @@ fn is_reference_definition(line: &str) -> bool {
     };
     let chars: Vec<char> = label.chars().collect();
     let mut at = 0;
-    let close = loop {
+    loop {
         match chars.get(at) {
             Some('\\') => at += 2,
-            Some(']') => break Some(at),
+            Some(']') => return at > 0 && chars.get(at + 1) == Some(&':'),
             Some(_) => at += 1,
-            None => break None,
+            None => return false,
         }
-    };
-    let Some(close) = close.filter(|&close| close > 0 && chars.get(close + 1) == Some(&':')) else {
-        return false;
-    };
-    let after: String = chars.iter().skip(close + 2).collect();
-    let destination_and_title = after.trim_start();
-    let title = destination_and_title
-        .split_once(char::is_whitespace)
-        .map_or("", |(_, title)| title.trim_start());
-    title.is_empty() || title.starts_with(['"', '\'', '('])
+    }
 }
 
 /// Whether `www.` (any case) starts a word at `at`.
@@ -112,9 +104,10 @@ fn starts_www(chars: &[char], at: usize) -> bool {
 }
 
 /// What in `text` a rendered note would show as a link, an image, a URL or HTML, read with its
-/// escapes: an unescaped `](` or `![`, a `<` before a letter or `/` (a tag or an autolink), a
-/// `://`, a `www.` that starts a word, or a line that is a link reference definition, which a
-/// `[text][label]` would link to (SPEC §6.1). `None` when there is none.
+/// escapes: an unescaped `](` or `![`, a `<` before a letter, `/`, `!` or `?` (HTML, a comment or
+/// an autolink), a `://`, a `www.` that starts a word, an `@` before a letter or digit (an e-mail
+/// address or an @-mention, which GitHub links), or a line that is a link reference definition,
+/// which a `[text][label]` would link to, or a math `\href` or `\url` (SPEC §6.1). `None` when there is none.
 ///
 /// ```
 /// use arz_core::markdown::{escape, link_shape};
@@ -127,6 +120,10 @@ pub fn link_shape(text: &str) -> Option<&'static str> {
     if is_reference_definition(text) {
         return Some("a link reference definition");
     }
+    // GitHub renders `$…$` as math, where these make links whatever the Markdown escapes say.
+    if text.contains("\\href") || text.contains("\\url") {
+        return Some("a math link");
+    }
     let chars: Vec<char> = text.chars().collect();
     let mut at = 0;
     while let Some(&character) = chars.get(at) {
@@ -138,11 +135,18 @@ pub fn link_shape(text: &str) -> Option<&'static str> {
         let found = match (character, next) {
             (']', Some('(')) => Some("a Markdown link"),
             ('!', Some('[')) => Some("an image"),
-            ('<', Some(after)) if after.is_ascii_alphabetic() || after == '/' => {
-                Some("an HTML tag or an autolink")
+            // A tag, an autolink, a comment, a declaration or a processing instruction: at the
+            // start of a line the last three open an HTML block, where escapes stop working.
+            ('<', Some(after))
+                if after.is_ascii_alphabetic() || matches!(after, '/' | '!' | '?') =>
+            {
+                Some("HTML or an autolink")
             }
             (':', Some('/')) if chars.get(at + 2) == Some(&'/') => Some("a URL"),
             ('w' | 'W', _) if starts_www(&chars, at) => Some("a URL"),
+            ('@', Some(after)) if after.is_alphanumeric() || after == '_' => {
+                Some("an e-mail address or an @-mention")
+            }
             _ => None,
         };
         if found.is_some() {
