@@ -17,7 +17,12 @@ pub struct TagRecord {
     pub name: String,
     /// Whether it is an annotated tag object, not a lightweight tag.
     pub annotated: bool,
-    /// The annotation's message; empty for a lightweight tag.
+    /// The name written inside the tag object; empty for a lightweight tag. A ref can point at
+    /// a tag object made for another name.
+    pub own_name: String,
+    /// Whether the tag object points at a commit directly, not at another tag.
+    pub points_at_commit: bool,
+    /// The annotation's message; for a lightweight tag, the message of the commit it names.
     pub message: String,
 }
 
@@ -256,26 +261,37 @@ impl Git {
         let output = self.output(
             &[
                 "for-each-ref",
-                "--format=%(refname:strip=2)%00%(objecttype)%00%(contents)%00",
+                "--format=%(refname:strip=2)%00%(objecttype)%00%(tag)%00%(type)%00%(contents)%00",
                 "--",
                 &pattern,
             ],
             None,
         )?;
-        // Each record is three NUL-terminated fields followed by the newline for-each-ref adds;
+        // Each record is five NUL-terminated fields followed by the newline for-each-ref adds;
         // git forbids NUL in ref names and tag messages.
         let text = String::from_utf8_lossy(&output);
         let fields: Vec<&str> = text.split('\0').collect();
         Ok(fields
-            .as_chunks::<3>()
+            .as_chunks::<5>()
             .0
             .iter()
-            .map(|[name, kind, message]| TagRecord {
+            .map(|[name, kind, own_name, target, message]| TagRecord {
                 name: name.trim_start_matches('\n').to_owned(),
                 annotated: *kind == "tag",
+                own_name: (*own_name).to_owned(),
+                points_at_commit: *target == "commit",
                 message: (*message).to_owned(),
             })
             .collect())
+    }
+
+    /// Whether the remote `name` is configured in this repository.
+    ///
+    /// # Errors
+    ///
+    /// git cannot run.
+    pub fn remote_exists(&self, name: &str) -> Result<bool, Problem> {
+        Ok(self.run(&["remote", "get-url", "--", name], None)?.success)
     }
 
     /// Whether `refs/tags/<name>` exists.

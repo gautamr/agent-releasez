@@ -65,6 +65,10 @@ impl EnvSnapshot {
             ("GIT_NO_REPLACE_OBJECTS", "1"),
             ("GIT_LITERAL_PATHSPECS", "1"),
             ("NO_COLOR", "1"),
+            // Never interactive (SPEC §7 rule 3): a push with no usable credential fails rather
+            // than asking for a password or a key's passphrase.
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes"),
         ]
         .map(|(key, value)| (OsString::from(key), OsString::from(value)));
         fixed

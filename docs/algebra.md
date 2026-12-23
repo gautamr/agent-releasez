@@ -15,6 +15,7 @@ structure, and moves to the first table then. The style follows agent-layerz's
 | [`Impact`](../crates/arz-core/src/contract.rs) | the more breaking of `a` and `b` on `Compatible < Breaking` | a bounded join-semilattice | associative, commutative, idempotent, `Compatible` is the identity, monotone | API contract changes |
 | [Ranges](../crates/arz-io/src/range.rs) | `a..b ∪ b..c`, for `a` an ancestor of `b` and `b` of `c` | a split of a set difference | `a..c` is the disjoint union of `a..b` and `b..c`; each resolved range equals the model `R(y) \ R(x)`, where `R(x)` is the commits reachable from `x`; the shape follows ancestry ([`range_law.rs`](../crates/arz-io/tests/range_law.rs), property tests through real git on generated commit graphs) | release and sprint notes that add up |
 | [`FactSet`](../crates/arz-core/src/fact_set.rs) | union keyed by commit, task and decision id; two entries for one key merged part by part: a commit's `delivery` by the `Delivery` join, its `tasks` by union and its other fields by the greater value; a task's `commits` by union and a decision's `commit` by the greater value; board text (a task's `on_board`, title, status and final summary, a decision's title and status) from the entry read at the later board commit (committer time, then id), and by the greater value between entries read at one commit | a join-semilattice: a product of semilattices, with board text a lexicographic product of a chain (the board commit) and a semilattice | associative, commutative, idempotent, the empty set is the identity, no commit moves back, the later board commit gives the status (property and unit tests beside the code); `facts(a..c) = facts(a..b) ⊕ facts(b..c)` for linear ranges on the fixture histories, for ids, commit fields, `delivery`, task commits and decision commits, and for board text of tasks the later range names (command tests) | sprint notes from release notes |
+| [Deploy tags](../crates/arz-core/src/deploy.rs) | the next deploy of a component and environment, `deploy/<c>/<e>/<t>` with `t` later | a chain, ordered by the timestamp, append-only | a later second gives a greater name in byte order, so the newest tag is the greatest; the build read back from the message is the one written (property tests beside the code); consecutive `--deploy` ranges meet end to start and `--since-deploy` starts where the last one ended (`consecutive_deploys_form_a_chain_of_ranges` in [deploy.rs](../crates/arz/tests/deploy.rs)) | deploy notes that add up |
 | [`CommitSet`](../crates/arz-core/src/component.rs) | union keyed by commit id | a set union filtered by a component | `only(p, x ⊕ y) = only(p, x) ⊕ only(p, y)` and `only("", x) = x` (property tests beside the code) | commits per component |
 
 `Delivery`, `Impact` and `Bump` are finite, so [`laws::bounded_join_semilattice`](../crates/arz-core/src/laws.rs)
@@ -85,8 +86,8 @@ Ordered collections (`BTreeMap`, `BTreeSet`) everywhere in output, never `HashMa
 
 ### Deploy tags
 
-Tags are `deploy/<component>/<environment>/<YYYYMMDDTHHMMSSZ>`, annotated, on the deployed commit
-(SPEC §3.3).
-Tagging is append-only: the tag script refuses to move or delete a tag and refuses to tag before
-the deploy is confirmed. For one component and environment, the tags ordered by timestamp form a
-chain of ranges, so the range law above applies to consecutive deploys.
+Tested since ARZ-7 (first table). Tags are `deploy/<component>/<environment>/<YYYYMMDDTHHMMSSZ>`,
+annotated, on the deployed commit (SPEC §3.3). Tagging is append-only: `arz tag` refuses to move
+or delete a tag and refuses to tag before the deploy is confirmed. For one component and
+environment, the tags ordered by timestamp form a chain of ranges, so the range law above applies
+to consecutive deploys.

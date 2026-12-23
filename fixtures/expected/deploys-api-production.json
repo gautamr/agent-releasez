@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "component": {
+    "name": "api",
+    "path": "api"
+  },
+  "range": {
+    "from": {
+      "ref": "deploy/api/production/20260101T030000Z",
+      "commit": "61dd202bfd6ed5b74885efa1f9c1dcc164c0829f",
+      "source": "deploy-tag"
+    },
+    "to": {
+      "ref": "deploy/api/production/20260101T060000Z",
+      "commit": "d6d726776d2f44101654e8ea6e7a9be74c73135d",
+      "source": "deploy-tag"
+    },
+    "shape": "linear",
+    "merge_base": null,
+    "dropped": 0,
+    "environment": "production",
+    "pushed": null
+  },
+  "config": {
+    "path": ".arz.toml",
+    "blob": "9f36ca59f0d89c83ae8ba6e551658049e2286fd8"
+  },
+  "cliff": {
+    "path": null,
+    "blob": "c559c8895702b04dd9ec6312158401295bed4e02"
+  },
+  "board": null,
+  "tools": {
+    "git-cliff": "2.14.2"
+  },
+  "kinds": {
+    "commits": {
+      "status": "produced",
+      "items": [
+        {
+          "id": "0f2dffeb75d68003cf58526e9aa091acc5199c50",
+          "committed_at": "2026-01-01T04:00:00Z",
+          "type": "fix",
+          "scope": "api",
+          "breaking": false,
+          "summary": "b",
+          "breaking_note": null,
+          "group": "Bug Fixes",
+          "tasks": [],
+          "delivery": "deployed"
+        },
+        {
+          "id": "d6d726776d2f44101654e8ea6e7a9be74c73135d",
+          "committed_at": "2026-01-01T05:00:00Z",
+          "type": "feat",
+          "scope": "api",
+          "breaking": false,
+          "summary": "c",
+          "breaking_note": null,
+          "group": "Features",
+          "tasks": [],
+          "delivery": "deployed"
+        }
+      ]
+    },
+    "tasks": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "decisions": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "migrations": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "contract": {
+      "status": "unavailable",
+      "reason": "not-configured",
+      "items": []
+    },
+    "consumers": {
+      "status": "produced",
+      "items": []
+    }
+  }
+}

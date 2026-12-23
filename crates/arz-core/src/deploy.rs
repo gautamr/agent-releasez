@@ -29,7 +29,7 @@ impl Stamp {
         rfc3339_utc(seconds).map(|text| Self(text.replace(['-', ':'], "")))
     }
 
-    /// A stamp as written: eight digits, `T`, six digits, `Z`.
+    /// A stamp as written: eight digits, `T`, six digits, `Z`, naming a second that exists.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         let bytes = text.as_bytes();
@@ -39,13 +39,40 @@ impl Stamp {
                 15 => *byte == b'Z',
                 _ => byte.is_ascii_digit(),
             });
-        shaped.then(|| Self(text.to_owned()))
+        let number = |from: usize, to: usize| {
+            text.get(from..to)
+                .and_then(|digits| digits.parse::<u32>().ok())
+        };
+        let exists = || -> Option<bool> {
+            let (year, month, day) = (number(0, 4)?, number(4, 6)?, number(6, 8)?);
+            let (hour, minute, second) = (number(9, 11)?, number(11, 13)?, number(13, 15)?);
+            Some(
+                (1..=12).contains(&month)
+                    && (1..=days_in_month(year, month)).contains(&day)
+                    && hour < 24
+                    && minute < 60
+                    && second < 60,
+            )
+        };
+        (shaped && exists() == Some(true)).then(|| Self(text.to_owned()))
     }
 
     /// The stamp as written.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// The days of a month of the proleptic Gregorian calendar.
+const fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            29
+        }
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
     }
 }
 
@@ -93,9 +120,11 @@ impl Confirmation {
         let text = given.map_or("", str::trim);
         if text.is_empty() {
             Err(NotConfirmed::Missing)
-        } else if text.chars().any(char::is_control) {
+        } else if text.chars().any(char::is_control)
+            || crate::untrusted_text(text.as_bytes()) != text
+        {
             Err(NotConfirmed::Invalid(
-                "the confirmation must be one line with no control characters".to_owned(),
+                "the confirmation must be one line with no control or format characters".to_owned(),
             ))
         } else if text.chars().count() > MAX_CONFIRMATION {
             Err(NotConfirmed::Invalid(format!(
@@ -152,6 +181,32 @@ pub fn message(
     )
 }
 
+/// Why a tag message is not one `arz tag` writes for the component and environment: the
+/// subject, exactly one `Confirmed-by` line with a value, and at most one valid `Build` line.
+///
+/// # Errors
+///
+/// What is wrong with it, in words.
+pub fn check_message(message: &str, component: &str, environment: &str) -> Result<(), Malformed> {
+    let subject = format!("Deploy of {component} to {environment}");
+    let confirmations = message
+        .lines()
+        .filter_map(|line| line.strip_prefix("Confirmed-by:"))
+        .filter(|value| !value.trim().is_empty())
+        .count();
+    if message.lines().next() != Some(subject.as_str()) {
+        Err(Malformed(format!(
+            "its message does not start with {subject:?}"
+        )))
+    } else if confirmations != 1 {
+        Err(Malformed(
+            "its message does not have exactly one Confirmed-by line".to_owned(),
+        ))
+    } else {
+        build_of(message).map(|_| ())
+    }
+}
+
 /// A deploy tag message whose build trailer arz cannot read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Malformed(pub String);
@@ -181,8 +236,8 @@ mod tests {
     use proptest::prelude::*;
 
     use super::{
-        BuildNumber, Confirmation, Malformed, NotConfirmed, Stamp, build_of, is_tag_of, message,
-        tag_name,
+        BuildNumber, Confirmation, Malformed, NotConfirmed, Stamp, build_of, check_message,
+        is_tag_of, message, tag_name,
     };
 
     #[test]
@@ -200,6 +255,11 @@ mod tests {
             "latest",
             "20260101X030000Z",
             "",
+            "20261340T000000Z",
+            "20260230T000000Z",
+            "20250229T000000Z",
+            "20260101T240000Z",
+            "20260101T006000Z",
         ] {
             assert_eq!(Stamp::parse(bad), None, "{bad}");
         }
@@ -233,7 +293,13 @@ mod tests {
                 .as_str(),
             "https://ci.example.test/runs/1"
         );
-        for bad in ["run 1\nBuild: 9", "a\rb", "a\u{1b}[31m"] {
+        for bad in [
+            "run 1\nBuild: 9",
+            "a\rb",
+            "a\u{1b}[31m",
+            "a\u{202e}b",
+            "a\u{200b}b",
+        ] {
             assert!(
                 matches!(
                     Confirmation::parse(Some(bad)),
@@ -256,6 +322,36 @@ mod tests {
         for bad in ["", "4 2", "42\n", "../42", "a\u{1b}", &"9".repeat(65)] {
             assert_eq!(BuildNumber::parse(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn only_the_message_arz_tag_writes_is_accepted() {
+        let written = message(
+            "api",
+            "production",
+            &Confirmation::parse(Some("run 1")).unwrap(),
+            None,
+        );
+        assert_eq!(check_message(&written, "api", "production"), Ok(()));
+        assert!(check_message(&written, "api", "staging").is_err());
+        assert!(check_message("Deploy of api to production\n", "api", "production").is_err());
+        assert!(
+            check_message(
+                "Deploy of api to production\n\nConfirmed-by: a\nConfirmed-by: b\n",
+                "api",
+                "production"
+            )
+            .is_err()
+        );
+        assert!(
+            check_message(
+                "Deploy of api to production\n\nConfirmed-by: a\nBuild: x y\n",
+                "api",
+                "production"
+            )
+            .is_err()
+        );
+        assert!(Stamp::parse("20240229T235959Z").is_some());
     }
 
     #[test]

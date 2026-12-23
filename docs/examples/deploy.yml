@@ -6,8 +6,11 @@
 # commit, with the run's URL as the confirmation, and pushes that one tag. A failed deploy is
 # never tagged, and arz never moves or deletes a tag.
 #
-# arz is installed through mise: pin it in the repository's mise.toml, for example
-# "github:gautamr/agent-releasez" = "<version>".
+# Two settings of the repository make the tags trustworthy, since arz counts any tag it would
+# have written (SPEC §3.3):
+# - make production a protected environment with required reviewers, so a deploy is approved;
+# - add a tag ruleset on refs/tags/deploy/** that blocks updates and deletions and lets only
+#   this workflow create tags. That ruleset, not arz, keeps others from writing deploy tags.
 name: deploy
 
 on:
@@ -42,35 +45,37 @@ jobs:
     name: tag the deploy
     needs: deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write # create and push the deploy tag, nothing else
     steps:
-      # The full history and the tags, so arz finds the earlier deploys. arz tag --push uses the
-      # credentials the checkout leaves in the repository's own git configuration, and this job
-      # runs nothing but arz.
+      # The full history and the tags, so arz finds the earlier deploys. No credential is kept.
       - name: Check out the repository with its history and tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          persist-credentials: true # zizmor: ignore[artipacked]
+          persist-credentials: false
 
-      - name: Install arz through mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
-        with:
-          version: "2026.9.1"
-          sha256: c98423c8470d6dc416d9f7036d0646d8ef5ae92ad9186907f8fcc84cbe7db4ea
-          install_args: github:gautamr/agent-releasez
-          cache: false
-          persist_github_token: "false"
+      # Pin arz to a commit you have reviewed (from 0.1.0, a release), as docs/usage.md does.
+      - name: Install arz
+        env:
+          ARZ_REV: 0000000000000000000000000000000000000000 # the full commit id you have reviewed
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          cargo +1.100.0 install --git https://github.com/gautamr/agent-releasez --rev "$ARZ_REV" --locked arz
 
-      # arz runs git with the repository's own configuration only, so the tagger is set there.
+      # arz runs git with the repository's own configuration only, so the tagger and the push
+      # credential are set there, in this step and nowhere earlier.
       - name: Tag the deployed commit
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DEPLOYED: ${{ github.sha }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          basic=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$basic"
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $basic"
           arz tag --component api --environment production --commit "$DEPLOYED" \
             --confirmed-by "$RUN_URL" --push --format github

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-23T03:17:00Z'
+updated_date: '2026-12-23T03:39:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -25,13 +25,13 @@ The anchor is the commit an environment runs. Tag convention: deploy/<component>
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 arz tag refuses to tag before the deploy is confirmed (command test)
-- [ ] #2 arz tag refuses to move or delete an existing tag (command test)
-- [ ] #3 A component with no health endpoint anchors on a tag created from an uploaded build number (fixture test)
-- [ ] #4 The previous deploy tag of a component and environment resolves the from-ref, so consecutive deploys form a chain of ranges (test)
-- [ ] #5 In a deploy workflow, the confirmation passed to arz tag records the workflow run's URL, and the tag message includes it (test)
-- [ ] #6 arz tag creates the tag only; pushing it is a separate, explicit --push that fails clearly without write access to the remote (command test)
-- [ ] #7 An example deploy workflow in docs/ runs arz tag in a job that starts only after the deploy job succeeded, with contents: write on that job only (actionlint and zizmor clean)
+- [x] #1 arz tag refuses to tag before the deploy is confirmed (command test)
+- [x] #2 arz tag refuses to move or delete an existing tag (command test)
+- [x] #3 A component with no health endpoint anchors on a tag created from an uploaded build number (fixture test)
+- [x] #4 The previous deploy tag of a component and environment resolves the from-ref, so consecutive deploys form a chain of ranges (test)
+- [x] #5 In a deploy workflow, the confirmation passed to arz tag records the workflow run's URL, and the tag message includes it (test)
+- [x] #6 arz tag creates the tag only; pushing it is a separate, explicit --push that fails clearly without write access to the remote (command test)
+- [x] #7 An example deploy workflow in docs/ runs arz tag in a job that starts only after the deploy job succeeded, with contents: write on that job only (actionlint and zizmor clean)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -79,6 +79,19 @@ ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): anchor sources
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): deploy tag timestamp is YYYYMMDDTHHMMSSZ (fixed width, no ':'), and the newest tag is the greatest name in byte order (SPEC §3.3). The endpoint anchor needs HTTPS: choose between a TLS crate (ring and aws-lc-rs compile C, which affects static musl builds, ARZ-10) and a child process, and record it.
 
 23 Dec: the owner approved this plan with D1-D5 as recommended ("yes complete all as per the plan"), which also lifts the 5 Dec decision-2 hold.
+
+Evidence (2026-12-23, branch feat/arz-7-deploy-tags):
+- mise run lint: exit 0. mise run test: exit 0 (arz-core 160 unit, deploy 10, facts 49, contract 16, notes 7, prompt 6, version 15, cli 2, doc tests 17). mise run rust:ci: exit 0 (check, doc, MSRV, deny, audit) before the review fixes; rerun after them below. mise run workflows:lint: exit 0, actionlint and zizmor --pedantic clean on .github/workflows and docs/examples.
+- AC1: crates/arz/tests/deploy.rs no_tag_before_the_deploy_is_confirmed (exit 4, deploy-unconfirmed, no tag).
+- AC2: an_existing_tag_is_never_moved_or_deleted (tag-exists, exit 4; help offers no --force, --delete or --move).
+- AC3: a_build_number_anchors_a_component_without_an_endpoint (arz tag --build 43, then facts --deploy beta --build 43 and 42 end on source build).
+- AC4: consecutive_deploys_form_a_chain_of_ranges; deploy_facts_match_the_snapshot (fixtures/expected/deploys-api-production.json).
+- AC5: the_confirmation_is_recorded_in_the_tag (exact message with Confirmed-by: <run URL>; one line only).
+- AC6: pushing_is_separate_and_explicit (no push without --push; --push pushes; a remote whose pre-receive refuses gives tool-failed, exit 3, naming contents: write, tag kept local and named in the result; an unknown remote or a URL is flag-invalid, exit 2, before tagging).
+- AC7: the_example_workflow_tags_after_the_deploy_with_write_access_on_that_job_only, and workflows:lint on docs/examples/deploy.yml.
+Reviews (fresh context): architect-review found one BLOCKER (git push could prompt on a terminal) and five SHOULDs; security-reviewer found two SHOULDs (tag objects not bound to their ref; deploy tags not protected on the remote). Fixed here: git runs with GIT_TERMINAL_PROMPT=0 and SSH in batch mode; --remote checked before tagging, never echoed when a URL; the tag is named in the result when the push fails; a deploy tag counts only when its tag object is made for its name and points at a commit, its timestamp exists, and its message has the subject, one Confirmed-by and a readable Build (only_tags_arz_tag_writes_count_as_deploys); --confirmed-by rejects format characters; the example keeps no credential before the tag step and installs arz from a reviewed commit; SPEC, usage and the example recommend a tag ruleset on refs/tags/deploy/**; algebra.md lists deploy tags as tested. Left open: a clock before 1970 is reported as internal (exit 5) rather than a surroundings problem (ARZ-38).
+
+mise run rust:ci after the review fixes: exit 0.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -93,3 +106,9 @@ After the first version's check-in (decision-2, owner 2026-12-05): not built unt
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+arz tag creates deploy/<component>/<environment>/<YYYYMMDDTHHMMSSZ>, annotated, on the deployed commit, only with --confirmed-by (deploy-unconfirmed, exit 4, without it), records the confirmation and, for an upload, the build number, never moves or deletes a tag (tag-exists, exit 4), and pushes that one tag only with --push, never prompting. arz facts --deploy <env> runs from the previous deploy tag to the newest (with --build, to the upload of that build) and marks its commits deployed; --since-deploy <env> shows what the next deploy would add. Only tags arz tag would write count; others are left out with deploy-tag-ignored. docs/examples/deploy.yml tags in a job after the deploy job with contents: write on that job alone; workflows:lint now covers docs/examples. Checks: lint, test, rust:ci and workflows:lint all exit 0. Reviews: architect and security, findings fixed. Left open: the endpoint anchor (ARZ-37, needs the owner), the clock exit code (ARZ-38).
+<!-- SECTION:FINAL_SUMMARY:END -->
