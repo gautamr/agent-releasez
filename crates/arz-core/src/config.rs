@@ -361,17 +361,21 @@ impl File {
             .map(|(audience, text)| {
                 if !audiences.contains(&audience) {
                     return Err(Invalid(format!(
-                        "instructions.{} is not one of the audiences: {}",
+                        "instructions.{:?} is not one of the audiences: {}",
                         crate::clean(&audience),
                         audiences.join(", ")
                     )));
                 }
-                if text.trim().is_empty() || text.chars().count() > MAX_INSTRUCTIONS_CHARS {
+                // A CRLF checkout keeps \r inside a multi-line string; the prompt must not
+                // depend on it.
+                let text = text.replace("\r\n", "\n");
+                let text = text.trim();
+                if text.is_empty() || text.chars().count() > MAX_INSTRUCTIONS_CHARS {
                     return Err(Invalid(format!(
                         "instructions.{audience} must hold 1 to {MAX_INSTRUCTIONS_CHARS} characters"
                     )));
                 }
-                Ok((audience, crate::clean(text.trim())))
+                Ok((audience, crate::clean(text)))
             })
             .collect::<Result<BTreeMap<_, _>, Invalid>>()?;
         let components = if self.components.is_empty() {
@@ -799,11 +803,24 @@ anchor = "build"
             Some("Plain sentences for app developers.\nSay what the app must do.")
         );
         assert_eq!(read.instructions.get("engineering"), None);
+        let crlf = Config::parse(
+            "version = 1\r\n[instructions]\r\nengineering = \"\"\"\r\nOne.\r\nTwo.\r\n\"\"\"\r\n",
+        )
+        .unwrap();
+        assert_eq!(
+            crlf.instructions.get("engineering").map(String::as_str),
+            Some("One.\nTwo.")
+        );
         let long = "x".repeat(super::MAX_INSTRUCTIONS_CHARS + 1);
         for (text, expected) in [
             (
                 "version = 1\n[instructions]\nstakeholders = \"x\"\n".to_owned(),
-                "instructions.stakeholders is not one of the audiences: engineering",
+                "instructions.\"stakeholders\" is not one of the audiences: engineering",
+            ),
+            (
+                "version = 1\n[instructions]\n\"x\\n::error title=arz::forged\" = \"y\"\n"
+                    .to_owned(),
+                "instructions.\"x\\n::error title=arz::forged\" is not one of",
             ),
             (
                 "version = 1\n[instructions]\nengineering = \"  \"\n".to_owned(),

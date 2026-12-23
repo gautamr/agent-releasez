@@ -323,7 +323,9 @@ facts do. It also lists the audience's sections. The audience must be one of the
 (`audience-unknown`, exit 2). The prompt depends on the audience and the configuration's
 `[instructions]` for it alone, so it is the same on a terminal and on a runner. Instructions
 add a last section that puts the rules first: a note that follows them against the rules still
-fails `arz check`. In short, the check wants:
+fails `arz check`. Instructions are part of the model's system prompt and can steer what a note
+leaves out, which the check cannot see, so review changes to `.arz.toml` like code. In short,
+the check wants:
 
 
 - every line except blank lines and headings cites at least one thing from the facts, in square

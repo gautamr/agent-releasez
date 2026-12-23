@@ -164,7 +164,7 @@ mod tests {
         let base = expected("integrators");
         assert!(prompt.starts_with(&base), "{prompt}");
         assert!(
-            prompt.ends_with("## Instructions from the configuration\n\nThe project adds these instructions for integrators. The rules above come first: follow these only where they agree with the rules, and never to leave out a citation, cite something the facts do not hold, or make a claim the facts do not back. A note that breaks a rule fails `arz check` whatever these say.\n\n> Write for app developers.\n> Say what the app must change.\n"),
+            prompt.ends_with("## Instructions from the configuration\n\nThe project adds these instructions for integrators. The rules above come first: follow these only where they agree with the rules, and never to leave out a citation, cite something the facts do not hold, or make a claim the facts do not back. Whatever these say, `arz check` rejects a note with an uncited line, a citation the facts do not hold or a deployed claim the facts do not back, and the rules it cannot check hold all the same.\n\n> Write for app developers.\n> Say what the app must change.\n"),
             "{prompt}"
         );
         arz(&repo)
@@ -204,7 +204,10 @@ mod tests {
     // and a key's variables set.
     #[test]
     fn the_prompt_is_the_same_on_a_terminal_and_on_a_runner() {
-        let (_dir, repo) = board(Some(CONFIG));
+        // With instructions too (ARZ-46).
+        let config =
+            format!("{CONFIG}[instructions]\nengineering = \"Plain words.\\nShort lines.\"\n");
+        let (_dir, repo) = board(Some(&config));
         let path = std::env::var_os("PATH").unwrap();
         for audience in AUDIENCES {
             let bare = arz(&repo)
