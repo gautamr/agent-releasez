@@ -549,13 +549,14 @@ fn openapi_files(component: &str, value: Option<OneOrMany>) -> Result<Vec<String
 }
 
 /// `version_rule` and `initial_version` of a component (SPEC §3.1): the rule is `semver` or
-/// `contract`, the contract rule needs an `OpenAPI` file to read, and the initial version is a
+/// `contract`, the contract rule needs an `OpenAPI` file or a contract changes file to read, and
+/// the initial version is a
 /// plain MAJOR.MINOR.PATCH.
 fn version_keys(
     component: &str,
     rule: Option<&str>,
     initial: Option<&str>,
-    has_openapi: bool,
+    has_contract: bool,
 ) -> Result<(VersionRule, Version), Invalid> {
     let key = |name: &str| format!("components.{component}.{name}");
     let rule = match rule {
@@ -568,7 +569,7 @@ fn version_keys(
             ))
         })?,
     };
-    if rule == VersionRule::Contract && !has_openapi {
+    if rule == VersionRule::Contract && !has_contract {
         return Err(Invalid(format!(
             "{} is \"contract\", which decides from the contract changes, so {} or {} must name a file",
             key("version_rule"),

@@ -224,10 +224,17 @@ fn nothing_to_release(setup: &Setup, latest: &str, contract: &Kind<ContractItem>
                 setup.name
             )
         }
-        VersionRule::Contract => format!(
-            "no API contract change of component {} since {latest}, whatever the commits say",
-            setup.name
-        ),
+        VersionRule::Contract => match &setup.component.contract_changes {
+            // The changes file counts only when the range changed it (ARZ-45).
+            Some(file) => format!(
+                "no API contract change of component {} since {latest}: the range did not change {file}, or it lists no change, whatever the commits say; commit the regenerated file if the contract changed",
+                setup.name
+            ),
+            None => format!(
+                "no API contract change of component {} since {latest}, whatever the commits say",
+                setup.name
+            ),
+        },
     };
     Problem::error(
         Code::NoRelease,

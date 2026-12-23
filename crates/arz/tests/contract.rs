@@ -171,7 +171,7 @@ mod tests {
         };
         write(
             ".arz.toml",
-            "version = 1\naudiences = [\"engineering\", \"integrators\"]\n[components.api]\ncontract_changes = \"api/contract-changes.json\"\n",
+            "version = 1\naudiences = [\"engineering\", \"integrators\"]\n[components.api]\ncontract_changes = \"api/contract-changes.json\"\ntags = \"v*\"\nversion_rule = \"contract\"\n",
         );
         write("src/routes.ts", "old\n");
         commit("chore: start");
@@ -268,7 +268,7 @@ mod tests {
     // config-invalid (exit 2) and names the item or the file.
     #[test]
     fn a_wrong_or_missing_changes_file_is_config_invalid() {
-        let (_dir, repo) = changes_file_repo();
+        let (dir, repo) = changes_file_repo();
         let output = arz(&repo, "v1.2.0", "v1.3.0").output().unwrap();
         assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
         let message = stderr(&output);
@@ -277,12 +277,54 @@ mod tests {
             message.contains("changes[0] (\"x\"): impact breaking does not agree with level info"),
             "{message}"
         );
+        // A usage problem comes before a missing tool (SPEC §7.1): the file is checked with git
+        // before git-cliff is looked for.
+        let bin = bin_with(dir.path(), &["git"]);
+        let output = arz(&repo, "v1.2.0", "v1.3.0")
+            .env("PATH", &bin)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("changes[0]"),
+            "{}",
+            stderr(&output)
+        );
         let output = arz(&repo, "v1.0.0~1", "v1.0.0").output().unwrap();
         assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
         assert!(
             stderr(&output).contains(
                 "contract_changes names api/contract-changes.json, which is not a file at"
             ),
+            "{}",
+            stderr(&output)
+        );
+    }
+
+    // ARZ-45 (its review): arz version's contract rule reads the changes file: a breaking change
+    // since the last release is a major bump, and a range that leaves the file alone has nothing
+    // to release, with a message that names the file.
+    #[test]
+    fn arz_version_reads_the_changes_file() {
+        let (_dir, repo) = changes_file_repo();
+        let version = |to: &str| {
+            let mut command: Command = cargo_bin_cmd!("arz");
+            command
+                .current_dir(&repo)
+                .args(["version", "--component", "api", "--to-ref", to])
+                .output()
+                .unwrap()
+        };
+        git(&repo, &["tag", "-d", "v1.1.0", "v1.2.0", "v1.3.0"]);
+        let record = commit(&repo, "docs(api): record the contract changes");
+        let output = version(&record);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "2.0.0\n");
+        git(&repo, &["tag", "v1.1.0", &record]);
+        let output = version(&commit(&repo, "docs: touch the readme"));
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("the range did not change api/contract-changes.json"),
             "{}",
             stderr(&output)
         );

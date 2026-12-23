@@ -233,7 +233,7 @@ takes 0.x to 1.0 by itself.
 | Rule | Reads | major | minor | patch | none |
 | --- | --- | --- | --- | --- | --- |
 | `semver` (default) | the component's commits | a breaking commit (`!` or a `BREAKING CHANGE` footer) | a `feat` commit | any other commit | no commit |
-| `contract` | the contract changes (§4.1) | a breaking change: oasdiff's `ERR` or `WARN`, or `spec-removed` | – | a compatible change: oasdiff's `INFO`, or `spec-added` | no contract change, whatever the commits say, and no `OpenAPI` file at either end |
+| `contract` | the contract changes (§4.1), from oasdiff or a committed `contract_changes` file | a breaking change: oasdiff's `ERR` or `WARN`, `spec-removed`, or a file change marked `breaking` | – | a compatible change: oasdiff's `INFO`, `spec-added`, or a file change marked `compatible` | no contract change, whatever the commits say, and no `OpenAPI` file at either end or a changes file the range left alone |
 
 **Nothing to release.** When the bump is none, nothing is printed in text format (standard
 output is empty; `json` and `github` print the result without `version`) and the exit code is 1,
@@ -387,7 +387,7 @@ breaking contract change and an added migration are always action required. Thei
 `contract` and `migrations`, are reserved, and two hints of a component never share a name
 (`config-invalid`). Their action text is fixed by arz: "Update the API clients for the breaking
 contract changes before this release reaches them." (paths: the `openapi` files whose spec has a
-breaking change; commits: those of the breaking changes) and "Apply the added migrations when this release is deployed." (paths and
+breaking change, or the `contract_changes` file; commits: those of the breaking changes) and "Apply the added migrations when this release is deployed." (paths and
 commits: those of the migrations). Both speak to every audience of the component. Hint text comes
 from the configuration, which the owner controls, and is cleaned like repository text (§4.2);
 commit text never becomes an action. A hint no commit touches gives no item.
@@ -470,7 +470,7 @@ deploy workflow that tags in a job that starts only after the deploy job succeed
 | Tasks | task ids in the commit messages of the component's commits, then the board (below) | title, status and the task's Final Summary section, whenever it has one (a handover writes it before Done) |
 | Decisions | decision files added between the base and the to-commit whose ids the board did not hold at the base, so a renamed decision file is not a new decision; for a board in another repository, the decisions the component's commit messages name (below) | |
 | Migrations | files added between the base and the to-commit under a configured migrations folder | |
-| Contract | oasdiff between the OpenAPI files at the two refs | each change marked breaking or compatible (`Impact`) |
+| Contract | oasdiff between the OpenAPI files at the two refs, or a committed contract changes file (ARZ-45) | each change marked breaking or compatible (`Impact`) |
 | Consumers | path hints and contract changes (§3.2) | what a consumer must do |
 
 The OpenAPI files and a board in this repository are read from the commits of the range
@@ -577,18 +577,24 @@ For each such file arz runs `oasdiff changelog --format json
 A component with `contract_changes` (ARZ-45) reads its contract changes from that file instead,
 and oasdiff is neither looked for nor run:
 
-- The file is read from git at the to-commit, never from the working tree, and recorded in the
-  facts as `contract_changes` (its path and blob id).
+- The file is read from git at the to-commit, never from the working tree, and checked with the
+  other usage problems, before any tool is looked for (§7.1); it is recorded in the facts as
+  `contract_changes` (its path and blob id). A range whose to-commit predates the file is
+  `config-invalid` too, where `openapi` would say `no-openapi-file`.
 - Its changes count only when a commit of the range changed the file; a range that leaves it
-  alone has no contract changes, so the changes of an earlier release are never repeated. The
-  file says what the release ending at the commit that last changed it changed; keeping it true
-  is the project's job.
-- Shape: `{"changes": [{"id", "impact", "level", "operation", "text", "spec", "paths"}]}`. `impact`
-  is `breaking` or `compatible` and must agree with `level` (`error` or `warning` for
-  breaking, `info` for compatible), `operation` is a string or null, `id`, `text` and `spec`
-  are not empty, and `paths`, optional, lists repository-relative files. Unknown keys are refused.
-  The file is repository content: its text is cleaned like oasdiff's, and a file of another shape
-  is `config-invalid` (exit 2), naming the item by index and id without repeating its values.
+  alone has no contract changes, so the changes of an earlier release are never repeated. Only
+  the file at the to-commit is read, so it must list every change since the last release, not
+  only those of its latest rewrite; keeping it true is the project's job, and its author is
+  trusted for each change's impact and the files it names.
+- Shape: `{"changes": [{"id", "impact", "level", "operation", "text", "spec", "paths"}]}`, at most
+  1 MiB and 1000 changes. `id` and `spec` are 1 to 100 letters, digits, `.`, `_` or `-`;
+  `impact` is `breaking` or `compatible` and must agree with `level` (`error` or `warning` for
+  breaking, `info` for compatible); `operation` is null or one line of at most 200 characters;
+  `text` is one line of at most 1000; `paths`, optional, lists repository-relative files inside
+  the component's path. Unknown keys are refused (of a repeated key, the last counts). The file is
+  repository content: its text is cleaned like oasdiff's, and a file of another shape is
+  `config-invalid` (exit 2), naming the item by index (and its id when well formed) and the rule
+  it breaks in arz's own words, never repeating a value from the file.
 - Each change cites the commits of the range that changed a file in its `paths`, or that changed
   the changes file when it names none; `arz check` then treats it as oasdiff's. A breaking change
   puts the changes file on the implicit `contract` hint.
@@ -659,7 +665,7 @@ Items, by kind:
 | tasks | `id`, `title`, `status`, `final_summary` (the task's Final Summary section, or null when it has none), `commits` (the ids of the range's commits of the component whose messages name it), `on_board` (bool; `false` for an id found in a message but not on the board, whose title, status and final summary are then null) |
 | decisions | `id`, `title`, `status`, `commit` (the commit that added it, or null, §4.1) |
 | migrations | `path`, `commit` (or null, §4.1) |
-| contract | `id` (the oasdiff rule id, or `spec-added` or `spec-removed`, §4.1), `impact` (`breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`), `level` (`error`, `warning` or `info`, as oasdiff reports it), `operation` (for example `GET /v1/items`, or null), `text`, `commits` (commits in the range that changed a file the change was found in, §4.1), `spec` (the file stem of the `openapi` file it came from; absent in facts written before ARZ-28) |
+| contract | `id` (the oasdiff rule id, `spec-added` or `spec-removed`, or the id a contract changes file gives, §4.1), `impact` (`breaking` for oasdiff's `ERR` and `WARN`, `compatible` for `INFO`), `level` (`error`, `warning` or `info`, as oasdiff reports it), `operation` (for example `GET /v1/items`, or null), `text`, `commits` (commits in the range that changed a file the change was found in, §4.1), `spec` (the file stem of the `openapi` file it came from, or the spec a contract changes file names; absent in facts written before ARZ-28) |
 | consumers | `hint` (name; `contract` and `migrations` for the implicit hints), `action`, `audiences`, `paths`, `commits` |
 
 Determinism rules:

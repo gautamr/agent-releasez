@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::ObjectId;
-use crate::component::{CommitSet, is_relative_path};
+use crate::component::{CommitSet, PathPrefix, RepoPath, is_relative_path};
 use crate::facts::{ContractItem, Level};
 use crate::git_output::Unreadable;
 use crate::text::clean;
@@ -106,35 +106,64 @@ fn change(raw: RawChange) -> Result<Change, Unreadable> {
     })
 }
 
-/// One change of a committed contract changes file (SPEC §4.1, ARZ-45).
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct FileChange {
-    id: String,
-    impact: Impact,
-    level: Level,
-    operation: Option<String>,
-    text: String,
-    spec: String,
-    #[serde(default)]
-    paths: Vec<String>,
+/// The largest contract changes file arz reads, in bytes (ARZ-45).
+pub const MAX_CHANGES_FILE_BYTES: usize = 1 << 20;
+
+/// The most changes a contract changes file may hold (ARZ-45).
+pub const MAX_FILE_CHANGES: usize = 1000;
+
+/// The keys of a change in a contract changes file.
+const FILE_CHANGE_KEYS: [&str; 7] = [
+    "id",
+    "impact",
+    "level",
+    "operation",
+    "text",
+    "spec",
+    "paths",
+];
+
+/// One change of a committed contract changes file, checked, before the commits that made it
+/// are known (SPEC §4.1, ARZ-45).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChange {
+    /// The rule id.
+    pub id: String,
+    /// Breaking or compatible, agreeing with `level`.
+    pub impact: Impact,
+    /// The level.
+    pub level: Level,
+    /// The operation, for example `GET /v1/items`, or `None`.
+    pub operation: Option<String>,
+    /// One line of text.
+    pub text: String,
+    /// The spec name.
+    pub spec: String,
+    /// The files whose commits the change cites; empty for the changes file itself.
+    pub paths: BTreeSet<String>,
 }
 
-/// Reads a committed contract changes file, `{"changes": [...]}`, at `file`: each change has an
-/// `id`, an `impact` that agrees with its `level` as for oasdiff, an `operation` (or null), a
-/// `text`, a `spec` and optional `paths` (repository-relative files). Each item cites the
-/// commits of `changed` that changed a file it names, or `file` itself when it names none. The
-/// file is repository content: unknown keys are refused, text is cleaned, and an error names the
-/// item by index and id without repeating other values.
+/// Reads a committed contract changes file, `{"changes": [...]}`: each change has an `id` and a
+/// `spec` (letters, digits, `.`, `_` and `-`, at most 100), an `impact` (`breaking` or
+/// `compatible`) that agrees with its `level` (`error`, `warning` or `info`) as for oasdiff, an
+/// `operation` (null, or one line of at most 200 characters), a `text` (one line of at most 1000
+/// characters) and optional `paths`, repository-relative files inside `within`. The file is
+/// repository content: an error names the item by index (and its id when that is well formed) and
+/// the rule it breaks, in arz's own words, never repeating a value from the file.
 ///
 /// # Errors
 ///
-/// The bytes are not that shape; the message names the item.
-pub fn file_items(
+/// The bytes are larger than [`MAX_CHANGES_FILE_BYTES`], are not that shape, or hold more than
+/// [`MAX_FILE_CHANGES`] changes.
+pub fn parse_changes_file(
     bytes: &[u8],
-    file: &str,
-    changed: &CommitSet,
-) -> Result<Vec<ContractItem>, Unreadable> {
+    within: &PathPrefix,
+) -> Result<Vec<FileChange>, Unreadable> {
+    if bytes.len() > MAX_CHANGES_FILE_BYTES {
+        return Err(Unreadable(format!(
+            "it is larger than {MAX_CHANGES_FILE_BYTES} bytes"
+        )));
+    }
     let document: serde_json::Value = serde_json::from_slice(bytes).map_err(|error| {
         Unreadable(format!(
             "it is not JSON (line {}, column {})",
@@ -150,79 +179,165 @@ pub fn file_items(
         .ok_or_else(|| {
             Unreadable("it must be an object with one key, \"changes\", a list".to_owned())
         })?;
+    if listed.len() > MAX_FILE_CHANGES {
+        return Err(Unreadable(format!(
+            "it holds more than {MAX_FILE_CHANGES} changes"
+        )));
+    }
     listed
         .iter()
         .enumerate()
-        .map(|(at, value)| {
-            let named = value
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .map_or_else(String::new, |id| format!(" ({:?})", clean(id)));
-            let problem = |what: String| Unreadable(format!("changes[{at}]{named}: {what}"));
-            let change: FileChange = serde_json::from_value(value.clone())
-                .map_err(|error| problem(shape_error(&error.to_string())))?;
-            if [&change.id, &change.text, &change.spec]
-                .iter()
-                .any(|text| text.trim().is_empty())
-            {
-                return Err(problem("id, text and spec must not be empty".to_owned()));
-            }
-            if change.impact != impact(change.level) {
-                return Err(problem(format!(
-                    "impact {} does not agree with level {}: error and warning are breaking, info is compatible",
-                    impact_name(change.impact),
-                    level_name(change.level)
-                )));
-            }
-            if let Some(bad) = change.paths.iter().find(|path| !is_relative_path(path)) {
-                return Err(problem(format!(
-                    "paths: {:?} must be relative to the repository root, use /, and not leave it",
-                    clean(bad)
-                )));
-            }
-            let files: BTreeSet<String> = if change.paths.is_empty() {
-                BTreeSet::from([file.to_owned()])
-            } else {
-                change.paths.into_iter().collect()
-            };
-            Ok(ContractItem {
-                id: clean(&change.id),
-                impact: change.impact,
-                level: change.level,
-                operation: change
-                    .operation
-                    .filter(|operation| !operation.trim().is_empty())
-                    .map(|operation| clean(operation.trim())),
-                text: clean(&change.text),
-                commits: commits_changing(changed, &files),
-                spec: Some(clean(&change.spec)),
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(in_order)
+        .map(|(at, value)| file_change(at, value, within))
+        .collect()
 }
 
-/// serde's message without the value it quotes, which is repository content.
-fn shape_error(message: &str) -> String {
-    let message = message.split(" at line ").next().unwrap_or(message);
-    let after_expected = |what: &str| {
-        message.split_once(", expected").map_or_else(
-            || what.to_owned(),
-            |(_, expected)| format!("{what}; expected{expected}"),
-        )
-    };
-    if message.starts_with("invalid type") || message.starts_with("invalid value") {
-        message
-            .split_once(':')
-            .map_or(message, |(kind, _)| kind)
-            .to_owned()
-    } else if message.starts_with("unknown variant") {
-        after_expected("an unknown value")
-    } else if message.starts_with("unknown field") {
-        after_expected("an unknown key")
-    } else {
-        message.to_owned()
+/// One change of the file, checked.
+fn file_change(
+    at: usize,
+    value: &serde_json::Value,
+    within: &PathPrefix,
+) -> Result<FileChange, Unreadable> {
+    let id = value.get("id").and_then(serde_json::Value::as_str);
+    let named = id
+        .filter(|id| is_name(id))
+        .map_or_else(String::new, |id| format!(" ({id:?})"));
+    let problem = |what: &str| Unreadable(format!("changes[{at}]{named}: {what}"));
+    let object = value
+        .as_object()
+        .ok_or_else(|| problem("each change must be an object"))?;
+    if object
+        .keys()
+        .any(|key| !FILE_CHANGE_KEYS.contains(&key.as_str()))
+    {
+        return Err(problem(&format!(
+            "an unknown key; the keys are {}",
+            FILE_CHANGE_KEYS.join(", ")
+        )));
     }
+    let text_of = |key: &str| -> Result<&str, Unreadable> {
+        match object.get(key) {
+            None => Err(problem(&format!("{key} is missing"))),
+            Some(field) => field
+                .as_str()
+                .ok_or_else(|| problem(&format!("{key} must be a string"))),
+        }
+    };
+    let id = text_of("id")?;
+    let spec = text_of("spec")?;
+    if !is_name(id) || !is_name(spec) {
+        return Err(problem(
+            "id and spec must be 1 to 100 letters, digits, '.', '_' or '-'",
+        ));
+    }
+    let impact = match text_of("impact")? {
+        "breaking" => Impact::Breaking,
+        "compatible" => Impact::Compatible,
+        _ => return Err(problem("impact must be breaking or compatible")),
+    };
+    let level = match text_of("level")? {
+        "error" => Level::Error,
+        "warning" => Level::Warning,
+        "info" => Level::Info,
+        _ => return Err(problem("level must be error, warning or info")),
+    };
+    if impact != self::impact(level) {
+        return Err(problem(&format!(
+            "impact {} does not agree with level {}: error and warning are breaking, info is compatible",
+            impact_name(impact),
+            level_name(level)
+        )));
+    }
+    let text = text_of("text")?;
+    if !is_line(text, 1000) {
+        return Err(problem("text must be one line of 1 to 1000 characters"));
+    }
+    let operation = match object.get("operation") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(operation)) if is_line(operation, 200) => {
+            Some(clean(operation.trim()))
+        }
+        Some(_) => {
+            return Err(problem(
+                "operation must be null or one line of 1 to 200 characters",
+            ));
+        }
+    };
+    let paths = match object.get("paths") {
+        None => BTreeSet::new(),
+        Some(serde_json::Value::Array(paths)) => paths
+            .iter()
+            .enumerate()
+            .map(|(index, path)| {
+                path.as_str()
+                    .filter(|path| {
+                        is_relative_path(path)
+                            && within.takes(&BTreeSet::from([RepoPath::new(
+                                path.as_bytes().to_vec(),
+                            )]))
+                    })
+                    .map(str::to_owned)
+                    .ok_or_else(|| {
+                        problem(&format!(
+                            "paths[{index}] must be a repository-relative file inside the component's path"
+                        ))
+                    })
+            })
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err(problem("paths must be a list of files")),
+    };
+    Ok(FileChange {
+        id: id.to_owned(),
+        impact,
+        level,
+        operation,
+        text: clean(text),
+        spec: spec.to_owned(),
+        paths,
+    })
+}
+
+/// A name in a contract changes file: 1 to 100 letters, digits, `.`, `_` or `-`.
+fn is_name(text: &str) -> bool {
+    (1..=100).contains(&text.len())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// One line of at most `max` characters, with no control character, that is not blank.
+fn is_line(text: &str, max: usize) -> bool {
+    !text.trim().is_empty() && text.chars().count() <= max && !text.chars().any(char::is_control)
+}
+
+/// The contract items of a contract changes file at `file`: each change cites the commits of
+/// `changed` that changed a file in its `paths`, or `file` itself when it names none.
+#[must_use]
+pub fn cite_file_changes(
+    listed: Vec<FileChange>,
+    file: &str,
+    changed: &CommitSet,
+) -> Vec<ContractItem> {
+    in_order(
+        listed
+            .into_iter()
+            .map(|change| {
+                let files = if change.paths.is_empty() {
+                    BTreeSet::from([file.to_owned()])
+                } else {
+                    change.paths
+                };
+                ContractItem {
+                    id: change.id,
+                    impact: change.impact,
+                    level: change.level,
+                    operation: change.operation,
+                    text: change.text,
+                    commits: commits_changing(changed, &files),
+                    spec: Some(change.spec),
+                }
+            })
+            .collect(),
+    )
 }
 
 const fn impact_name(impact: Impact) -> &'static str {
@@ -440,11 +555,12 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{
-        Change, FailedEnd, Impact, OneEnd, SPEC_ADDED, SPEC_REMOVED, changes, failed_end,
-        file_items, impact, in_order, is_pinned_oasdiff, items, one_end_item, spec_name,
+        Change, FailedEnd, Impact, MAX_CHANGES_FILE_BYTES, MAX_FILE_CHANGES, OneEnd, SPEC_ADDED,
+        SPEC_REMOVED, changes, cite_file_changes, failed_end, impact, in_order, is_pinned_oasdiff,
+        items, one_end_item, parse_changes_file, spec_name,
     };
     use crate::ObjectId;
-    use crate::component::{CommitSet, RepoPath};
+    use crate::component::{CommitSet, PathPrefix, RepoPath};
     use crate::facts::Level;
     use crate::laws;
 
@@ -471,26 +587,26 @@ mod tests {
         ]);
         let bytes = br#"{"changes": [
           {"id": "endpoint-added", "impact": "compatible", "level": "info", "operation": "POST /v1/items", "text": "endpoint added", "spec": "public"},
-          {"id": "api-path-removed", "impact": "breaking", "level": "error", "operation": null, "text": "removed\u001b[2J", "spec": "public", "paths": ["src/routes.ts"]}
+          {"id": "api-path-removed", "impact": "breaking", "level": "error", "operation": null, "text": "removed\u202ex", "spec": "public", "paths": ["src/routes.ts"]}
         ]}"#;
-        let read = file_items(bytes, "api/changes.json", &changed).unwrap();
+        let parsed = parse_changes_file(bytes, &PathPrefix::whole_repository()).unwrap();
+        let read = cite_file_changes(parsed, "api/changes.json", &changed);
         assert_eq!(read.len(), 2);
         assert_eq!(read[0].operation, None);
         assert_eq!(read[0].id, "api-path-removed");
         assert_eq!(read[0].impact, Impact::Breaking);
-        assert_eq!(read[0].text, "removed\u{FFFD}[2J");
+        assert_eq!(read[0].text, "removed\u{FFFD}x");
         assert_eq!(read[0].commits, [id(B)]);
         assert_eq!(read[0].spec.as_deref(), Some("public"));
         assert_eq!(read[1].operation.as_deref(), Some("POST /v1/items"));
         assert_eq!(read[1].commits, [id(A)]);
-        assert_eq!(
-            file_items(br#"{"changes": []}"#, "c.json", &changed).unwrap(),
-            []
-        );
+        let empty = parse_changes_file(br#"{"changes": []}"#, &PathPrefix::whole_repository());
+        assert_eq!(empty.unwrap(), []);
     }
 
-    // ARZ-45 AC #1: a file that breaks the shape is refused, naming the item and never
-    // repeating its values.
+    // ARZ-45 AC #1 and its reviews: a file that breaks the shape is refused, naming the item in
+    // arz's own words; no value from the file reaches the message, even one built to look like
+    // serde's.
     #[test]
     fn a_changes_file_that_breaks_the_shape_names_the_item() {
         let item = |fields: &str| {
@@ -498,40 +614,82 @@ mod tests {
                 r#"{{"changes": [{{"id": "x", "impact": "breaking", "level": "error", "operation": null, "text": "t", "spec": "s"}}, {{{fields}}}]}}"#
             )
         };
-        let full = r#""id": "y-secret", "impact": "breaking", "level": "error", "operation": null, "text": "t", "spec": "s""#;
+        let full = r#""id": "y-1", "impact": "breaking", "level": "error", "operation": null, "text": "t", "spec": "s""#;
+        let escape = "\\u001b]8;;leak-me\\u0007\\n::error::leak-me";
+        let api = PathPrefix::parse("api").unwrap();
         for (bytes, expected) in [
             ("not json".to_owned(), "not JSON"),
             (r#"{"changes": [], "more": 1}"#.to_owned(), "one key"),
             ("[]".to_owned(), "one key"),
             (
-                item(&format!(r#"{full}, "extra": "leak-me""#)),
-                r#"changes[1] ("y-secret"): an unknown key"#,
+                item(&format!(r#"{full}, "extra, expected {escape}": 1"#)),
+                r#"changes[1] ("y-1"): an unknown key; the keys are id,"#,
             ),
             (
-                item(&full.replace(r#""breaking""#, r#""leak-me""#)),
-                r#"changes[1] ("y-secret"): an unknown value"#,
+                item(&full.replace(r#""breaking""#, &format!(r#""x, expected {escape}""#))),
+                r#"changes[1] ("y-1"): impact must be breaking or compatible"#,
             ),
             (
                 item(&full.replace(r#""error""#, r#""info""#)),
                 "impact breaking does not agree with level info",
             ),
-            (item(&full.replace(r#""t""#, r#"" ""#)), "must not be empty"),
+            (
+                item(&full.replace(r#""t""#, r#"" ""#)),
+                "text must be one line",
+            ),
+            (
+                item(&full.replace(r#""t""#, &format!(r#""{escape}""#))),
+                "text must be one line",
+            ),
+            (
+                item(&full.replace(r#""y-1""#, &format!(r#""{escape}""#))),
+                "changes[1]: id and spec must be",
+            ),
             (
                 item(&full.replace(r#""spec": "s""#, r#""spec": 7"#)),
-                r#"changes[1] ("y-secret"): invalid type"#,
+                r#"changes[1] ("y-1"): spec must be a string"#,
             ),
             (
-                item(&format!(r#"{full}, "paths": ["/etc/x"]"#)),
-                "must be relative",
+                item(&full.replace("null", &format!(r#""{escape}""#))),
+                "operation must be null or one line",
             ),
-            (item(r#""impact": "breaking""#), "changes[1]: missing field"),
+            (
+                item(&format!(r#"{full}, "paths": ["/etc/leak-me"]"#)),
+                "paths[0] must be a repository-relative file",
+            ),
+            (
+                item(&format!(r#"{full}, "paths": ["web/leak-me.ts"]"#)),
+                "inside the component's path",
+            ),
+            (
+                item(r#""id": "z", "impact": "breaking""#),
+                r#"changes[1] ("z"): spec is missing"#,
+            ),
         ] {
-            let error = file_items(bytes.as_bytes(), "c.json", &CommitSet::new())
-                .unwrap_err()
-                .0;
+            let error = parse_changes_file(bytes.as_bytes(), &api).unwrap_err().0;
             assert!(error.contains(expected), "{expected} in {error}");
-            assert!(!error.contains("leak-me"), "{error}");
+            assert!(
+                !error.contains("leak-me") && !error.contains('\u{1b}'),
+                "{error}"
+            );
         }
+        let many = format!(
+            r#"{{"changes": [{}]}}"#,
+            vec!["{}"; MAX_FILE_CHANGES + 1].join(",")
+        );
+        assert!(
+            parse_changes_file(many.as_bytes(), &api)
+                .unwrap_err()
+                .0
+                .contains("more than")
+        );
+        let large = vec![b' '; MAX_CHANGES_FILE_BYTES + 1];
+        assert!(
+            parse_changes_file(&large, &api)
+                .unwrap_err()
+                .0
+                .contains("larger than")
+        );
     }
 
     #[test]
