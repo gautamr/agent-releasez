@@ -47,13 +47,20 @@ pub(crate) struct TagArgs {
     pub(crate) output: OutputArgs,
 }
 
-/// Creates the tag and, with `--push`, pushes it; returns its name.
+/// What `arz tag` did: the tag it created, and the problem of a push that failed after it.
+pub(crate) struct Tagged {
+    pub(crate) name: String,
+    pub(crate) problems: Vec<Problem>,
+}
+
+/// Creates the tag and, with `--push`, pushes it.
 ///
 /// # Errors
 ///
-/// A usage problem (an environment, build number, confirmation or commit that is not valid), a
-/// refusal (no confirmation, or a tag that exists), or git failing to tag or push.
-pub(crate) fn run(args: &TagArgs, env: &EnvSnapshot) -> Result<String, Problem> {
+/// A usage problem (an environment, build number, confirmation, remote or commit that is not
+/// valid), a refusal (no confirmation, or a tag that exists), or git failing to tag. A failed
+/// push is not an error here: the tag exists, so it is returned with the push's problem.
+pub(crate) fn run(args: &TagArgs, env: &EnvSnapshot) -> Result<Tagged, Problem> {
     let setup = Setup::open(env, args.config.as_deref(), args.component.as_deref())?;
     let environment = &args.environment;
     let anchor = setup
@@ -88,6 +95,22 @@ pub(crate) fn run(args: &TagArgs, env: &EnvSnapshot) -> Result<String, Problem> 
         }
         Err(NotConfirmed::Missing) => Err(()),
     };
+    // A remote that is not configured is a usage problem, found before anything is created.
+    // A value that is not a name (a URL, which may carry a credential) is never echoed.
+    if args.push && !is_remote_name(&args.remote) {
+        return Err(flag_invalid(
+            "--remote takes the name of a remote of this repository, not a URL or an option; git remote -v lists them"
+                .to_owned(),
+        ));
+    }
+    if args.push && !setup.git.remote_exists(&args.remote)? {
+        return Err(flag_invalid(format!(
+            "--remote {} is not a remote of this repository; give the name of one (git remote -v lists them)",
+            args.remote
+        )));
+    }
+    // The time is read before the verdicts, so a clock or --debug-at problem outranks them.
+    let stamp = stamp(args)?;
     let commit = setup.git.resolve_commit(&args.commit)?.ok_or_else(|| {
         Problem::error(
             Code::RefNotFound,
@@ -103,7 +126,6 @@ pub(crate) fn run(args: &TagArgs, env: &EnvSnapshot) -> Result<String, Problem> 
             "the deploy is not confirmed, so no tag is created: pass --confirmed-by with who or what confirmed it (in a deploy workflow, the run's URL), from a step that runs only after the deploy succeeded",
         )
     })?;
-    let stamp = stamp(args)?;
     let name = deploy::tag_name(&setup.name, environment, &stamp);
     if setup.git.tag_exists(&name)? {
         return Err(Problem::error(
@@ -115,10 +137,26 @@ pub(crate) fn run(args: &TagArgs, env: &EnvSnapshot) -> Result<String, Problem> 
     }
     let message = deploy::message(&setup.name, environment, &confirmation, build.as_ref());
     setup.git.create_tag(&name, &commit, &message)?;
-    if args.push {
-        setup.git.push_tag(&args.remote, &name)?;
-    }
-    Ok(name)
+    let problems = if args.push {
+        setup
+            .git
+            .push_tag(&args.remote, &name)
+            .err()
+            .into_iter()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(Tagged { name, problems })
+}
+
+/// A remote name as git configures it, never an option or a URL with a credential in it.
+fn is_remote_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(['-', '.'])
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
 fn flag_invalid(message: String) -> Problem {

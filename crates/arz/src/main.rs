@@ -134,12 +134,12 @@ fn dispatch(cli: Cli) -> ExitCode {
         }),
         Command::Schema => schema(),
         Command::Tag(args) => run("tag", &args.output.clone(), |env| {
-            tag::run(&args, env).map(|name| Done {
+            tag::run(&args, env).map(|tagged| Done {
                 written: Vec::new(),
                 kinds: None,
                 release: None,
-                tag: Some(name),
-                problems: Vec::new(),
+                tag: Some(tagged.name),
+                problems: tagged.problems,
             })
         }),
         Command::Prompt(args) => print_prompt(&args),

@@ -514,7 +514,7 @@ fn deploy_ends(
     refuse_endpoint(setup, environment)?;
     let build = args.build.as_deref().map(parse_build).transpose()?;
     let prefix = deploy::tag_prefix(&setup.name, environment);
-    let (tags, mut warnings) = deploy_tags(git, &setup.name, environment, &prefix)?;
+    let (tags, warnings) = deploy_tags(git, &setup.name, environment, &prefix)?;
     let Some(newest) = tags.last() else {
         return Err(no_deploy_tag(git, &prefix)?);
     };
@@ -538,7 +538,7 @@ fn deploy_ends(
     }
     let to_index = match &build {
         None => tags.len().saturating_sub(1),
-        Some(wanted) => index_of_build(&tags, wanted, &prefix, &mut warnings)?,
+        Some(wanted) => index_of_build(&tags, wanted, &prefix)?,
     };
     let to_tag = tags
         .get(to_index)
@@ -631,26 +631,16 @@ fn no_deploy_tag(git: &Git, prefix: &str) -> Result<Problem, Problem> {
     })
 }
 
-/// The position of the newest deploy tag that carries `wanted`; a tag whose build trailer
-/// cannot be read is left out with a warning.
+/// The position of the newest deploy tag that carries `wanted`.
 fn index_of_build(
     tags: &[TagRecord],
     wanted: &BuildNumber,
     prefix: &str,
-    warnings: &mut Vec<Problem>,
 ) -> Result<usize, Problem> {
-    let carrying: Vec<usize> = tags
-        .iter()
-        .enumerate()
-        .filter_map(|(index, tag)| match deploy::build_of(&tag.message) {
-            Ok(found) => (found.as_ref() == Some(wanted)).then_some(index),
-            Err(Malformed(why)) => {
-                warnings.push(ignored(&tag.name, &why));
-                None
-            }
-        })
-        .collect();
-    carrying.last().copied().ok_or_else(|| {
+    // Every tag here passed deploy_tags, so its build number reads.
+    tags.iter()
+        .rposition(|tag| deploy::build_of(&tag.message).ok().flatten().as_ref() == Some(wanted))
+        .ok_or_else(|| {
         Problem::error(
             Code::RefNotFound,
             format!(
@@ -662,8 +652,10 @@ fn index_of_build(
 }
 
 /// The deploy tags of an environment that arz wrote, oldest first, and a warning for every other
-/// tag under its prefix: a lightweight tag confirms nothing, and a name that is not a timestamp
-/// has no place in the order.
+/// tag under its prefix. Tags come from the repository and anyone who can push may write one, so
+/// a tag counts only as `arz tag` writes it (SPEC §3.3): annotated, named with a timestamp that
+/// exists, the tag object made for this very name and pointing at a commit, its message the
+/// fixed subject with exactly one confirmation and at most one readable build number.
 fn deploy_tags(
     git: &Git,
     component: &str,
@@ -672,21 +664,38 @@ fn deploy_tags(
 ) -> Result<(Vec<TagRecord>, Vec<Problem>), Problem> {
     let mut records = git.tags_with_messages(prefix)?;
     records.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
-    let (kept, left_out): (Vec<TagRecord>, Vec<TagRecord>) = records
+    let mut warnings = Vec::new();
+    let kept = records
         .into_iter()
-        .partition(|tag| tag.annotated && deploy::is_tag_of(&tag.name, component, environment));
-    let warnings = left_out
-        .iter()
-        .map(|tag| {
-            let why = if tag.annotated {
-                "its name does not end in a YYYYMMDDTHHMMSSZ timestamp"
-            } else {
-                "it is a lightweight tag, which records no confirmation"
-            };
-            ignored(&tag.name, why)
+        .filter(|tag| match why_not_a_deploy(tag, component, environment) {
+            None => true,
+            Some(why) => {
+                warnings.push(ignored(&tag.name, &why));
+                false
+            }
         })
         .collect();
     Ok((kept, warnings))
+}
+
+/// Why `tag` is not a deploy tag `arz tag` wrote for the component and environment, if it is not.
+fn why_not_a_deploy(tag: &TagRecord, component: &str, environment: &str) -> Option<String> {
+    if !tag.annotated {
+        Some("it is a lightweight tag, which records no confirmation".to_owned())
+    } else if !deploy::is_tag_of(&tag.name, component, environment) {
+        Some("its name does not end in a YYYYMMDDTHHMMSSZ timestamp that exists".to_owned())
+    } else if tag.own_name != tag.name {
+        Some(format!(
+            "its tag object was made for another name, {}",
+            arz_core::untrusted_text(tag.own_name.as_bytes())
+        ))
+    } else if !tag.points_at_commit {
+        Some("it points at another tag, not at a commit".to_owned())
+    } else {
+        deploy::check_message(&tag.message, component, environment)
+            .err()
+            .map(|Malformed(why)| why)
+    }
 }
 
 fn ignored(name: &str, why: &str) -> Problem {

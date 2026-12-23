@@ -230,6 +230,17 @@ mod tests {
         );
         assert!(message.contains("\nBuild: 43"), "{message}");
 
+        let uploaded = facts(
+            &repo,
+            &["--component", "mobile", "--deploy", "beta", "--build", "43"],
+        );
+        assert_eq!(uploaded["range"]["to"]["source"], "build");
+        assert_eq!(
+            uploaded["range"]["to"]["ref"],
+            "deploy/mobile/beta/20260102T000000Z"
+        );
+        assert_eq!(uploaded["range"]["from"]["ref"], BUILD_42);
+
         let found = facts(
             &repo,
             &["--component", "mobile", "--deploy", "beta", "--build", "42"],
@@ -465,8 +476,20 @@ mod tests {
             "deploy/api/production/20260103T000000Z"
         );
 
-        // A remote that cannot be written: a path that is not a repository.
-        let read_only = dir.0.join("missing.git");
+        // A remote that refuses every push, as one without write access does: the tag stays local,
+        // its name is still the result, and the message says what the job needs.
+        let read_only = dir.0.join("read-only.git");
+        git(
+            &dir.0,
+            &["init", "-q", "--bare", read_only.to_str().unwrap()],
+        );
+        let hook = read_only.join("hooks/pre-receive");
+        std::fs::write(&hook, "#!/bin/sh\necho 'permission denied' >&2\nexit 1\n").unwrap();
+        Command::new("chmod")
+            .arg("+x")
+            .arg(&hook)
+            .assert()
+            .success();
         git(
             &repo,
             &["remote", "add", "readonly", read_only.to_str().unwrap()],
@@ -475,14 +498,124 @@ mod tests {
             &repo,
             "HEAD",
             "20260104T000000Z",
-            &["--confirmed-by", RUN_URL, "--push", "--remote", "readonly"],
+            &[
+                "--confirmed-by",
+                RUN_URL,
+                "--push",
+                "--remote",
+                "readonly",
+                "--format",
+                "json",
+            ],
         );
         assert_eq!(refused.status.code(), Some(3), "{}", stderr(&refused));
-        let message = stderr(&refused);
-        assert!(message.contains("error[tool-failed]"), "{message}");
+        let result: Value = serde_json::from_slice(&refused.stdout).unwrap();
+        assert_eq!(result["tag"], "deploy/api/production/20260104T000000Z");
+        let message = result["problems"][0]["message"].as_str().unwrap();
+        assert_eq!(result["problems"][0]["code"], "tool-failed");
         assert!(message.contains("contents: write"), "{message}");
         assert!(message.contains("not pushed"), "{message}");
         assert!(deploy_tags(&repo).contains("deploy/api/production/20260104T000000Z"));
+        assert_eq!(git(&read_only, &["tag", "--list"]), "");
+
+        // A remote that is not configured, or not a name, is a usage error found before tagging.
+        for remote in ["upstream", "https://token@example.test/repo.git", "--all"] {
+            let wrong = tag_api(
+                &repo,
+                "HEAD",
+                "20260105T000000Z",
+                &["--confirmed-by", RUN_URL, "--push", "--remote", remote],
+            );
+            assert_eq!(wrong.status.code(), Some(2), "{remote}: {}", stderr(&wrong));
+            assert!(!stderr(&wrong).contains("token@"), "{}", stderr(&wrong));
+        }
+        assert!(!deploy_tags(&repo).contains("20260105T000000Z"));
+    }
+
+    // Tags come from the repository, so only what arz tag writes counts as a deploy: a ref to
+    // another environment's tag object, a tag of a tag, a timestamp that does not exist, a
+    // message without one confirmation, for another environment or with an unreadable build
+    // are all left out.
+    #[test]
+    fn only_tags_arz_tag_writes_count_as_deploys() {
+        let (_dir, repo) = fixture();
+        let staging_object = git(&repo, &["rev-parse", BUILD_42]);
+        git(
+            &repo,
+            &[
+                "update-ref",
+                "refs/tags/deploy/api/production/20991231T000000Z",
+                &staging_object,
+            ],
+        );
+        git(
+            &repo,
+            &[
+                "tag",
+                "-a",
+                "deploy/api/production/20991231T010000Z",
+                "-m",
+                "Deploy of api to production\n\nConfirmed-by: nested",
+                SECOND,
+            ],
+        );
+        let forged = [
+            (
+                "20261340T000000Z",
+                "Deploy of api to production\n\nConfirmed-by: x",
+            ),
+            ("20991231T020000Z", "Deploy of api to production"),
+            (
+                "20991231T030000Z",
+                "Deploy of mobile to beta\n\nConfirmed-by: x",
+            ),
+            (
+                "20991231T040000Z",
+                "Deploy of api to production\n\nConfirmed-by: x\nBuild: a b",
+            ),
+        ];
+        for (stamp, message) in forged {
+            git(
+                &repo,
+                &[
+                    "tag",
+                    "-a",
+                    &format!("deploy/api/production/{stamp}"),
+                    "-m",
+                    message,
+                    "HEAD",
+                ],
+            );
+        }
+        let output = facts_output(&repo, &["--component", "api", "--deploy", "production"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let warnings = stderr(&output);
+        assert_eq!(
+            warnings.matches("warning[deploy-tag-ignored]").count(),
+            6,
+            "{warnings}"
+        );
+        let path = stdout(&output).trim().to_owned();
+        let found: Value =
+            serde_json::from_str(&std::fs::read_to_string(repo.join(path)).unwrap()).unwrap();
+        assert_eq!(found["range"]["from"]["ref"], FIRST);
+        assert_eq!(found["range"]["to"]["ref"], SECOND);
+    }
+
+    // The facts of a deploy are byte for byte the reviewed snapshot.
+    #[test]
+    fn deploy_facts_match_the_snapshot() {
+        let (_dir, repo) = fixture();
+        let output = facts_output(&repo, &["--component", "api", "--deploy", "production"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let path = stdout(&output).trim().to_owned();
+        assert_eq!(
+            std::fs::read_to_string(repo.join(path)).unwrap(),
+            std::fs::read_to_string(
+                workspace().join("fixtures/expected/deploys-api-production.json")
+            )
+            .unwrap()
+        );
     }
 
     // AC #7 (with actionlint and zizmor in `mise run workflows:lint`): the example tags only

@@ -98,8 +98,10 @@ pub enum Code {
     TagExists,
     /// `arz tag` was given no confirmation that the deploy happened, so it creates no tag.
     DeployUnconfirmed,
-    /// A tag under an environment's deploy prefix that arz did not write: lightweight, with a
-    /// name that is not a timestamp, or with a build trailer it cannot read. It is left out.
+    /// A tag under an environment's deploy prefix that is not one `arz tag` writes: lightweight,
+    /// named without a timestamp that exists, a tag object made for another name or pointing at
+    /// a tag, or a message without the subject, one confirmation and a readable build. It is
+    /// left out.
     DeployTagIgnored,
     /// `arz version` found no release tag in a complete clone with tags, and printed the
     /// initial version.

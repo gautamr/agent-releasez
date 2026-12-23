@@ -416,10 +416,14 @@ component and environment to the newest, both with `source` `deploy-tag`, and se
 to-end is the newest deploy tag whose annotation carries that build (`source` `build`), and the
 from-end the deploy tag before it. `--since-deploy <environment>` runs from the newest deploy tag
 to `--to-ref` (default `HEAD`): what the next deploy would add, with `range.environment` null and
-no commit deployed. Consecutive deploys therefore form a chain of ranges whose ends meet. Only
-annotated tags named `deploy/<component>/<environment>/<timestamp>` count; any other tag under that
-prefix (lightweight, another name, or a `Build` trailer arz cannot read) is left out with the
-warning `deploy-tag-ignored`. No deploy tag is `ref-not-found` (exit 2), or `tags-missing` (exit
+no commit deployed. Consecutive deploys therefore form a chain of ranges whose ends meet. Tags come from the repository, so only a tag `arz tag`
+would have written counts: annotated, named `deploy/<component>/<environment>/<timestamp>` with
+a timestamp that exists, its tag object made for that very name and pointing at a commit, and its
+message the subject below with exactly one `Confirmed-by` line and at most one readable `Build`
+line. Any other tag under the prefix is left out with the warning `deploy-tag-ignored`. arz cannot
+tell who pushed a tag: a tag ruleset on `refs/tags/deploy/**` that blocks updates and deletions
+and lets only the deploy workflow create tags is what keeps deploy tags trustworthy, and the
+example workflow says so. No deploy tag is `ref-not-found` (exit 2), or `tags-missing` (exit
 3) in a clone with no tags.
 
 `arz tag --component <c> --environment <e> --commit <ref> --confirmed-by <text> [--build <n>]
@@ -442,8 +446,12 @@ Build: <number>
 with the `Build` line only for an upload. git writes the tag with the tagger of the repository's
 own configuration, since arz runs git with no global or system configuration (rule 9). `arz tag`
 only creates the tag; `--push` pushes that one tag to the remote (default `origin`), never
-forced. A push that fails is `tool-failed` (exit 3), leaves the tag local, and names the
-`contents: write` permission the job needs. [docs/examples/deploy.yml](examples/deploy.yml) is a
+forced. `--remote` takes the name of a configured remote, checked before the tag is created; a URL
+or an unknown name is `flag-invalid` (exit 2), and a URL is never echoed. The push, like every git
+call, uses only the repository's own configuration, so its credential is the one a checkout or
+the workflow wrote there, and it never prompts: git runs with `GIT_TERMINAL_PROMPT=0` and SSH in
+batch mode. A push that fails is `tool-failed` (exit 3), leaves the tag local, names the
+`contents: write` permission the job needs, and the result still names the tag. [docs/examples/deploy.yml](examples/deploy.yml) is a
 deploy workflow that tags in a job that starts only after the deploy job succeeded, with
 `contents: write` on that job alone.
 

@@ -222,9 +222,11 @@ there, so only the step that knows the deploy succeeded should write it. For an 
 `tag-exists` (exit 4). git takes the tagger from the repository's own configuration, so set
 `user.name` and `user.email` there (a workflow sets the bot's).
 
-`arz tag` creates the tag only. `--push` pushes that one tag to `origin` (or `--remote`); without
-write access it fails with `tool-failed` (exit 3) and the tag stays local. On a laptop you can
-also push it yourself with `git push origin refs/tags/<tag>`.
+`arz tag` creates the tag only. `--push` pushes that one tag to `origin` (or the remote `--remote`
+names); without write access it fails with `tool-failed` (exit 3), the tag stays local, and arz
+still prints its name. The push uses only the repository's own git configuration, never your
+global credential helper, and never asks for a password: on a laptop, leave out `--push` and push
+the tag yourself with `git push origin refs/tags/<tag>`.
 [examples/deploy.yml](examples/deploy.yml) is a deploy workflow that tags in a job that runs only
 after the deploy job succeeded, with `contents: write` on that job alone.
 
@@ -238,8 +240,10 @@ arz facts --component mobile --deploy beta --build 42    # the upload of build 4
 
 The commits of a `--deploy` range are `deployed`, so a note may say they are live; those of
 `--since-deploy` are not. Run each deploy's facts and the ranges form a chain: each starts where
-the one before ended. Only tags `arz tag` would write count; any other tag under the prefix is
-left out with the warning `deploy-tag-ignored`.
+the one before ended. Only tags `arz tag` would write count (annotated, a timestamp that exists, the
+confirmation in the message); any other tag under the prefix is left out with the warning
+`deploy-tag-ignored`. arz cannot tell who pushed a tag, so protect `refs/tags/deploy/**` with a
+tag ruleset that blocks updates and deletions and lets only your deploy workflow create tags.
 
 ## Tasks and decisions from a board
 
