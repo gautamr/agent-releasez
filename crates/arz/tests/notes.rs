@@ -157,7 +157,7 @@ mod tests {
         std::fs::create_dir_all(repo.join("notes")).unwrap();
         std::fs::write(
             repo.join(note),
-            "# Release note\n\n- Added the first thing [ARZ-1]\n- a line that cites nothing\n- [ARZ-2] is deployed\n- [ARZ-404] is not in the facts\n- Read the docs at https://example.test [ARZ-1]\n- ![logo](https://example.test/x.png) [ARZ-1]\n",
+            "# Release note\n\n- Added the first thing [ARZ-1]\n- a line that cites nothing\n- [ARZ-2] is deployed\n- [ARZ-404] is not in the facts\n- Read the docs at https://example.test [ARZ-1]\n- ![logo](https://example.test/x.png) [ARZ-1]\n- See [the docs](https://example.test) [ARZ-1]\n- See <https://example.test> [ARZ-1]\n",
         )
         .unwrap();
         note
@@ -181,6 +181,8 @@ mod tests {
             // ARZ-36 AC #1 and #2.
             "error[link-in-note]: notes/bad.md:7: the line has a URL",
             "error[link-in-note]: notes/bad.md:8: the line has an image",
+            "error[link-in-note]: notes/bad.md:9: the line has a Markdown link",
+            "error[link-in-note]: notes/bad.md:10: the line has HTML or an autolink",
         ] {
             assert!(message.contains(expected), "{expected} in {message}");
         }

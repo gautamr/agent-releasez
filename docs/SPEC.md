@@ -801,16 +801,22 @@ claim words are a guard against an accidental or careless claim, not against a w
 getting past them: synonyms ("launched", "in production"), HTML entities and look-alike letters
 are not matched.
 
-A note carries no link, image, URL or HTML (ARZ-36, the owner's decision of 2026-12-23). `arz
-check` rejects a line with `link-in-note` when, outside the quoted spans it skips for claims (the
-exact escaped text of an item the line cites), the line as written has an unescaped `](` (an
-inline link) or `![` (an image), a `<` before a letter or `/` (an HTML tag or an autolink, read
-before HTML is removed, since a tag the reader never sees can still load an image), a `://`, a
-`www.` that starts a word, or is a link reference definition (`[label]: destination`, with
-nothing or a title after it), which a `[text][label]` would link to. HTML comments stay allowed
-and invisible. Inside a skipped quoted span a URL may appear, because the renderer's escape also
-writes the `:` of `://` and the `.` of a word-starting `www.` as `\:` and `\.`, so GitHub makes no
-link of it. Bare email addresses are not rejected: they open a mail program and fetch nothing.
+A note carries no link, image, URL, HTML, e-mail address or @-mention (ARZ-36, the owner's
+decision of 2026-12-23, tightened by its security review). `arz check` rejects a line with
+`link-in-note` when, outside the quoted spans it skips for claims (the exact escaped text of an
+item the line cites), the line as written has an unescaped `](` (an inline link) or `![` (an
+image), a `<` before a letter, `/`, `!` or `?` (an HTML tag, an autolink, a comment or a
+declaration, read before HTML is removed: a tag the reader never sees can still load an image, and
+a line that starts with `<!--` opens an HTML block where escapes stop working), a `://`, a
+`www.` that starts a word, an `@` before a letter or digit (GitHub links an e-mail address and
+an @-mention, and a mention notifies), or when, after any block quote and list markers, it opens a
+link reference definition or footnote (`[label]:`), which would turn every `[label]` in the note
+into a link, or a math `\href` or `\url`. So `[ARZ-1]: Fixed it` is rejected, even when a cited
+quote follows the colon: write `- Fixed it [ARZ-1]`. Inside a skipped
+quoted span a URL may appear, because the renderer's escape also writes the `:` of `://` and the
+`.` of a word-starting `www.` as `\:` and `\.`, so GitHub makes no link of it; an @-mention or
+an e-mail address in quoted repository text is still linked by GitHub, since no escape prevents
+it.
 
 ### 6.2 Templates
 

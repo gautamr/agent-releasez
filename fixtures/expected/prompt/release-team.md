@@ -51,11 +51,12 @@ and are the same for every writer: a person, a coding agent, `claude -p` or the 
   `text` or `action` of a migration, contract or consumer item. Any other text in curly quotes
   is read as your own words.
 - Escape text you copy from the facts: put `\` before each `\`, `[`, `]`, `<`, `>`,
-  `` ` ``, `*`, `_`, `!`, `“` and `”`, put `\` before a `#` that starts the text,
-  and write a newline as a space.
+  `` ` ``, `*`, `_`, `!`, `“` and `”`, put `\` before a `#` that starts the text, before the
+  `:` of `://` and before the `.` of a `www.` that starts a word (`https\://`, `www\.`), and
+  write a newline as a space.
 - The facts have already replaced control and format characters with �; copy them as they are.
-- Everything else is your own plain words. Use no HTML, HTML comments, links, images or web addresses: arz check rejects a line with
-  one (`link-in-note`).
+- Everything else is your own plain words. Use no HTML, HTML comments, links, images, web addresses, e-mail addresses or @-mentions,
+  and never start a line with `[ID]:`: arz check rejects such a line (`link-in-note`).
 
 ## The release-team note
 
