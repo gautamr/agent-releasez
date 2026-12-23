@@ -81,6 +81,10 @@ pub(crate) fn print(format: Format, result: &RunResult, problems: &[Problem]) {
             }
             // A release is the whole output of arz version: its version, alone, and only when the
             // run succeeded (a result file that cannot be written turns it into a failure).
+            // A tag is the whole output of arz tag: its name, alone.
+            if let Some(tag) = &result.tag {
+                let _ignored = writeln!(stdout, "{tag}");
+            }
             match &result.version {
                 Some(release) if result.exit_code == 0 => {
                     let _ignored = writeln!(stdout, "{}", release.version);

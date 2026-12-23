@@ -10,6 +10,17 @@ use arz_core::{Code, ObjectId, Problem};
 use crate::env::EnvSnapshot;
 use crate::process::{self, Finished};
 
+/// A tag with whether it is annotated and its message, as git prints them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagRecord {
+    /// The name under `refs/tags/`.
+    pub name: String,
+    /// Whether it is an annotated tag object, not a lightweight tag.
+    pub annotated: bool,
+    /// The annotation's message; empty for a lightweight tag.
+    pub message: String,
+}
+
 /// The right to run git in one repository, found from the working directory. Every command runs
 /// at the repository root with the fixed tool environment.
 #[derive(Debug, Clone)]
@@ -233,6 +244,112 @@ impl Git {
             .filter(|line| !line.is_empty())
             .map(str::to_owned)
             .collect())
+    }
+
+    /// The tags under `refs/tags/<prefix>`, each with whether it is annotated and its message.
+    ///
+    /// # Errors
+    ///
+    /// git fails.
+    pub fn tags_with_messages(&self, prefix: &str) -> Result<Vec<TagRecord>, Problem> {
+        let pattern = format!("refs/tags/{prefix}");
+        let output = self.output(
+            &[
+                "for-each-ref",
+                "--format=%(refname:strip=2)%00%(objecttype)%00%(contents)%00",
+                "--",
+                &pattern,
+            ],
+            None,
+        )?;
+        // Each record is three NUL-terminated fields followed by the newline for-each-ref adds;
+        // git forbids NUL in ref names and tag messages.
+        let text = String::from_utf8_lossy(&output);
+        let fields: Vec<&str> = text.split('\0').collect();
+        Ok(fields
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|[name, kind, message]| TagRecord {
+                name: name.trim_start_matches('\n').to_owned(),
+                annotated: *kind == "tag",
+                message: (*message).to_owned(),
+            })
+            .collect())
+    }
+
+    /// Whether `refs/tags/<name>` exists.
+    ///
+    /// # Errors
+    ///
+    /// git cannot run.
+    pub fn tag_exists(&self, name: &str) -> Result<bool, Problem> {
+        let reference = format!("refs/tags/{name}");
+        Ok(self
+            .run(
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    "--end-of-options",
+                    &reference,
+                ],
+                None,
+            )?
+            .success)
+    }
+
+    /// Creates the annotated tag `name` on `commit` with `message`; never with `--force`, so an
+    /// existing tag is never moved. git takes the tagger from the repository's own configuration.
+    ///
+    /// # Errors
+    ///
+    /// git fails, for example with no identity configured in the repository (`tool-failed`).
+    pub fn create_tag(&self, name: &str, commit: &ObjectId, message: &str) -> Result<(), Problem> {
+        let commit = commit.to_string();
+        let args = [
+            "tag",
+            "--annotate",
+            "--file=-",
+            "--cleanup=verbatim",
+            "--",
+            name,
+            &commit,
+        ];
+        let finished = self.run(&args, Some(message.as_bytes()))?;
+        if finished.success {
+            Ok(())
+        } else {
+            Err(Problem::error(
+                Code::ToolFailed,
+                format!(
+                    "git tag failed: {}. arz runs git with the repository's own configuration only, so set the tagger there (git config user.name …; git config user.email …)",
+                    arz_core::untrusted_text(finished.stderr.trim_ascii())
+                ),
+            ))
+        }
+    }
+
+    /// Pushes the one tag `name` to `remote`, never forced, so a tag that exists there is never
+    /// replaced.
+    ///
+    /// # Errors
+    ///
+    /// The push fails; the message says the tag stays local and what write access it needs.
+    pub fn push_tag(&self, remote: &str, name: &str) -> Result<(), Problem> {
+        let refspec = format!("refs/tags/{name}:refs/tags/{name}");
+        let finished = self.run(&["push", "--no-verify", "--", remote, &refspec], None)?;
+        if finished.success {
+            Ok(())
+        } else {
+            Err(Problem::error(
+                Code::ToolFailed,
+                format!(
+                    "the tag {name} was created here but not pushed to {remote}: {}. The job that runs arz tag --push needs `contents: write` and the checkout's credentials; or push it yourself with `git push {remote} refs/tags/{name}`",
+                    arz_core::untrusted_text(finished.stderr.trim_ascii())
+                ),
+            ))
+        }
     }
 
     /// Whether the clone has any tag.

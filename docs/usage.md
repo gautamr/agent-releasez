@@ -94,8 +94,9 @@ audiences = ["engineering", "integrators"]    # overrides the top-level list
 | `components.<name>.version_rule` | what decides `arz version`: `semver` (Conventional Commits, the default) or `contract` (the API contract changes; needs `openapi`) |
 | `components.<name>.initial_version` | the version of a first release, `MAJOR.MINOR.PATCH`; default `0.1.0` |
 
-`model` and `components.<name>.environments` are accepted and reserved for features not built
-yet (writing with a model, deploy anchors); they change nothing today.
+`model` is accepted and reserved for writing with a model, not built yet; it changes nothing
+today. `components.<name>.environments` name where a component is deployed and how arz finds
+what runs there (see [Deploys](#deploys)); an `endpoint` anchor is accepted but not read yet.
 
 Names of components, audiences and the board repository use lowercase letters, digits and `-`.
 Paths are relative to the repository root and use `/`.
@@ -204,6 +205,42 @@ With `pushed` configured, each commit reachable from that ref is marked `pushed`
 `committed`. Fetch the ref first; when it does not resolve, arz stops with `pushed-missing` and
 the fetch command, rather than calling everything merely committed.
 
+## Deploys
+
+Each environment of a component names an anchor: `deploy-tag` (the default) or `build` for an
+app whose store or beta upload is the deploy. After a deploy succeeds, tag the commit it deployed:
+
+```sh
+arz tag --component api --environment production --commit <deployed commit> \
+  --confirmed-by "https://github.com/<owner>/<repo>/actions/runs/<id>"
+```
+
+The tag is `deploy/api/production/<YYYYMMDDTHHMMSSZ>`, annotated, and records the confirmation.
+Without `--confirmed-by` arz refuses (`deploy-unconfirmed`, exit 4): a tag says the commit runs
+there, so only the step that knows the deploy succeeded should write it. For an upload, add
+`--build <number>`. arz never moves or deletes a tag; a second tag in the same second is
+`tag-exists` (exit 4). git takes the tagger from the repository's own configuration, so set
+`user.name` and `user.email` there (a workflow sets the bot's).
+
+`arz tag` creates the tag only. `--push` pushes that one tag to `origin` (or `--remote`); without
+write access it fails with `tool-failed` (exit 3) and the tag stays local. On a laptop you can
+also push it yourself with `git push origin refs/tags/<tag>`.
+[examples/deploy.yml](examples/deploy.yml) is a deploy workflow that tags in a job that runs only
+after the deploy job succeeded, with `contents: write` on that job alone.
+
+Then the facts of a deploy:
+
+```sh
+arz facts --component api --deploy production            # previous deploy to the newest
+arz facts --component api --since-deploy production      # what the next deploy would add
+arz facts --component mobile --deploy beta --build 42    # the upload of build 42
+```
+
+The commits of a `--deploy` range are `deployed`, so a note may say they are live; those of
+`--since-deploy` are not. Run each deploy's facts and the ranges form a chain: each starts where
+the one before ended. Only tags `arz tag` would write count; any other tag under the prefix is
+left out with the warning `deploy-tag-ignored`.
+
 ## Tasks and decisions from a board
 
 With a `board` configured, arz reads a [Backlog.md](https://github.com/MrLesk/Backlog.md) board
@@ -274,8 +311,9 @@ terminal and on a runner. In short, the check wants:
   digits `[3f2a9c1]`;
 - every citation names something in the facts;
 - a line that says *deployed*, *live*, *shipped*, *released* or *rolled out* (headings included)
-  may cite only things the facts mark as deployed. arz cannot record deploys yet, so nothing
-  is marked deployed: say "committed" or "pushed", as each commit's `delivery` shows.
+  may cite only things the facts mark as deployed, which only the facts of a deploy
+  (`--deploy`, see [Deploys](#deploys)) do; otherwise say "committed" or "pushed", as each
+  commit's `delivery` shows.
 
 Text in `“…”` that is exactly the escaped text of something the same line cites (a commit
 summary, a task title) is a quotation, not a claim: a rendered note quotes a commit message that
@@ -378,7 +416,7 @@ annotations and hand its outputs to the next step.
 | 1 | `arz check` rejected a note, or `arz version` found nothing to release |
 | 2 | a usage problem: an unknown flag or ref, an invalid configuration or facts file |
 | 3 | a problem with the surroundings: shallow history, missing tags, git or git-cliff missing, failing or at another version, not inside a git repository, a grafts file, a file that cannot be read or written |
-| 4 | an action a rule forbids (reserved for tagging deploys) |
+| 4 | an action a rule forbids: `arz tag` without a confirmation, or a tag that exists |
 | 5 | a bug in arz; please report it |
 
 When several apply, the code is the first of 5, 2, 3, 4, 1, 0.
@@ -457,7 +495,8 @@ Every problem has a stable code and says what to do. The common ones:
 | `pushed-missing` | the configured `pushed` ref is not in this clone | run the fetch command the message shows |
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |
 | `no-release` | `arz version` found nothing to release since the latest release tag (exit 1) | nothing: skip the tag |
-| `tag-exists` | the next tag `arz version` would name already exists, off the main line (exit 4) | tag releases on the main line, or decide this version by hand |
+| `tag-exists` | the next tag `arz version` would name already exists, off the main line, or `arz tag` met a deploy tag of the same second (exit 4) | tag releases on the main line, or decide this version by hand; for a deploy, tag again |
+| `deploy-unconfirmed` | `arz tag` was given no `--confirmed-by` (exit 4) | run it from the step that knows the deploy succeeded, with the run's URL |
 
 Warnings (`diverged-range`, `rollback-range`, `task-not-on-board`, `decision-not-on-board`,
-`board-file-unreadable`, `first-release`) do not change the exit code.
+`board-file-unreadable`, `first-release`, `deploy-tag-ignored`) do not change the exit code.

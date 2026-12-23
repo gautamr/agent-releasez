@@ -99,7 +99,8 @@ run = "cargo build --release --locked --package arz"
 description = "Lint GitHub Actions workflows: actionlint for syntax and types, zizmor for security (pedantic persona)"
 run = """
 actionlint
-zizmor --pedantic --offline .github/workflows
+actionlint docs/examples/*.yml
+zizmor --pedantic --offline .github/workflows docs/examples/*.yml
 """
 
 [tasks."alz:build"]

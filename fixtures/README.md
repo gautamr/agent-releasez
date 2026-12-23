@@ -20,4 +20,5 @@
 | `prompt/<audience>.md` | `board.sh`, with every audience and `release-team` configured | `arz prompt --audience <audience>` |
 | `prompt-followed/stakeholders.md` | `board.sh` | a note a fresh writer wrote from `prompt/stakeholders.md` and the board facts; it must pass `arz check` |
 | `contract-v1.0.0..v1.1.0.json` | `contract.sh` (oasdiff on `PATH`) | `arz facts --from-ref v1.0.0 --to-ref v1.1.0` |
+| none (assertions in the command tests) | `deploys.sh`; its header lists the deploy tags | `arz tag …` and `arz facts --deploy`, `--since-deploy`, `--build` |
 | none (assertions in the command tests) | `version.sh` (oasdiff on `PATH`); its header lists each `case/<name>` tag and the version expected | `arz version --component <api or app> --to-ref case/<name>` |
