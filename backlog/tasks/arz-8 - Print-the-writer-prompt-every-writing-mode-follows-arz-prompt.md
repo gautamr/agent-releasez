@@ -1,11 +1,11 @@
 ---
 id: ARZ-8
 title: 'Print the writer prompt every writing mode follows: arz prompt'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-22T19:56:00Z'
+updated_date: '2026-12-23T03:17:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -83,6 +83,8 @@ ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): the prompt mus
 - Filed: ARZ-34 one section table for render and prompt (architect NOTE 5); ARZ-35 clean problem messages, a TOML error can quote repository bytes (security NOTE, predates ARZ-8); ARZ-36 arz check rejects links, images and bare URLs, needs:owner-approval, before ARZ-12 and ARZ-13 (security SHOULD).
 - AC3 re-run on the final wording: a fourth fresh writer passed arz check on the first round; that note replaces fixtures/expected/prompt-followed/stakeholders.md. Points it still found open, left as they are: a commit naming one task on the board and one off it counts as named by the board (the renderer agrees); the replacement character needs no escape.
 - After the fixes: mise run lint exit 0; mise run test exit 0 (same counts).
+
+23 Dec: the owner merged PR #4 (rebase, 2067ecf) after all six checks passed.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
