@@ -1,11 +1,11 @@
 ---
 id: ARZ-13
 title: 'Mode 3: arz write --engine api calls the Anthropic Messages API'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-23T18:15:00Z'
+updated_date: '2026-12-23T19:45:00Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -85,6 +85,8 @@ Evidence (2026-12-23, branch feat/arz-13-api-engine): mise run lint exit 0; mise
 - AC4: the_model_is_the_flag_then_the_configuration_then_the_default (request body model; an id that is not plain is flag-invalid or config-invalid before any request).
 - AC5: no_key_exits_3_with_credential_missing_and_writes_nothing (unset, empty and a key with a line break; the message names ANTHROPIC_API_KEY and arz render).
 Reviews (fresh context): architect-review, no blocker, two SHOULDs (curl's retry printed two bodies; an engine error dropped the written paths), both fixed with tests (429 then 200 is written; a 400 after one note keeps it in the result); notes fixed: TOML errors no longer quote string values, the usage example path, duplicate audiences, a stale note named. security-reviewer, no blocker: drafts are now cleaned like repository text before the check (SHOULD 1). Follow-ups: ARZ-36 (link and image check, noted as first before mode 3 on private repositories), ARZ-41 (proxy, needs the owner), ARZ-42 (cost bounds), ARZ-43 (deployed-claim words), and a note on ARZ-12 about the mode-specific closing sentence.
+
+2026-12-23: the owner merged PR #8. ARZ-13 landed on main at c666980 (feat 9416034, fix c666980): arz write --engine api is available from that commit. For projects that pin arz: move the pin to c666980 or later. Model notes are written as <audience>.model.md; without ANTHROPIC_API_KEY the command exits 3 with credential-missing. Until ARZ-36 lands, arz check accepts Markdown links and images, so read model notes before publishing them from a private repository.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
