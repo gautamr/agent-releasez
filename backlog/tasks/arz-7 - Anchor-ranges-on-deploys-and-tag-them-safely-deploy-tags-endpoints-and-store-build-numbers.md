@@ -3,11 +3,11 @@ id: ARZ-7
 title: >-
   Anchor ranges on deploys and tag them safely: deploy tags, endpoints and store
   build numbers
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-23T03:39:00Z'
+updated_date: '2026-12-23T11:10:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -92,6 +92,8 @@ Evidence (2026-12-23, branch feat/arz-7-deploy-tags):
 Reviews (fresh context): architect-review found one BLOCKER (git push could prompt on a terminal) and five SHOULDs; security-reviewer found two SHOULDs (tag objects not bound to their ref; deploy tags not protected on the remote). Fixed here: git runs with GIT_TERMINAL_PROMPT=0 and SSH in batch mode; --remote checked before tagging, never echoed when a URL; the tag is named in the result when the push fails; a deploy tag counts only when its tag object is made for its name and points at a commit, its timestamp exists, and its message has the subject, one Confirmed-by and a readable Build (only_tags_arz_tag_writes_count_as_deploys); --confirmed-by rejects format characters; the example keeps no credential before the tag step and installs arz from a reviewed commit; SPEC, usage and the example recommend a tag ruleset on refs/tags/deploy/**; algebra.md lists deploy tags as tested. Left open: a clock before 1970 is reported as internal (exit 5) rather than a surroundings problem (ARZ-38).
 
 mise run rust:ci after the review fixes: exit 0.
+
+2026-12-23: the owner merged PR #5 (99a7860), so ARZ-7 is Done. Two points where the result differs from the plan, both from the reviews: a tag whose Build line cannot be read is left out with deploy-tag-ignored rather than kept with no build, and --confirmed-by refuses control and format characters (flag-invalid) rather than cleaning them. The fixture holds two production deploys of api; the tests write the third with arz tag.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
