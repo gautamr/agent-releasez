@@ -4,6 +4,7 @@ title: 'Reject links, images and bare URLs in a note: arz check'
 status: To Do
 assignee: []
 created_date: '2026-12-22T19:54:00Z'
+updated_date: '2026-12-23T18:10:00Z'
 labels:
   - discovered
   - needs:owner-approval
@@ -27,3 +28,9 @@ Found in the ARZ-8 security review (22 Dec). The writer prompt forbids links, im
 - [ ] #2 arz check rejects a bare http or https URL outside a cited quote, or the owner's decision on it is recorded in SPEC §6.1 (test)
 - [ ] #3 Every note arz render writes still passes the check (the existing property test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23 (ARZ-13 security review): mode 3 now writes notes with no person in the loop, so an injected commit message can get a cited line with an image or link that leaks facts when the note is rendered. This makes ARZ-36 the first follow-up before mode 3 is used on private repositories.
+<!-- SECTION:NOTES:END -->

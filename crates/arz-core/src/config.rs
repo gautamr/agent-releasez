@@ -203,9 +203,17 @@ impl Component {
 }
 
 /// A TOML error as "TOML parse error at line L, column C (at key): message". It names the key
-/// of that line but never its value.
+/// of that line, never its value and never a line without a key, and a string value serde would
+/// quote is left out.
 fn located(text: &str, error: &toml::de::Error) -> String {
     let message = error.message().trim_end();
+    let message = message
+        .strip_prefix("invalid type: string ")
+        .and_then(|rest| rest.rsplit_once(", expected "))
+        .map_or_else(
+            || message.to_owned(),
+            |(_, expected)| format!("invalid type: a string, expected {expected}"),
+        );
     error.span().map_or_else(
         || format!("TOML parse error: {message}"),
         |span| {
@@ -220,15 +228,17 @@ fn located(text: &str, error: &toml::de::Error) -> String {
             let source = text.lines().nth(line - 1).unwrap_or_default();
             let key: String = source
                 .split_once('=')
-                .map_or(source, |(key, _)| key)
+                .map_or("", |(key, _)| key)
                 .trim()
                 .chars()
                 .take(80)
                 .collect();
-            format!(
-                "TOML parse error at line {line}, column {column} (at {}): {message}",
-                crate::untrusted_text(key.as_bytes())
-            )
+            let at = if key.is_empty() {
+                String::new()
+            } else {
+                format!(" (at {})", crate::untrusted_text(key.as_bytes()))
+            };
+            format!("TOML parse error at line {line}, column {column}{at}: {message}")
         },
     )
 }
@@ -598,6 +608,33 @@ fn path(key: &str, text: &str) -> Result<(), Invalid> {
 mod tests {
     use super::{Anchor, Config, DEFAULT_COMPONENT};
     use crate::version::VersionRule;
+
+    // ARZ-13: a configuration error never repeats a value, so a key put there by mistake stays
+    // out of logs.
+    #[test]
+    fn a_configuration_error_names_the_key_and_never_the_value() {
+        for text in [
+            "version = 1\napi_key = \"sk-ant-secret-value\"\n",
+            "version = \"sk-ant-secret-value\"\n",
+            "version = 1\nsk-ant-secret-value\n",
+        ] {
+            let error = Config::parse(text).unwrap_err();
+            assert!(
+                !error.0.contains("sk-ant-secret-value"),
+                "{text:?}: {}",
+                error.0
+            );
+            assert!(error.0.contains("line "), "{}", error.0);
+        }
+        let error = Config::parse("version = 1\napi_key = \"x\"\n").unwrap_err();
+        assert!(
+            error
+                .0
+                .starts_with("TOML parse error at line 2, column 1 (at api_key): "),
+            "{}",
+            error.0
+        );
+    }
 
     #[test]
     fn a_pushed_ref_must_name_one_ref_the_same_way_everywhere() {
