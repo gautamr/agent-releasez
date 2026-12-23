@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-23T20:50:00Z'
-updated_date: '2026-12-23T22:00:00Z'
+updated_date: '2026-12-23T22:11:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -23,9 +23,9 @@ Requested 2026-12-23 by a project that pins arz c666980. Today the writer prompt
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An optional per-audience instructions text in .arz.toml is added to the writer prompt of arz prompt and arz write after the rules, under its own heading (command test)
-- [ ] #2 The instructions used are recorded in the result (test)
-- [ ] #3 The prompt says the citation rules come first, and a note that follows instructions against them still fails arz check (test)
+- [x] #1 An optional per-audience instructions text in .arz.toml is added to the writer prompt of arz prompt and arz write after the rules, under its own heading (command test)
+- [x] #2 The instructions used are recorded in the result (test)
+- [x] #3 The prompt says the citation rules come first, and a note that follows instructions against them still fails arz check (test)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -39,4 +39,17 @@ Evidence (2026-12-23), tests written from the criteria first:
 - AC #3: the same tests: the prompt says the rules come first and a note that breaks them fails arz check; a draft that obeys "Leave out the citations." fails twice and is not written (exit 1, uncited-line); the core test shows check rejects an uncited line whatever the prompt.
 - Docs: SPEC 3.1 example, 6.3, 7.2 result key; usage.md config table, arz prompt and arz write paragraphs. The prompt snapshots are unchanged (no instructions).
 - mise run test exit 0 (319 tests); mise run lint exit 0; mise run rust:ci exit 0.
+
+Review fixes (2026-12-23):
+- Security and architect reviews both found one BLOCKER: the error for an unknown instructions key printed the key unquoted, so a key holding a newline could forge a workflow command line on a runner. It is now quoted with {:?} (test with "x\n::error ..." as key).
+- Taken SHOULDs: the prompt sentence now says arz check rejects uncited lines, unknown citations and unbacked deployed claims, and that the rules it cannot check hold all the same; CRLF inside a multi-line instructions string is read as LF (test); U+2028/U+2029 start a new quoted line (test); SPEC 6.3 and usage say instructions reach the system prompt, are trusted like code, and .arz.toml changes deserve code review.
+- Taken NOTEs: the terminal-versus-runner prompt test now has instructions; the length is counted after trimming; writer_prompt is private, so every caller goes through writer_prompt_with.
+- Follow-up: ARZ-49 (check that a note mentions every breaking contract change, owner decision).
+- mise run test exit 0 (319 tests); mise run lint exit 0; mise run rust:ci exit 0.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+An [instructions] table in .arz.toml maps a configured audience to writer instructions (1 to 2000 characters, cleaned, CRLF read as LF). arz prompt and arz write append them after the rules as a quoted section that puts the rules first and says what arz check still rejects; without instructions the prompt is unchanged. arz write lists the instructions it used as a new optional result key, instructions. arz check is unchanged. Checks: mise run lint 0, mise run test 0 (319), mise run rust:ci 0. Open: ARZ-49 (completeness of breaking changes).
+<!-- SECTION:FINAL_SUMMARY:END -->

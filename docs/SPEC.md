@@ -894,8 +894,14 @@ configuration is read to check that `<a>` is in its `audiences` (with no configu
 characters, cleaned like repository text with its newlines kept; a key that is not one of the
 `audiences` is `config-invalid` (ARZ-46). For an audience with instructions, the prompt ends
 with a section `## Instructions from the configuration` that says the rules above come first and
-that a note breaking them fails `arz check` whatever the instructions say, then the text as a
-block quote; without instructions the prompt is unchanged. `arz write` records the
+that `arz check` rejects an uncited line, a citation the facts do not hold or an unbacked
+deployed claim whatever the instructions say, and that the rules it cannot check hold all the
+same, then the text as a block quote (a line or
+paragraph separator starts a new quoted line); without instructions the prompt is unchanged.
+Instructions reach the model as part of its system prompt, so they are trusted like code:
+`arz check` cannot tell whether a note is complete or fair, and instructions can steer what a
+note leaves out within the check's limits. Review changes to `.arz.toml` as code (for example
+through CODEOWNERS), and run `arz write` only on trusted refs. `arz write` records the
 instructions it added in its result (§7.2). A prompt is guidance; `arz check`, not the prompt,
 decides what a note may say, so instructions never relax it.
 
