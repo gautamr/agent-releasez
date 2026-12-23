@@ -94,6 +94,8 @@ pub enum Code {
     UnknownCitation,
     /// A deployed claim the facts do not back.
     UnsupportedDeployed,
+    /// A note line with a link, an image, a URL or HTML outside a cited quote (ARZ-36).
+    LinkInNote,
     /// `arz version` found nothing to release since the component's latest release.
     NoRelease,
     /// The tag a command would name or create already exists; tags are never moved.
@@ -143,6 +145,7 @@ impl Code {
             Self::UncitedLine => "uncited-line",
             Self::UnknownCitation => "unknown-citation",
             Self::UnsupportedDeployed => "unsupported-deployed",
+            Self::LinkInNote => "link-in-note",
             Self::NoRelease => "no-release",
             Self::TagExists => "tag-exists",
             Self::DeployUnconfirmed => "deploy-unconfirmed",
@@ -186,6 +189,7 @@ impl Code {
             Self::UncitedLine
             | Self::UnknownCitation
             | Self::UnsupportedDeployed
+            | Self::LinkInNote
             | Self::NoRelease => Outcome::Rejected,
             Self::TagExists | Self::DeployUnconfirmed => Outcome::Refused,
             Self::Internal => Outcome::Internal,

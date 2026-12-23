@@ -317,7 +317,10 @@ terminal and on a runner. In short, the check wants:
 - a line that says *deployed*, *live*, *shipped*, *released* or *rolled out* (headings included)
   may cite only things the facts mark as deployed, which only the facts of a deploy
   (`--deploy`, see [Deploys](#deploys)) do; otherwise say "committed" or "pushed", as each
-  commit's `delivery` shows.
+  commit's `delivery` shows;
+- no line has a link, an image, a web address or HTML (`link-in-note`): name the thing in words
+  and cite it. A web address inside a commit summary the line quotes and cites is fine; arz
+  escapes it so it is no link.
 
 Text in `“…”` that is exactly the escaped text of something the same line cites (a commit
 summary, a task title) is a quotation, not a claim: a rendered note quotes a commit message that

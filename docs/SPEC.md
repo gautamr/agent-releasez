@@ -782,8 +782,8 @@ other quoted span is read like plain text, so the marking is no way around the c
 themselves are never read for claim words, so a board prefix such as `LIVE` makes no claim.
 
 Text from the facts is escaped when a renderer writes it into a note: `\`, `[`, `]`, `<`, `>`,
-`` ` ``, `*`, `_`, `!`, `“` and `”` are preceded by `\`, a `#` that would start the text is
-preceded by `\`, and a newline becomes a space, so each item stays on its own line and repository
+`` ` ``, `*`, `_`, `!`, `“` and `”` are preceded by `\`, so are the `:` of `://` and the `.` of a
+`www.` that starts a word, a `#` that would start the text is preceded by `\`, and a newline becomes a space, so each item stays on its own line and repository
 text can neither forge a citation, nor end a quoted span, nor become a heading that escapes the
 check, nor inject a link, an image or HTML. The check reads a note the same way: a `\` makes the
 next character plain text; `[…]` is a citation only when its content has the shape of an id (a
@@ -800,6 +800,17 @@ characters (soft hyphens, zero-width joiners) are dropped, so `de*ploy*ed` is `d
 claim words are a guard against an accidental or careless claim, not against a writer set on
 getting past them: synonyms ("launched", "in production"), HTML entities and look-alike letters
 are not matched.
+
+A note carries no link, image, URL or HTML (ARZ-36, the owner's decision of 2026-12-23). `arz
+check` rejects a line with `link-in-note` when, outside the quoted spans it skips for claims (the
+exact escaped text of an item the line cites), the line as written has an unescaped `](` (an
+inline link) or `![` (an image), a `<` before a letter or `/` (an HTML tag or an autolink, read
+before HTML is removed, since a tag the reader never sees can still load an image), a `://`, a
+`www.` that starts a word, or is a link reference definition (`[label]: destination`, with
+nothing or a title after it), which a `[text][label]` would link to. HTML comments stay allowed
+and invisible. Inside a skipped quoted span a URL may appear, because the renderer's escape also
+writes the `:` of `://` and the `.` of a word-starting `www.` as `\:` and `\.`, so GitHub makes no
+link of it. Bare email addresses are not rejected: they open a mail program and fetch nothing.
 
 ### 6.2 Templates
 
@@ -895,7 +906,7 @@ Only the `arz` binary chooses the code.
 | Code | Outcome | Examples |
 | --- | --- | --- |
 | 0 | `success` | facts written; a note accepted; a diverged range reported as a warning |
-| 1 | `rejected` | `arz check` found an uncited line, an unknown citation, or a deployed claim the facts do not support; `arz write` produced a draft that failed the check; `arz version` found nothing to release (`no-release`, §2.4) |
+| 1 | `rejected` | `arz check` found an uncited line, an unknown citation, a deployed claim the facts do not support, or a link, image, URL or HTML (`link-in-note`); `arz write` produced a draft that failed the check; `arz version` found nothing to release (`no-release`, §2.4) |
 | 2 | `usage` | an unknown flag or ref, an invalid configuration, a facts file that is malformed or of another schema version (clap uses 2 for its own usage errors) |
 | 3 | `surroundings` | shallow history or missing tags, git missing or older than 2.34, git-cliff or oasdiff missing or at another version than the pin, a missing credential, an endpoint that fails or answers with an unknown commit, a path that cannot be read or written |
 | 4 | `refused` | `arz tag` before the deploy is confirmed, or on a tag that exists; any action a rule of §6 forbids |
@@ -907,7 +918,7 @@ surroundings problem means the result cannot be trusted; a refusal and a rejecti
 on input that was read in full. Every problem still appears in the output.
 
 A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-citation`,
-`unsupported-deployed`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
+`unsupported-deployed`, `link-in-note`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
 `grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`, `config-unsupported`,
 `flag-invalid`, `audience-unknown`, `pushed-missing`, `board-missing`, `task-not-on-board`, `decision-not-on-board`,
 `board-file-unreadable`, `no-release`, `first-release`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `deploy-tag-ignored`, `tag-exists`) and a
