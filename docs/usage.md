@@ -136,7 +136,10 @@ audiences = ["operations"]                    # default: every audience of the c
   `compatible`, agreeing with `level`: `error` or `warning` for breaking, `info` for
   compatible), `level`, `operation` (or null), `text`, `spec` and optional `paths`, the files
   whose commits it cites (the changes file itself when it names none). Anything else is
-  `config-invalid`, naming the item. The facts record the file as `contract_changes`.
+  `config-invalid`, naming the item (SPEC §4.1 has the limits). The file must list every change
+  since the last release, since only its state at the to-ref is read, and a range that ends
+  before the file existed is `config-invalid`. The facts record the file as
+  `contract_changes`.
 - **Migrations** are the files the range adds that match a glob.
 - **Hints** mark the commits that change a matching file as action required, with your action
   text. Two hints need no configuration: `contract` for a breaking contract change and

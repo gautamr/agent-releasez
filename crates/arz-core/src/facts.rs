@@ -739,6 +739,18 @@ mod tests {
         );
     }
 
+    // ARZ-45 AC #3: contract_changes is optional, so a facts file written before it still reads.
+    #[test]
+    fn a_facts_file_without_contract_changes_still_reads() {
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let mut facts = arbitrary::facts().new_tree(&mut runner).unwrap().current();
+        let mut json: serde_json::Value = serde_json::from_str(&facts.to_json().unwrap()).unwrap();
+        json.as_object_mut().unwrap().remove("contract_changes");
+        let read = Facts::parse(&json.to_string()).unwrap();
+        facts.contract_changes = None;
+        assert_eq!(read, facts);
+    }
+
     // ARZ-44 AC #1: body is optional, so a facts file written before it still reads.
     #[test]
     fn a_facts_file_without_commit_bodies_still_reads() {

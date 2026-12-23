@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-23T20:50:00Z'
-updated_date: '2026-12-23T21:39:00Z'
+updated_date: '2026-12-23T21:53:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -23,9 +23,9 @@ Requested 2026-12-23 by a project that pins arz c666980. The file is repository 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A component can name a committed JSON file of contract changes, each with id, impact (breaking or compatible), level, operation, text and spec; a file that breaks the shape is config-invalid or facts-invalid naming the item (unit and command tests)
-- [ ] #2 Each item cites the commits of the range that changed the files it names, and arz check gates every line that mentions it as for oasdiff's changes (command test)
-- [ ] #3 The facts record where contract changes came from (oasdiff or the file) (schema test)
+- [x] #1 A component can name a committed JSON file of contract changes, each with id, impact (breaking or compatible), level, operation, text and spec; a file that breaks the shape is config-invalid or facts-invalid naming the item (unit and command tests)
+- [x] #2 Each item cites the commits of the range that changed the files it names, and arz check gates every line that mentions it as for oasdiff's changes (command test)
+- [x] #3 The facts record where contract changes came from (oasdiff or the file) (schema test)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -39,4 +39,17 @@ Evidence (2026-12-23):
 - AC2: items cite the commits that changed their paths or the changes file; the rendered integrators note passes arz check, and quoting a change's text while citing another commit is unsupported-deployed (command test).
 - AC3: facts.contract_changes {path, blob} recorded, oasdiff absent from tools; schema snapshot fixtures/expected/schema-v1.json updated (contract_changes object or null, default null).
 - mise run test exit 0 (313 tests); mise run lint exit 0; mise run rust:ci exit 0 (no new dependency).
+
+Review fixes (2026-12-23):
+- Architect and security reviews both found one BLOCKER: errors built from serde's text could repeat crafted values (terminal escapes, fake annotations). The file is now checked by arz's own rules with fixed messages that never repeat a value (unit test with an escape-laden key, value, id, text and operation).
+- Security SHOULDs taken: id and spec are 1-100 of [A-Za-z0-9._-]; operation is null or one line up to 200; text one line up to 1000; paths must lie inside the component's path; at most 1 MiB and 1000 changes.
+- Architect SHOULDs taken: the file is read and checked in locate, with git only, so a wrong file is exit 2 before git-cliff is looked for (command test with a PATH holding only git); arz version's contract rule reads the file (major bump; no-release names the file; command test); SPEC 4.1 and usage say the file must list every change since the last release and that a range ending before the file existed is config-invalid; SPEC 2.4, 3.2 and 4.2 tables mention the file; a facts file without contract_changes still reads (unit test).
+- Left for the owner: warning or combining when a range rewrites the file more than once (ARZ-48); repeated JSON keys keep the last (documented).
+- mise run test exit 0 (315 tests); mise run lint exit 0; mise run rust:ci exit 0.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A component may name contract_changes, a committed JSON file of precomputed contract changes, instead of openapi. arz reads it from git at the to-commit with the usage checks, before any tool; checks it with fixed messages that never repeat its values (shape, names, one-line text, paths inside the component, 1 MiB and 1000 changes); counts it only when the range changed it; and cites each change's commits by its paths or the file. Facts record contract_changes {path, blob}; arz version's contract rule reads it. Checks: mise run lint 0, mise run test 0 (315), mise run rust:ci 0. Open: ARZ-48 (a range that rewrites the file twice).
+<!-- SECTION:FINAL_SUMMARY:END -->
