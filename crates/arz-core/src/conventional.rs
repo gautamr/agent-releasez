@@ -65,34 +65,42 @@ pub fn parse(message: &str) -> Option<Conventional> {
     })
 }
 
-/// The commit body: the message after the subject line, without its leading and trailing blank
-/// lines, the trailing spaces of each line, or a last paragraph made only of footers and git
-/// trailers (`Co-Authored-By: …`, `Refs #12`) or opened by a breaking-change footer, which has
-/// its own field. `None` when nothing is left. It applies to any message, Conventional or not.
+/// The commit body: the message after the subject line, with each line's trailing whitespace
+/// dropped, without identity trailers (`Signed-off-by`, `Co-authored-by` and the like, which
+/// carry e-mail addresses) or `(cherry picked from commit …)` lines wherever they stand, without
+/// a last paragraph of trailers (lines such as `Refs: #12`, `Change-Id: I0` or `Closes #4`, or a
+/// breaking-change footer, which has its own field), and with the paragraphs left joined by one
+/// blank line. `None` when nothing is left. It applies to any message, Conventional or not.
 ///
 /// ```
 /// use arz_core::conventional::body;
 ///
-/// let message = "fix: a\n\nWhy it broke.\n\nSigned-off-by: X <x@e.test>\n";
+/// let message = "fix: a\n\nWhy it broke.\n\nRefs: #12\nSigned-off-by: X <x@e.test>\n";
 /// assert_eq!(body(message).as_deref(), Some("Why it broke."));
 /// ```
 #[must_use]
 pub fn body(message: &str) -> Option<String> {
-    let lines: Vec<&str> = message.lines().skip(1).map(str::trim_end).collect();
+    let lines: Vec<&str> = message
+        .lines()
+        .skip(1)
+        .map(str::trim_end)
+        .filter(|line| {
+            !is_identity_trailer(line) && !line.starts_with("(cherry picked from commit ")
+        })
+        .collect();
     let paragraphs: Vec<&[&str]> = lines
         .split(|line| line.is_empty())
         .filter(|paragraph| !paragraph.is_empty())
         .collect();
-    let is_footers = |paragraph: &&[&str]| {
-        paragraph
-            .first()
-            .is_some_and(|first| breaking_token(first).is_some())
-            || paragraph
-                .iter()
-                .all(|line| is_footer(line) || line.starts_with([' ', '\t']))
+    let is_trailers = |paragraph: &&[&str]| match paragraph.first() {
+        Some(first) if breaking_token(first).is_some() => true,
+        Some(first) if is_trailer(first) => paragraph
+            .iter()
+            .all(|line| is_trailer(line) || line.starts_with([' ', '\t'])),
+        _ => false,
     };
     let kept = match paragraphs.split_last() {
-        Some((last, rest)) if is_footers(last) => rest,
+        Some((last, rest)) if is_trailers(last) => rest,
         _ => paragraphs.as_slice(),
     };
     let text = kept
@@ -101,6 +109,51 @@ pub fn body(message: &str) -> Option<String> {
         .collect::<Vec<_>>()
         .join("\n\n");
     (!text.is_empty()).then_some(text)
+}
+
+/// Trailers that name a person, by their token in any case.
+const IDENTITY_TRAILERS: [&str; 10] = [
+    "signed-off-by",
+    "co-authored-by",
+    "reviewed-by",
+    "acked-by",
+    "tested-by",
+    "reported-by",
+    "suggested-by",
+    "helped-by",
+    "reviewed-on",
+    "cc",
+];
+
+/// One-word trailer tokens that are not prose (`Why: …` is prose).
+const WORD_TRAILERS: [&str; 10] = [
+    "refs", "ref", "closes", "close", "fixes", "fix", "resolves", "resolve", "see", "issue",
+];
+
+/// A trailer line that names a person: `Signed-off-by: Ann <ann@e.test>`.
+fn is_identity_trailer(line: &str) -> bool {
+    line.split_once(':').is_some_and(|(token, _)| {
+        IDENTITY_TRAILERS
+            .iter()
+            .any(|known| token.eq_ignore_ascii_case(known))
+    })
+}
+
+/// A trailer line: a breaking-change footer, `Token #value`, or `Token: value` whose token has a
+/// `-` (`Change-Id`) or is a known word (`Refs`, `Closes`).
+fn is_trailer(line: &str) -> bool {
+    let word = |token: &str| {
+        !token.is_empty() && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    breaking_token(line).is_some()
+        || line.split_once(" #").is_some_and(|(token, _)| word(token))
+        || line.split_once(": ").is_some_and(|(token, _)| {
+            word(token)
+                && (token.contains('-')
+                    || WORD_TRAILERS
+                        .iter()
+                        .any(|known| token.eq_ignore_ascii_case(known)))
+        })
 }
 
 /// The value of the first breaking-change footer, up to the next footer or the end.
@@ -165,6 +218,37 @@ mod tests {
             body("feat: a\nno blank line before\n"),
             Some("no blank line before".to_owned())
         );
+    }
+
+    // ARZ-44 reviews: identity trailers go wherever they stand, a cherry-pick line counts as a
+    // trailer, and indented lines and prose that looks like `Token: value` stay.
+    #[test]
+    fn identity_trailers_go_and_prose_stays() {
+        let squash = "feat: x (#12)\n\n* part one\n\nSigned-off-by: Ann <ann@e.test>\n\n* part two\n\nCo-authored-by: Bob <bob@e.test>\n";
+        assert_eq!(body(squash), Some("* part one\n\n* part two".to_owned()));
+        let picked = "fix: y\n\nWhy.\n\nSigned-off-by: Ann <ann@e.test>\n(cherry picked from commit 0123456789abcdef0123456789abcdef01234567)\n";
+        assert_eq!(body(picked), Some("Why.".to_owned()));
+        let mixed = "fix: y\n\nWhy.\nReviewed-by: Ann <ann@e.test>\nIt held.\n";
+        assert_eq!(body(mixed), Some("Why.\nIt held.".to_owned()));
+        assert_eq!(
+            body("fix: a\n\nRun:\n\n    cargo test\n"),
+            Some("Run:\n\n    cargo test".to_owned())
+        );
+        assert_eq!(
+            body("fix: a\n\nWhy: the export was slow.\n"),
+            Some("Why: the export was slow.".to_owned())
+        );
+        assert_eq!(
+            body("Merge pull request #7 from x/y\n\nfeat: add x\n"),
+            Some("feat: add x".to_owned())
+        );
+        assert_eq!(body("fix: a\n\nCloses #4\nChange-Id: I0\n"), None);
+        for message in [squash, picked, mixed] {
+            assert!(
+                !body(message).unwrap_or_default().contains('@'),
+                "{message}"
+            );
+        }
     }
 
     #[test]
