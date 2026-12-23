@@ -31,9 +31,15 @@ pub struct Config {
     pub pushed: Option<String>,
     /// The model of `arz write --engine api`.
     pub model: Option<String>,
+    /// Extra writer instructions per audience, cleaned; added to the writer prompt after its
+    /// rules, which come first (ARZ-46).
+    pub instructions: BTreeMap<String, String>,
     /// Components by name.
     pub components: BTreeMap<String, Component>,
 }
+
+/// The longest writer instructions text an audience may have, in characters (ARZ-46).
+pub const MAX_INSTRUCTIONS_CHARS: usize = 2000;
 
 /// Where the Backlog.md board is (SPEC §3.1, §4.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +130,7 @@ impl Config {
             cliff: None,
             pushed: None,
             model: None,
+            instructions: BTreeMap::new(),
             components: BTreeMap::from([(
                 DEFAULT_COMPONENT.to_owned(),
                 Component::whole(vec!["engineering".to_owned()]),
@@ -258,6 +265,8 @@ struct File {
     pushed: Option<String>,
     model: Option<String>,
     #[serde(default)]
+    instructions: BTreeMap<String, String>,
+    #[serde(default)]
     components: BTreeMap<String, ComponentFile>,
 }
 
@@ -346,6 +355,25 @@ impl File {
         self.pushed
             .iter()
             .try_for_each(|pushed| pushed_ref(pushed))?;
+        let instructions = self
+            .instructions
+            .into_iter()
+            .map(|(audience, text)| {
+                if !audiences.contains(&audience) {
+                    return Err(Invalid(format!(
+                        "instructions.{} is not one of the audiences: {}",
+                        crate::clean(&audience),
+                        audiences.join(", ")
+                    )));
+                }
+                if text.trim().is_empty() || text.chars().count() > MAX_INSTRUCTIONS_CHARS {
+                    return Err(Invalid(format!(
+                        "instructions.{audience} must hold 1 to {MAX_INSTRUCTIONS_CHARS} characters"
+                    )));
+                }
+                Ok((audience, crate::clean(text.trim())))
+            })
+            .collect::<Result<BTreeMap<_, _>, Invalid>>()?;
         let components = if self.components.is_empty() {
             BTreeMap::from([(
                 DEFAULT_COMPONENT.to_owned(),
@@ -368,6 +396,7 @@ impl File {
             cliff: self.cliff,
             pushed: self.pushed,
             model: self.model,
+            instructions,
             components,
         })
     }
@@ -755,6 +784,38 @@ anchor = "build"
             assert!(component.path.is_whole_repository());
             assert_eq!(config.audiences, ["engineering"]);
             assert_eq!(config.output, "release-notes");
+        }
+    }
+
+    // ARZ-46 AC #1: instructions are optional per configured audience, bounded and cleaned.
+    #[test]
+    fn instructions_are_per_configured_audience() {
+        let read = Config::parse(
+            "version = 1\naudiences = [\"engineering\", \"integrators\"]\n[instructions]\nintegrators = \"\"\"\nPlain sentences for app developers.\nSay what the app must do.\n\"\"\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            read.instructions.get("integrators").map(String::as_str),
+            Some("Plain sentences for app developers.\nSay what the app must do.")
+        );
+        assert_eq!(read.instructions.get("engineering"), None);
+        let long = "x".repeat(super::MAX_INSTRUCTIONS_CHARS + 1);
+        for (text, expected) in [
+            (
+                "version = 1\n[instructions]\nstakeholders = \"x\"\n".to_owned(),
+                "instructions.stakeholders is not one of the audiences: engineering",
+            ),
+            (
+                "version = 1\n[instructions]\nengineering = \"  \"\n".to_owned(),
+                "must hold 1 to 2000 characters",
+            ),
+            (
+                format!("version = 1\n[instructions]\nengineering = \"{long}\"\n"),
+                "must hold 1 to 2000 characters",
+            ),
+        ] {
+            let error = Config::parse(&text).unwrap_err().0;
+            assert!(error.contains(expected), "{expected} in {error}");
         }
     }
 

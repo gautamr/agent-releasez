@@ -100,6 +100,20 @@ pub struct RunResult {
     /// The deploy tag `arz tag` created; absent for every other run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// The configured writer instructions `arz write` added to the prompt, per audience it
+    /// drafted for; absent when it used none and for every other command (ARZ-46).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub instructions: Vec<UsedInstructions>,
+}
+
+/// The writer instructions from the configuration that a run added to an audience's prompt
+/// (ARZ-46).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UsedInstructions {
+    /// The audience.
+    pub audience: String,
+    /// The instructions, as cleaned from the configuration.
+    pub text: String,
 }
 
 /// Item counts per kind, in the kind order of SPEC §4.2.
@@ -183,6 +197,7 @@ impl RunResult {
             problems: entries,
             version: None,
             tag: None,
+            instructions: Vec::new(),
         }
     }
 
@@ -200,6 +215,15 @@ impl RunResult {
     pub fn with_tag(self, tag: String) -> Self {
         Self {
             tag: Some(tag),
+            ..self
+        }
+    }
+
+    /// The same result, with the writer instructions `arz write` used (ARZ-46).
+    #[must_use]
+    pub fn with_instructions(self, instructions: Vec<UsedInstructions>) -> Self {
+        Self {
+            instructions,
             ..self
         }
     }

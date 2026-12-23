@@ -1,6 +1,6 @@
 //! `arz prompt`: prints the writer prompt every writing mode follows (SPEC §5, §6.3).
 
-use arz_core::prompt::writer_prompt;
+use arz_core::prompt::writer_prompt_with;
 use arz_core::{Code, Problem};
 use arz_io::{EnvSnapshot, Git, Workspace};
 
@@ -15,8 +15,8 @@ pub(crate) struct PromptArgs {
     config: Option<String>,
 }
 
-/// The prompt for a configured audience. It depends on the audience alone: the configuration is
-/// read only to check that the audience is in it.
+/// The prompt for a configured audience, with the writer instructions the configuration adds for
+/// it, if any, after the rules (ARZ-46).
 ///
 /// # Errors
 ///
@@ -26,7 +26,10 @@ pub(crate) fn run(args: &PromptArgs, env: &EnvSnapshot) -> Result<String, Proble
     let workspace = Workspace::new(git.root());
     let (config, _) = crate::facts::load_config(&git, &workspace, args.config.as_deref())?;
     if config.audiences.contains(&args.audience) {
-        Ok(writer_prompt(&args.audience))
+        Ok(writer_prompt_with(
+            &args.audience,
+            config.instructions.get(&args.audience).map(String::as_str),
+        ))
     } else {
         Err(Problem::error(
             Code::AudienceUnknown,

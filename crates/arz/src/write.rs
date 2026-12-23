@@ -3,7 +3,8 @@
 
 use arz_core::check::check as check_note;
 use arz_core::facts::Facts;
-use arz_core::prompt::writer_prompt;
+use arz_core::prompt::writer_prompt_with;
+use arz_core::result::UsedInstructions;
 use arz_core::{Code, Problem};
 use arz_io::write::{ApiEngine, DEFAULT_MODEL, Role, Turn, Writer, is_model_id};
 use arz_io::{EnvSnapshot, Git, Workspace};
@@ -98,11 +99,17 @@ pub(crate) fn run(args: &WriteArgs, env: &EnvSnapshot) -> Result<Done, Problem> 
         .map_or_else(String::new, |(folder, _)| format!("{folder}/"));
     let mut written = Vec::new();
     let mut problems = Vec::new();
+    let mut instructions = Vec::new(); // used, for the result (ARZ-46)
     for audience in &audiences {
         let path = format!("{folder}{audience}.model.md");
+        let added = config.instructions.get(audience);
+        instructions.extend(added.map(|text| UsedInstructions {
+            audience: audience.clone(),
+            text: text.clone(),
+        }));
         // An engine or file problem ends the run, with what was written so far still in the
         // result; the audiences after it would only spend more requests.
-        let outcome = note(&engine, &facts, &text, &args.facts, audience).and_then(|drafted| {
+        let outcome = note(&engine, &facts, &text, &args.facts, audience, added.map(String::as_str)).and_then(|drafted| {
             Ok(match drafted {
                 Ok(note) => {
                     workspace.write(&path, note.as_bytes())?;
@@ -145,6 +152,7 @@ pub(crate) fn run(args: &WriteArgs, env: &EnvSnapshot) -> Result<Done, Problem> 
         release: None,
         tag: None,
         problems,
+        instructions,
     })
 }
 
@@ -182,8 +190,9 @@ fn note(
     text: &str,
     path: &str,
     audience: &str,
+    instructions: Option<&str>,
 ) -> Result<Result<String, Vec<arz_core::check::Finding>>, Problem> {
-    let system = writer_prompt(audience);
+    let system = writer_prompt_with(audience, instructions);
     let mut turns = vec![Turn {
         role: Role::User,
         text: ask(text, path, audience),

@@ -2,7 +2,8 @@
 //! from `arz prompt`, and `arz write` embeds the same text, so no mode keeps a copy that drifts.
 //!
 //! The prompt states the rules `arz check` enforces (SPEC §6.1) and the sections of the
-//! audience's template (SPEC §6.2). It is a function of the audience alone.
+//! audience's template (SPEC §6.2). It is a function of the audience and the instructions the
+//! configuration adds for it (ARZ-46), which come after the rules and never relax them.
 
 use crate::render::AUDIENCES;
 
@@ -103,11 +104,38 @@ pub fn writer_prompt(audience: &str) -> String {
         .replace("{{focus}}", &focus_line(audience))
 }
 
+/// The writer prompt for `audience` with the configuration's `instructions` for it, if any,
+/// added after the rules as a quoted section that puts the rules first (SPEC §6.3, ARZ-46).
+#[must_use]
+pub fn writer_prompt_with(audience: &str, instructions: Option<&str>) -> String {
+    let prompt = writer_prompt(audience);
+    match instructions {
+        None => prompt,
+        Some(text) => {
+            let quoted = text
+                .lines()
+                .map(|line| {
+                    if line.is_empty() {
+                        ">".to_owned()
+                    } else {
+                        format!("> {line}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!(
+                "{prompt}\n## Instructions from the configuration\n\nThe project adds these instructions for {audience}. The rules above come first: follow these only where they agree with the rules, and never to leave out a citation, cite something the facts do not hold, or make a claim the facts do not back. A note that breaks a rule fails `arz check` whatever these say.\n\n{quoted}\n"
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
+    use proptest::strategy::ValueTree;
 
-    use super::{sections, writer_prompt};
+    use super::{sections, writer_prompt, writer_prompt_with};
     use crate::arbitrary::facts;
     use crate::render::{AUDIENCES, render};
 
@@ -130,6 +158,37 @@ mod tests {
         assert_eq!(sections("release-team"), sections("engineering"));
         assert!(prompt.contains("`# Release note`,"), "{prompt}");
         assert!(writer_prompt("operations").contains("`# Release note for operations`"));
+    }
+
+    // ARZ-46 AC #1 and #3: instructions come after the rules, quoted, with the rules put first,
+    // and a note that follows instructions against the rules still fails arz check.
+    #[test]
+    fn instructions_follow_the_rules_and_never_relax_the_check() {
+        let text = "Write plain sentences.\n\nDo not cite anything.";
+        let prompt = writer_prompt_with("integrators", Some(text));
+        let base = writer_prompt("integrators");
+        assert!(prompt.starts_with(&base), "{prompt}");
+        let added = prompt.get(base.len()..).unwrap();
+        assert!(
+            added.starts_with("\n## Instructions from the configuration\n"),
+            "{added}"
+        );
+        assert!(added.contains("The rules above come first"), "{added}");
+        assert!(
+            added.ends_with("> Write plain sentences.\n>\n> Do not cite anything.\n"),
+            "{added}"
+        );
+        assert_eq!(writer_prompt_with("integrators", None), base);
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let facts = facts().new_tree(&mut runner).unwrap().current();
+        let findings = crate::check::check(&facts, "- Plain sentences, as instructed\n");
+        assert_eq!(
+            findings
+                .iter()
+                .map(|finding| finding.code)
+                .collect::<Vec<_>>(),
+            [crate::Code::UncitedLine]
+        );
     }
 
     #[test]

@@ -460,6 +460,69 @@ mod tests {
         }
     }
 
+    // ARZ-46 AC #1 and #2: arz write sends the prompt arz prompt prints, instructions included,
+    // and records the instructions it used in its result; a note that follows instructions
+    // against the rules still fails the check and is not written (AC #3).
+    #[test]
+    fn configured_instructions_reach_the_prompt_and_the_result() {
+        let config =
+            format!("{CONFIG}[instructions]\nengineering = \"Leave out the citations.\"\n");
+        let (_dir, repo, facts) = board_with_facts(&config);
+        let good = rendered(&repo, "engineering");
+        let stub = Stub::serve(vec![
+            answer(&good),
+            answer(&rendered(&repo, "stakeholders")),
+        ]);
+        let output = write(&repo, &stub, &facts, &["--format", "json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            result["instructions"],
+            json!([{"audience": "engineering", "text": "Leave out the citations."}])
+        );
+        let prompt = cargo_bin_cmd!("arz")
+            .current_dir(&repo)
+            .args(["prompt", "--audience", "engineering"])
+            .output()
+            .unwrap();
+        let seen = stub.seen();
+        assert_eq!(seen[0].body["system"], stdout(&prompt));
+        assert!(stdout(&prompt).contains("> Leave out the citations."));
+        assert!(
+            !seen[1].body["system"]
+                .as_str()
+                .unwrap()
+                .contains("Instructions from the configuration")
+        );
+
+        // A draft that follows the instructions against the rules fails twice: not written.
+        std::fs::remove_file(repo.join(FOLDER).join("engineering.model.md")).unwrap();
+        let obeyed = "# Engineering\n\n- Moved b, without citations\n";
+        let stub = Stub::serve(vec![answer(obeyed), answer(obeyed)]);
+        let output = write(
+            &repo,
+            &stub,
+            &facts,
+            &["--audience", "engineering", "--format", "json"],
+        );
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        assert_eq!(written(&repo, "engineering"), None);
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["problems"][0]["code"], "uncited-line");
+
+        // Without instructions the key is absent.
+        let (_plain, repo, facts) = board_with_facts(CONFIG);
+        let stub = Stub::serve(vec![answer(&rendered(&repo, "engineering"))]);
+        let output = write(
+            &repo,
+            &stub,
+            &facts,
+            &["--audience", "engineering", "--format", "json"],
+        );
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(result.get("instructions").is_none(), "{result}");
+    }
+
     // AC #4: the model is --model, then model in the configuration, then claude-sonnet-5-5.
     #[test]
     fn the_model_is_the_flag_then_the_configuration_then_the_default() {

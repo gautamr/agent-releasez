@@ -147,6 +147,50 @@ mod tests {
             .stdout(expected("engineering"));
     }
 
+    // ARZ-46 AC #1: instructions for an audience come after its rules, under their own heading,
+    // with the rules put first; another audience's prompt is unchanged.
+    #[test]
+    fn configured_instructions_follow_the_rules() {
+        let config = format!(
+            "{CONFIG}[instructions]\nintegrators = \"\"\"\nWrite for app developers.\nSay what the app must change.\n\"\"\"\n"
+        );
+        let (_dir, repo) = board(Some(&config));
+        let output = arz(&repo)
+            .args(["prompt", "--audience", "integrators"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let prompt = text(&output.stdout);
+        let base = expected("integrators");
+        assert!(prompt.starts_with(&base), "{prompt}");
+        assert!(
+            prompt.ends_with("## Instructions from the configuration\n\nThe project adds these instructions for integrators. The rules above come first: follow these only where they agree with the rules, and never to leave out a citation, cite something the facts do not hold, or make a claim the facts do not back. A note that breaks a rule fails `arz check` whatever these say.\n\n> Write for app developers.\n> Say what the app must change.\n"),
+            "{prompt}"
+        );
+        arz(&repo)
+            .args(["prompt", "--audience", "engineering"])
+            .assert()
+            .success()
+            .stdout(expected("engineering"));
+
+        // Instructions for an audience that is not configured are a usage error.
+        std::fs::write(
+            repo.join(".arz.toml"),
+            format!("{CONFIG}[instructions]\nnobody = \"x\"\n"),
+        )
+        .unwrap();
+        let output = arz(&repo)
+            .args(["prompt", "--audience", "engineering"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+        assert!(
+            text(&output.stderr).contains("config-invalid"),
+            "{}",
+            text(&output.stderr)
+        );
+    }
+
     // AC #1: --audience is required; clap reports its absence with exit 2.
     #[test]
     fn the_audience_flag_is_required() {

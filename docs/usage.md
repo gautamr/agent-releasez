@@ -88,6 +88,7 @@ audiences = ["engineering", "integrators"]    # overrides the top-level list
 | `board` | where the Backlog.md board is: `path` in this repository, or `repository` (a label) and `path` in another |
 | `cliff` | a git-cliff configuration whose commit parsers give each commit its group; its templates are not used |
 | `pushed` | the one ref whose commits are marked `pushed` rather than `committed` |
+| `instructions.<audience>` | extra writer instructions for a configured audience, at most 2000 characters, added to its writer prompt after the rules (see Writing or editing a note yourself) |
 | `components.<name>.path` | the component's path prefix |
 | `components.<name>.tags` | the glob of its release tags, needed for `--release`, `--since-release` and `arz version` (there a literal prefix and one star) |
 | `components.<name>.audiences` | its audiences, a subset of the top-level list |
@@ -319,8 +320,10 @@ arz prompt --audience stakeholders > prompt.md
 work from one text: use only the facts file, cite every line, and never say deployed unless the
 facts do. It also lists the audience's sections. The audience must be one of the configuration's
 `audiences` (with no `.arz.toml`, only `engineering`); any other is a usage error
-(`audience-unknown`, exit 2). The prompt depends on the audience alone, so it is the same on a
-terminal and on a runner. In short, the check wants:
+(`audience-unknown`, exit 2). The prompt depends on the audience and the configuration's
+`[instructions]` for it alone, so it is the same on a terminal and on a runner. Instructions
+add a last section that puts the rules first: a note that follows them against the rules still
+fails `arz check`. In short, the check wants:
 
 
 - every line except blank lines and headings cites at least one thing from the facts, in square
@@ -368,8 +371,9 @@ arz write --engine api --facts … --audience stakeholders --model claude-opus-5
 ```
 
 Each note goes beside the facts as `<audience>.model.md`, so the rendered `<audience>.md` stays as
-it was. The model sees the audience's writer prompt (`arz prompt`) and the facts file, nothing
-else. A draft the check rejects goes back to the model once with the rejected lines; if the
+it was. The model sees the audience's writer prompt (`arz prompt`, with any configured instructions)
+and the facts file, nothing else; the JSON result lists the instructions it used as
+`instructions`. A draft the check rejects goes back to the model once with the rejected lines; if the
 revision fails too, that note is not written (a file from an earlier run stays as it was, and
 the message says so), each rejected line is reported at its line, and arz exits 1. A repeated
 `--audience` is written once. The model is `--model`, then `model` in `.arz.toml`, then `claude-sonnet-5-5`; pin it in
