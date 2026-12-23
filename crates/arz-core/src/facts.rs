@@ -39,6 +39,11 @@ pub struct Facts {
     /// The git-cliff configuration that classified the commits; `path` is null for arz's
     /// embedded default.
     pub cliff: FileFacts,
+    /// The committed contract changes file the contract changes were read from, at the range's
+    /// second end; null when oasdiff compared `OpenAPI` files or no contract is configured, and
+    /// in a facts file written before this field.
+    #[serde(default)]
+    pub contract_changes: Option<FileFacts>,
     /// The board read; null without a board.
     pub board: Option<BoardFacts>,
     /// The pinned versions of the tools that ran; a tool that did not run is absent.

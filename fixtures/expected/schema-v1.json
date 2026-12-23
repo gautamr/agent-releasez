@@ -34,6 +34,18 @@
         }
       ]
     },
+    "contract_changes": {
+      "description": "The committed contract changes file the contract changes were read from, at the range's\nsecond end; null when oasdiff compared `OpenAPI` files or no contract is configured, and\nin a facts file written before this field.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileFacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "kinds": {
       "description": "Every delta kind, produced or not.",
       "$ref": "#/$defs/Kinds"

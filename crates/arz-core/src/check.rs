@@ -197,6 +197,7 @@ mod tests {
                 path: None,
                 blob: id('f'),
             },
+            contract_changes: None,
             board: None,
             tools: std::collections::BTreeMap::new(),
             kinds: Kinds {
