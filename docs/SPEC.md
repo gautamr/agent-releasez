@@ -698,6 +698,25 @@ Mode 1 needs no command: a skill in the personal agent layer drives `facts`, `pr
 `claude-sonnet-5-5`, changed with `--model` or `model` in the configuration; the facts and the
 check, not the model, decide what a note may say.
 
+Mode 3 (ARZ-13). `arz write --engine api --facts <path> [--audience <a>]… [--model <id>]
+[--config <path>]` writes a note for each audience given, by default every audience of the facts'
+component; an audience the component does not list is `audience-unknown` (exit 2). The model is
+`--model`, then `model` in the configuration, then `claude-sonnet-5-5`; an id that is not at most
+100 letters, digits, `.`, `-`, `_` and `:` is `flag-invalid` or `config-invalid`. The key comes
+from `ANTHROPIC_API_KEY` alone, never a flag or the configuration. When it is unset, empty or
+holds anything but letters, digits, `-` and `_`, arz sends nothing, writes nothing and exits 3
+with `credential-missing`, so a job can skip the step or run `arz render` instead. Each request
+goes to `https://api.anthropic.com/v1/messages` (Messages API version `2023-06-01`, at most 8192
+output tokens), with the audience's writer prompt (§6.3) as the system prompt and the facts file
+as written, inside a `<facts>` block, as the one user turn. A draft that fails `arz check` goes
+back once, with the lines the check rejected; a draft that passes is written beside the facts
+file as `<audience>.model.md`, so a rendered `<audience>.md` is never overwritten. When the
+revised draft fails too, nothing is written for that audience and each rejected line is a problem
+at that path and line (exit 1). A code fence around a whole draft is removed first. An answer
+other than 200, a model that stops at `max_tokens`, or a request curl cannot make is
+`tool-failed` (exit 3), naming the status and the API's error type, with the key never in the
+message. Model notes are not byte-identical between runs; their facts and the check are.
+
 ## 6. Rules
 
 1. Same refs and configuration (and, for a board in another repository, the same board commit)
@@ -724,8 +743,10 @@ check, not the model, decide what a note may say.
    `PATH`), so a terminal and a runner give the same output. git-cliff reads `.git/info/grafts`
    through libgit2 and cannot be told not to, so a repository with a grafts file exits 3 with
    `grafts-present` and the conversion (`git replace --convert-graft-file`); grafts are
-   deprecated in git. The `write` engines are not fact producers; ARZ-12 and ARZ-13 state their
-   environments.
+   deprecated in git. The `write` engines are not fact producers. Mode 3 runs `curl -q --config -`
+   with the same cleared environment, so no proxy variable, `~/.curlrc` or credential of another
+   tool takes part, and its whole request, key included, on standard input: the key is in no
+   argument and no environment variable of a child process. ARZ-12 states mode 2's environment.
 
 ### 6.1 Citations
 

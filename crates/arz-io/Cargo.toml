@@ -14,6 +14,8 @@ workspace = true
 
 [dependencies]
 arz-core.workspace = true
+# The request and answer of the Messages API (arz write --engine api); already a dependency of arz-core.
+serde_json.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

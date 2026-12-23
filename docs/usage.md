@@ -94,8 +94,8 @@ audiences = ["engineering", "integrators"]    # overrides the top-level list
 | `components.<name>.version_rule` | what decides `arz version`: `semver` (Conventional Commits, the default) or `contract` (the API contract changes; needs `openapi`) |
 | `components.<name>.initial_version` | the version of a first release, `MAJOR.MINOR.PATCH`; default `0.1.0` |
 
-`model` is accepted and reserved for writing with a model, not built yet; it changes nothing
-today. `components.<name>.environments` name where a component is deployed and how arz finds
+`model` names the model of `arz write --engine api` (see
+[Writing with a model](#writing-with-a-model)); `--model` overrides it. `components.<name>.environments` name where a component is deployed and how arz finds
 what runs there (see [Deploys](#deploys)); an `endpoint` anchor is accepted but not read yet.
 
 Names of components, audiences and the board repository use lowercase letters, digits and `-`.
@@ -337,6 +337,32 @@ error[unsupported-deployed]: notes/api-1.4.0.md:9: the line says deployed (…),
 The check limits what a writer can invent; it does not prove that a cited item is described
 correctly. Read the note.
 
+
+### Writing with a model
+
+`arz write --engine api` asks the Anthropic Messages API to write each note from the facts file,
+and saves a note only when it passes `arz check`:
+
+```sh
+export ANTHROPIC_API_KEY=…            # from a secret in a workflow; never a flag or a file
+arz write --engine api --facts release-notes/api/v1.3.0..v1.4.0/facts.json
+arz write --engine api --facts … --audience stakeholders --model claude-opus-5-5
+```
+
+Each note goes beside the facts as `<audience>.model.md`, so the rendered `<audience>.md` stays as
+it was. The model sees the audience's writer prompt (`arz prompt`) and the facts file, nothing
+else. A draft the check rejects goes back to the model once with the rejected lines; if the
+revision fails too, that note is not written, each rejected line is reported at its line, and arz
+exits 1. The model is `--model`, then `model` in `.arz.toml`, then `claude-sonnet-5-5`; pin it in
+the configuration so a run does not change when the default does.
+
+The key is read from `ANTHROPIC_API_KEY` only and is never printed or written. Without it arz
+writes nothing and exits 3 with `credential-missing`: in a workflow, skip the step (for example on
+a pull request from a fork, which gets no secrets) or run `arz render` instead. arz sends the
+request through `curl`, which macOS and GitHub runners have; it runs curl with arz's cleared
+environment, so proxy variables and `~/.curlrc` are not used. An API error (a bad key, a model that
+does not exist, a rate limit after curl's two retries) exits 3 with `tool-failed` and the status.
+Each run costs the tokens of the facts file and the note, twice when a draft is revised.
 ## The next version of a component
 
 `arz version` prints the version the next release of a component should have, so a pipeline can
@@ -494,7 +520,8 @@ Every problem has a stable code and says what to do. The common ones:
 | `tool-missing`, `tool-version` | git, git-cliff or oasdiff is missing or at another version | install the pinned version: git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`), oasdiff 1.38.0 when an `openapi` file is at both ends (`mise x github:oasdiff/oasdiff@1.38.0 -- arz …`) |
 | `flag-invalid` | a flag that does not fit, such as `--release` without a `tags` glob | follow the message |
 | `config-invalid`, `config-unsupported` | the configuration has a mistake, or a key for a feature not built yet | fix or remove the key the message names |
-| `tool-failed` | a tool failed, for example oasdiff could not load an OpenAPI file at one end | fix each file the messages name, or compare other refs |
+| `tool-failed` | a tool failed, for example oasdiff could not load an OpenAPI file at one end, or the Messages API answered with an error | fix each file the messages name, or compare other refs; for `arz write`, act on the status and error type the message names |
+| `credential-missing` | `arz write --engine api` found no usable `ANTHROPIC_API_KEY` (exit 3) | set it from a secret, or skip the step or run `arz render` instead |
 | `board-missing` | a hub board without a usable `--board-checkout` | pass a clone of the hub, at the right `--board-ref` |
 | `pushed-missing` | the configured `pushed` ref is not in this clone | run the fetch command the message shows |
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |

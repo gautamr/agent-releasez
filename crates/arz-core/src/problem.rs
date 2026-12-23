@@ -70,8 +70,10 @@ pub enum Code {
     ToolMissing,
     /// git is too old, or a pinned tool is at another version.
     ToolVersion,
-    /// git or a pinned tool failed.
+    /// git or a pinned tool failed, or the Messages API could not be reached or refused.
     ToolFailed,
+    /// `arz write --engine api` found no usable `ANTHROPIC_API_KEY`, so it writes nothing.
+    CredentialMissing,
     /// The working directory is not inside a git repository.
     NotARepository,
     /// A file arz must read or write cannot be.
@@ -130,6 +132,7 @@ impl Code {
             Self::ToolMissing => "tool-missing",
             Self::ToolVersion => "tool-version",
             Self::ToolFailed => "tool-failed",
+            Self::CredentialMissing => "credential-missing",
             Self::NotARepository => "not-a-repository",
             Self::PathAccess => "path-access",
             Self::DivergedRange => "diverged-range",
@@ -170,6 +173,7 @@ impl Code {
             | Self::ToolMissing
             | Self::ToolVersion
             | Self::ToolFailed
+            | Self::CredentialMissing
             | Self::NotARepository
             | Self::PathAccess
             | Self::DivergedRange

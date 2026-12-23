@@ -8,6 +8,7 @@ mod output;
 mod prompt;
 mod tag;
 mod version;
+mod write;
 
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
@@ -26,7 +27,9 @@ use crate::output::OutputArgs;
 ///
 /// `arz facts` gathers the facts of a range, `arz render` writes a note per audience from them,
 /// `arz check` rejects any line of a note that does not cite them, `arz prompt` prints the rules
-/// a writer follows, and `arz version` prints the next version of a component. See docs/usage.md.
+/// a writer follows, `arz write` has a model write the notes and keeps only those that pass the
+/// check, `arz version` prints the next version of a component, and `arz tag` writes a confirmed
+/// deploy tag. See docs/usage.md.
 #[derive(Debug, Parser)]
 #[command(name = "arz", version, about, long_about = None, arg_required_else_help = true)]
 struct Cli {
@@ -55,6 +58,9 @@ enum Command {
     /// deploy is confirmed; exits 4 without a confirmation or when the tag exists. It never moves
     /// or deletes a tag, and pushes only with --push.
     Tag(tag::TagArgs),
+    /// Draft a note per audience with a model from a facts file, and save each one only when it
+    /// passes arz check; exits 1 when a draft fails twice and 3 without `ANTHROPIC_API_KEY`.
+    Write(write::WriteArgs),
     /// Panics on purpose, so a command test can prove that a bug exits 5 with a result. Built
     /// only into debug builds; a release binary has no such command.
     #[cfg(debug_assertions)]
@@ -143,6 +149,7 @@ fn dispatch(cli: Cli) -> ExitCode {
             })
         }),
         Command::Prompt(args) => print_prompt(&args),
+        Command::Write(args) => run("write", &args.output.clone(), |env| write::run(&args, env)),
         Command::Render(args) => run("render", &args.output.clone(), |env| {
             notes::render(&args, env)
         }),

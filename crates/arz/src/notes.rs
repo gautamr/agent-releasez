@@ -2,6 +2,7 @@
 //! §6.1).
 
 use arz_core::check::check as check_note;
+use arz_core::config::{Component, Config};
 use arz_core::facts::Facts;
 use arz_core::render::render as render_note;
 use arz_core::{Code, Problem};
@@ -45,17 +46,7 @@ pub(crate) fn render(args: &RenderArgs, env: &EnvSnapshot) -> Result<Done, Probl
     let workspace = Workspace::new(git.root());
     let facts = read_facts(&workspace, &args.facts)?;
     let (config, _) = crate::facts::load_config(&git, &workspace, args.config.as_deref())?;
-    let (_, component) = config
-        .component(Some(&facts.component.name))
-        .map_err(|invalid| {
-            Problem::error(
-                Code::ComponentUnknown,
-                format!(
-                    "the facts are for component {:?}, which the configuration does not have: {}",
-                    facts.component.name, invalid.0
-                ),
-            )
-        })?;
+    let component = component_of(&config, &facts)?;
     let folder = args
         .facts
         .rsplit_once('/')
@@ -107,10 +98,38 @@ pub(crate) fn check(args: &CheckArgs, env: &EnvSnapshot) -> Result<Done, Problem
     })
 }
 
+/// The component of the configuration the facts are for.
+pub(crate) fn component_of<'a>(
+    config: &'a Config,
+    facts: &Facts,
+) -> Result<&'a Component, Problem> {
+    config
+        .component(Some(&facts.component.name))
+        .map(|(_, component)| component)
+        .map_err(|invalid| {
+            Problem::error(
+                Code::ComponentUnknown,
+                format!(
+                    "the facts are for component {:?}, which the configuration does not have: {}",
+                    facts.component.name, invalid.0
+                ),
+            )
+        })
+}
+
 fn read_facts(workspace: &Workspace, path: &str) -> Result<Facts, Problem> {
+    read_facts_text(workspace, path).map(|(_, facts)| facts)
+}
+
+/// The facts file as written, and parsed.
+pub(crate) fn read_facts_text(
+    workspace: &Workspace,
+    path: &str,
+) -> Result<(String, Facts), Problem> {
     let text = read_text(workspace, path, "facts file")?;
-    Facts::parse(&text)
-        .map_err(|invalid| Problem::error(Code::FactsInvalid, format!("{path}: {}", invalid.0)))
+    let facts = Facts::parse(&text)
+        .map_err(|invalid| Problem::error(Code::FactsInvalid, format!("{path}: {}", invalid.0)))?;
+    Ok((text, facts))
 }
 
 fn read_text(workspace: &Workspace, path: &str, what: &str) -> Result<String, Problem> {
