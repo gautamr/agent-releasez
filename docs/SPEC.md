@@ -680,7 +680,7 @@ In build order. ARZ-2 builds the first, `arz facts` with `--from-ref` and `--to-
 
 | Command | Does | Model | Task | First version |
 | --- | --- | --- | --- | --- |
-| `arz facts` | resolve the range and write the facts file | none | ARZ-2, ARZ-3; tasks ARZ-4; `--release`, `--sprint` ARZ-9 | yes |
+| `arz facts` | resolve the range and write the facts file | none | ARZ-2, ARZ-3; tasks ARZ-4; `--release`, `--sprint` ARZ-9; `--deploy`, `--since-deploy`, `--build` ARZ-7 | yes |
 | `arz schema` | print the facts file's JSON schema | none | ARZ-3 | yes |
 | `arz render` | write a plain note per audience from templates | none | ARZ-6 | yes |
 | `arz check` | reject a note with any line that cites nothing in the facts | none | ARZ-6 | yes |
