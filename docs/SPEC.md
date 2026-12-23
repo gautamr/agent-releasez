@@ -629,7 +629,7 @@ Items, by kind:
 
 | Kind | Item fields |
 | --- | --- |
-| commits | `id`, `committed_at` (committer time), `type` (Conventional Commit type, lowercase, or null), `scope` (string or null), `breaking` (bool), `summary` (the description of a Conventional Commit, otherwise the subject line), `breaking_note` (string or null), `group` (the git-cliff group, or null), `tasks` (task ids found in the message), `delivery` (`committed`, `pushed` or `deployed`) |
+| commits | `id`, `committed_at` (committer time), `type` (Conventional Commit type, lowercase, or null), `scope` (string or null), `breaking` (bool), `summary` (the description of a Conventional Commit, otherwise the subject line), `body` (the message after the subject line, cleaned like the summary with its newlines kept, without leading or trailing blank lines, trailing spaces, or a last paragraph made only of footers and git trailers or opened by a breaking-change footer; null when nothing is left, and null when a facts file written before this field omits it; ARZ-44), `breaking_note` (string or null), `group` (the git-cliff group, or null), `tasks` (task ids found in the message), `delivery` (`committed`, `pushed` or `deployed`) |
 | tasks | `id`, `title`, `status`, `final_summary` (the task's Final Summary section, or null when it has none), `commits` (the ids of the range's commits of the component whose messages name it), `on_board` (bool; `false` for an id found in a message but not on the board, whose title, status and final summary are then null) |
 | decisions | `id`, `title`, `status`, `commit` (the commit that added it, or null, §4.1) |
 | migrations | `path`, `commit` (or null, §4.1) |
@@ -774,8 +774,8 @@ undeployed. A heading that makes a deployed claim therefore needs a citation too
 text quoted in a note (a commit summary that says "deployed") must not count as a claim, or a
 rendered note would fail its own check. A renderer therefore marks every piece of repository text
 as a quoted span, `“<escaped text>”`, and the check skips a quoted span only when it is exactly
-the escaped text of something the same line cites: a commit's summary, type, scope, group or
-breaking note; a task's title, status or final summary; a decision's title or status; a range
+the escaped text of something the same line cites: a commit's summary, body, type, scope, group
+or breaking note; a task's title, status or final summary; a decision's title or status; a range
 end's ref or the component name; and the path, operation, text or action of a migration, contract
 change or consumer item, through the commits it names or, when it names none, the to-commit. Any
 other quoted span is read like plain text, so the marking is no way around the check. Citations

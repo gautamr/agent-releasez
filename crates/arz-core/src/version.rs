@@ -479,6 +479,7 @@ mod tests {
             scope: None,
             breaking,
             summary: "a change".to_owned(),
+            body: None,
             breaking_note: None,
             group: None,
             tasks: Vec::new(),

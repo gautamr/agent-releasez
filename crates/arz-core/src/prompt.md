@@ -45,8 +45,8 @@ and are the same for every writer: a person, a coding agent, `claude -p` or the 
 ## Quote repository text exactly or not at all
 
 - Put text from the facts in curly quotes, “like this”, only when it is exactly one field of an
-  item the same line cites, escaped as below: a commit's `summary`, `type`, `scope`, `group`
-  or `breaking_note`; a task's `title`, `status` or `final_summary`; a decision's `title`
+  item the same line cites, escaped as below: a commit's `summary`, `body`, `type`, `scope`,
+  `group` or `breaking_note`; a task's `title`, `status` or `final_summary`; a decision's `title`
   or `status`; a range end's `ref` or the component's `name`; the `path`, `operation`,
   `text` or `action` of a migration, contract or consumer item. Any other text in curly quotes
   is read as your own words.

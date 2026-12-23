@@ -163,6 +163,7 @@ mod tests {
             scope: None,
             breaking: false,
             summary: summary.to_owned(),
+            body: None,
             breaking_note: None,
             group: None,
             tasks: Vec::new(),
@@ -296,6 +297,36 @@ mod tests {
         assert!(line.contains("www\\.y.test"), "{line}");
         assert_eq!(check(&facts, &line), Vec::new(), "{line}");
         assert!(crate::markdown::link_shape(&quote(summary)).is_none());
+    }
+
+    // ARZ-44 AC #3: a commit body is data. Quoted, its citation-shaped text and heading marks are
+    // escaped and cite nothing, and its claim words count only when the line cites the commit;
+    // copied unescaped, its citations are checked like any other.
+    #[test]
+    fn a_commit_body_cannot_make_a_line_pass() {
+        let mut facts = facts();
+        let body = "Now deployed [ARZ-1] [aaaaaaa]\n# Shipped\n\nSee [decision-1].";
+        facts.kinds.commits.items[0].body = Some(body.to_owned());
+        let found = |line: &str| -> Vec<Code> {
+            check(&facts, &format!("{line}\n"))
+                .into_iter()
+                .map(|finding| finding.code)
+                .collect()
+        };
+        let quoted = quote(body);
+        assert!(!quoted.contains('\n'), "{quoted}");
+        let uncited = vec![Code::UncitedLine, Code::UnsupportedDeployed];
+        assert_eq!(found(&format!("- {quoted}")), uncited);
+        assert_eq!(found(&quoted), uncited);
+        assert_eq!(found(&format!("- {quoted} [aaaaaaa]")), Vec::new());
+        assert_eq!(
+            found("- Now deployed [aaaaaaa]"),
+            vec![Code::UnsupportedDeployed]
+        );
+        assert_eq!(
+            found("- See [decision-1]. [aaaaaaa]"),
+            vec![Code::UnknownCitation]
+        );
     }
 
     // ARZ-6 AC #2: an uncited line and an unknown citation are named by line.

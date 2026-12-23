@@ -177,6 +177,7 @@ type CommitFixed = (
     String,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 
 fn commit_fixed(item: &CommitItem) -> CommitFixed {
@@ -186,13 +187,14 @@ fn commit_fixed(item: &CommitItem) -> CommitFixed {
         item.scope.clone(),
         item.breaking,
         item.summary.clone(),
+        item.body.clone(),
         item.breaking_note.clone(),
         item.group.clone(),
     )
 }
 
 fn merge_commit(a: CommitItem, b: CommitItem) -> CommitItem {
-    let (committed_at, kind, scope, breaking, summary, breaking_note, group) =
+    let (committed_at, kind, scope, breaking, summary, body, breaking_note, group) =
         commit_fixed(&a).max(commit_fixed(&b));
     CommitItem {
         id: a.id,
@@ -201,6 +203,7 @@ fn merge_commit(a: CommitItem, b: CommitItem) -> CommitItem {
         scope,
         breaking,
         summary,
+        body,
         breaking_note,
         group,
         tasks: sorted_union(a.tasks, b.tasks),

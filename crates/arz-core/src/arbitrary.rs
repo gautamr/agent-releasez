@@ -85,12 +85,25 @@ pub(crate) fn commit() -> impl Strategy<Value = CommitItem> {
         any::<bool>(),
         text(),
         prop::option::of(text()),
+        prop::option::of(text()),
         prop::option::of(small_text()),
         prop::collection::vec(task_id(), 0..3),
         delivery(),
     )
         .prop_map(
-            |(id, time, kind, scope, breaking, summary, breaking_note, group, tasks, delivery)| {
+            |(
+                id,
+                time,
+                kind,
+                scope,
+                breaking,
+                summary,
+                body,
+                breaking_note,
+                group,
+                tasks,
+                delivery,
+            )| {
                 CommitItem {
                     id,
                     committed_at: time.to_owned(),
@@ -98,6 +111,7 @@ pub(crate) fn commit() -> impl Strategy<Value = CommitItem> {
                     scope,
                     breaking,
                     summary,
+                    body,
                     breaking_note,
                     group,
                     tasks: sorted(tasks),
