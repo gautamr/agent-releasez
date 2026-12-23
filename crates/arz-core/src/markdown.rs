@@ -8,7 +8,8 @@
 const ESCAPED: [char; 11] = ['\\', '[', ']', '<', '>', '`', '*', '_', '!', '“', '”'];
 
 /// Escapes text from the facts for a note: `\`, `[`, `]`, `<`, `>`, `` ` ``, `*`, `_`, `!`, `“`
-/// and `”` are preceded by `\`, a `#` that would start the text by `\`, and every line break
+/// and `”` are preceded by `\`, so are the `:` of `://` and the `.` of a word-starting `www.`, a
+/// `#` that would start the text by `\`, and every line break
 /// becomes a space, so the text stays on its own line and can neither forge a citation, nor end
 /// a quoted span, nor become a heading, a link, an image or HTML.
 ///
@@ -19,14 +20,15 @@ const ESCAPED: [char; 11] = ['\\', '[', ']', '<', '>', '`', '*', '_', '!', '“'
 /// ```
 #[must_use]
 pub fn escape(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     if text.starts_with('#') {
         out.push('\\');
     }
-    for character in text.chars() {
+    for (at, &character) in chars.iter().enumerate() {
         match character {
             '\n' | '\r' => out.push(' '),
-            c if ESCAPED.contains(&c) => {
+            c if ESCAPED.contains(&c) || starts_autolink(&chars, at) => {
                 out.push('\\');
                 out.push(c);
             }
@@ -34,6 +36,121 @@ pub fn escape(text: &str) -> String {
         }
     }
     out
+}
+
+/// Whether the character at `at` is the `:` of a `://` or the `.` of a `www.` that starts a
+/// word: escaped, neither becomes a link GitHub makes from plain text (ARZ-36).
+fn starts_autolink(chars: &[char], at: usize) -> bool {
+    match chars.get(at) {
+        Some(':') => chars.get(at + 1..at + 3) == Some(&['/', '/'][..]),
+        Some('.') => at
+            .checked_sub(3)
+            .is_some_and(|start| starts_www(chars, start)),
+        _ => false,
+    }
+}
+
+/// Whether the line is a `CommonMark` link reference definition, `[label]: destination` with
+/// nothing or a title after it, inside any block quote and list markers. `[ARZ-1]: Fixed it` is
+/// not one: its second word is no title.
+fn is_reference_definition(line: &str) -> bool {
+    let mut rest = line.trim_start();
+    loop {
+        let marker = ["> ", ">", "- ", "* ", "+ "]
+            .iter()
+            .find_map(|marker| rest.strip_prefix(marker))
+            .or_else(|| {
+                let digits =
+                    rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+                rest.get(digits..).filter(|_| digits > 0).and_then(|after| {
+                    after
+                        .strip_prefix(". ")
+                        .or_else(|| after.strip_prefix(") "))
+                })
+            });
+        match marker {
+            Some(after) => rest = after.trim_start(),
+            None => break,
+        }
+    }
+    let Some(label) = rest.strip_prefix('[') else {
+        return false;
+    };
+    let chars: Vec<char> = label.chars().collect();
+    let mut at = 0;
+    let close = loop {
+        match chars.get(at) {
+            Some('\\') => at += 2,
+            Some(']') => break Some(at),
+            Some(_) => at += 1,
+            None => break None,
+        }
+    };
+    let Some(close) = close.filter(|&close| close > 0 && chars.get(close + 1) == Some(&':')) else {
+        return false;
+    };
+    let after: String = chars.iter().skip(close + 2).collect();
+    let destination_and_title = after.trim_start();
+    let title = destination_and_title
+        .split_once(char::is_whitespace)
+        .map_or("", |(_, title)| title.trim_start());
+    title.is_empty() || title.starts_with(['"', '\'', '('])
+}
+
+/// Whether `www.` (any case) starts a word at `at`.
+fn starts_www(chars: &[char], at: usize) -> bool {
+    let www = chars.get(at..at + 4).is_some_and(|four| {
+        four.iter()
+            .zip(['w', 'w', 'w', '.'])
+            .all(|(have, want)| have.eq_ignore_ascii_case(&want))
+    });
+    let word_start = at
+        .checked_sub(1)
+        .and_then(|before| chars.get(before))
+        .is_none_or(|before| !before.is_alphanumeric());
+    www && word_start
+}
+
+/// What in `text` a rendered note would show as a link, an image, a URL or HTML, read with its
+/// escapes: an unescaped `](` or `![`, a `<` before a letter or `/` (a tag or an autolink), a
+/// `://`, a `www.` that starts a word, or a line that is a link reference definition, which a
+/// `[text][label]` would link to (SPEC §6.1). `None` when there is none.
+///
+/// ```
+/// use arz_core::markdown::{escape, link_shape};
+///
+/// assert_eq!(link_shape("see https://x.test"), Some("a URL"));
+/// assert_eq!(link_shape(&escape("see https://x.test or [a](b)")), None);
+/// ```
+#[must_use]
+pub fn link_shape(text: &str) -> Option<&'static str> {
+    if is_reference_definition(text) {
+        return Some("a link reference definition");
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut at = 0;
+    while let Some(&character) = chars.get(at) {
+        if character == '\\' {
+            at += 2;
+            continue;
+        }
+        let next = chars.get(at + 1).copied();
+        let found = match (character, next) {
+            (']', Some('(')) => Some("a Markdown link"),
+            ('!', Some('[')) => Some("an image"),
+            ('<', Some(after)) if after.is_ascii_alphabetic() || after == '/' => {
+                Some("an HTML tag or an autolink")
+            }
+            (':', Some('/')) if chars.get(at + 2) == Some(&'/') => Some("a URL"),
+            ('w' | 'W', _) if starts_www(&chars, at) => Some("a URL"),
+            _ => None,
+        };
+        if found.is_some() {
+            return found;
+        }
+        at += 1;
+    }
+    None
 }
 
 /// Text from the facts, escaped and marked as quoted: `“<escaped>”`.

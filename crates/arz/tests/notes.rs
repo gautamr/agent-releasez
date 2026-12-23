@@ -157,7 +157,7 @@ mod tests {
         std::fs::create_dir_all(repo.join("notes")).unwrap();
         std::fs::write(
             repo.join(note),
-            "# Release note\n\n- Added the first thing [ARZ-1]\n- a line that cites nothing\n- [ARZ-2] is deployed\n- [ARZ-404] is not in the facts\n",
+            "# Release note\n\n- Added the first thing [ARZ-1]\n- a line that cites nothing\n- [ARZ-2] is deployed\n- [ARZ-404] is not in the facts\n- Read the docs at https://example.test [ARZ-1]\n- ![logo](https://example.test/x.png) [ARZ-1]\n",
         )
         .unwrap();
         note
@@ -178,6 +178,9 @@ mod tests {
             "error[uncited-line]: notes/bad.md:4: ",
             "error[unsupported-deployed]: notes/bad.md:5: ",
             "error[unknown-citation]: notes/bad.md:6: [ARZ-404] names nothing in the facts",
+            // ARZ-36 AC #1 and #2.
+            "error[link-in-note]: notes/bad.md:7: the line has a URL",
+            "error[link-in-note]: notes/bad.md:8: the line has an image",
         ] {
             assert!(message.contains(expected), "{expected} in {message}");
         }

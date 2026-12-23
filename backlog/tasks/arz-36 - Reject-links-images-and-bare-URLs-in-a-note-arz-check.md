@@ -1,13 +1,13 @@
 ---
 id: ARZ-36
 title: 'Reject links, images and bare URLs in a note: arz check'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T19:54:00Z'
-updated_date: '2026-12-23T18:10:00Z'
+updated_date: '2026-12-23T20:55:00Z'
 labels:
   - discovered
-  - needs:owner-approval
 milestone: m-0
 dependencies:
   - ARZ-8
@@ -33,4 +33,6 @@ Found in the ARZ-8 security review (22 Dec). The writer prompt forbids links, im
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-23 (ARZ-13 security review): mode 3 now writes notes with no person in the loop, so an injected commit message can get a cited line with an image or link that leaks facts when the note is rendered. This makes ARZ-36 the first follow-up before mode 3 is used on private repositories.
+
+2026-12-23: the owner asked to finish ARZ-36, then ARZ-44 to ARZ-46, one by one, which settles the owner decision. Recommended choices applied: (1) arz check rejects, with its own code link-in-note, an unescaped Markdown link or image (](, ][, ![), an HTML tag or autolink (< then a letter or /), a URL (an unescaped :// or www.) anywhere outside a quoted span that is exactly the escaped text of an item the line cites; HTML comments stay allowed and invisible; (2) inside such a quote a URL is allowed, and the renderer's escape writes :// as \:// and www. as www\. so GitHub cannot make it a live link; (3) bare email addresses are not rejected (they open a mail program, they fetch nothing).
 <!-- SECTION:NOTES:END -->

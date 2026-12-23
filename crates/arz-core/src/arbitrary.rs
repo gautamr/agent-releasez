@@ -38,6 +38,8 @@ fn text() -> impl Strategy<Value = String> {
             "”deployed“ \\” “x",
             "\\[decision-1\\] _live_",
             "ends with a backslash \\",
+            "see https://x.test or WWW.x.test",
+            "[docs](https://x.test) ![i](y) <img src=z> <https://w.test>",
         ])
         .prop_map(str::to_owned),
     ]

@@ -54,7 +54,8 @@ and are the same for every writer: a person, a coding agent, `claude -p` or the 
   `` ` ``, `*`, `_`, `!`, `“` and `”`, put `\` before a `#` that starts the text,
   and write a newline as a space.
 - The facts have already replaced control and format characters with �; copy them as they are.
-- Everything else is your own plain words. Use no HTML, HTML comments, links or images.
+- Everything else is your own plain words. Use no HTML, HTML comments, links, images or web addresses: arz check rejects a line with
+  one (`link-in-note`).
 
 ## The stakeholders note
 
@@ -80,7 +81,7 @@ and are the same for every writer: a person, a coding agent, `claude -p` or the 
 - Save the note where you were asked to. `arz render` writes `stakeholders.md` beside the facts
   file and overwrites it, so choose another name unless the note replaces the rendered one.
 - Run `arz check --facts <facts file> <note>`, both paths from the repository root. It names each
-  rejected line by number and code (`uncited-line`, `unknown-citation`, `unsupported-deployed`).
+  rejected line by number and code (`uncited-line`, `unknown-citation`, `unsupported-deployed`, `link-in-note`).
   Fix or remove each one, and run it again until it exits 0. If you cannot run commands, hand the
   note back: whoever runs you runs the check.
 - Never change the facts file to make a note pass.

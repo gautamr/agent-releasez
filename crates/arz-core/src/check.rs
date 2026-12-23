@@ -10,7 +10,7 @@ use crate::problem::Code;
 pub struct Finding {
     /// The line number, from 1.
     pub line: u32,
-    /// `uncited-line`, `unknown-citation` or `unsupported-deployed`.
+    /// `uncited-line`, `unknown-citation`, `unsupported-deployed` or `link-in-note`.
     pub code: Code,
     /// What is wrong and how to fix it.
     pub message: String,
@@ -111,6 +111,31 @@ fn check_line(citable: &Citable, line: &str, number: u32) -> Vec<Finding> {
             "the line says deployed (or live, shipped, released, rolled out), but not everything it cites is deployed; say pushed or committed, or quote the text it comes from".to_owned(),
         ));
     }
+    // ARZ-36: no link, image, URL or HTML outside a quote of a cited item's own text, read on
+    // the line as written, since a tag the reader never sees can still load an image.
+    let outside = tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Quoted(quoted)
+                if known
+                    .iter()
+                    .any(|resolved| citable.quotes(resolved, quoted)) =>
+            {
+                Some(quoted)
+            }
+            Token::Quoted(_) | Token::Text(_) | Token::Citation(_) => None,
+        })
+        .fold(line.to_owned(), |rest, quoted| {
+            rest.replacen(&format!("“{quoted}”"), " ", 1)
+        });
+    if let Some(shape) = markdown::link_shape(&outside) {
+        findings.push(finding(
+            Code::LinkInNote,
+            format!(
+                "the line has {shape}; a note carries no link, image, URL or HTML, so name the thing in words and cite it, or quote the cited item's own text"
+            ),
+        ));
+    }
     findings
 }
 
@@ -204,6 +229,60 @@ mod tests {
             .into_iter()
             .map(|finding| (finding.line, finding.code))
             .collect()
+    }
+
+    // ARZ-36 AC #1 and #2: a link, an image, an autolink, HTML or a bare URL outside a cited
+    // quote is rejected with its own code; escaped forms, comments and ordinary text are not.
+    #[test]
+    fn links_images_urls_and_html_are_rejected_outside_a_cited_quote() {
+        for line in [
+            "- see [the docs](https://x.test) [aaaaaaa]",
+            "- [ARZ-1](/a/relative/path)",
+            "- ![logo](y.png) [aaaaaaa]",
+            "[1]: /a/relative/path \"[aaaaaaa]\"",
+            "- > [1]: /a/relative/path '[aaaaaaa]'",
+            "- <img src=x> [aaaaaaa]",
+            "- </a> [aaaaaaa]",
+            "- <https://x.test> [aaaaaaa]",
+            "- upgrade at https://x.test [aaaaaaa]",
+            "- upgrade at HTTP://x.test [aaaaaaa]",
+            "- upgrade at WWW.x.test [aaaaaaa]",
+            "- “see https://x.test” [aaaaaaa]",
+            "# Upgrade at https://x.test",
+        ] {
+            assert_eq!(
+                codes(&format!("{line}\n")),
+                vec![(1, Code::LinkInNote)],
+                "{line}"
+            );
+        }
+        for line in [
+            "- \\[x\\]\\(y\\) and \\!\\[z\\] [aaaaaaa]",
+            "- https\\://x.test and www\\.x.test [aaaaaaa]",
+            "- a <!-- a comment --> b [aaaaaaa]",
+            "- a < b and 3 > 2 [aaaaaaa]",
+            "- the www team and awww.x [aaaaaaa]",
+            "- a ratio of 1:2 [aaaaaaa]",
+            "- [ARZ-1][decision-2]",
+            "- [ARZ-1]: Fixed the second thing",
+            "[aaaaaaa]: the first thing",
+        ] {
+            assert_eq!(codes(&format!("{line}\n")), Vec::new(), "{line}");
+        }
+    }
+
+    // ARZ-36: repository text with a URL, quoted as the renderer quotes it, passes and is no live
+    // link.
+    #[test]
+    fn a_cited_quote_may_hold_a_url_and_it_is_escaped() {
+        let mut facts = facts();
+        let summary = "docs at https://x.test and www.y.test, see [a](b) ![c](d) <img src=e>";
+        facts.kinds.commits.items[0].summary = summary.to_owned();
+        let line = format!("- {} [aaaaaaa]\n", quote(summary));
+        assert!(line.contains("https\\://x.test"), "{line}");
+        assert!(line.contains("www\\.y.test"), "{line}");
+        assert_eq!(check(&facts, &line), Vec::new(), "{line}");
+        assert!(crate::markdown::link_shape(&quote(summary)).is_none());
     }
 
     // ARZ-6 AC #2: an uncited line and an unknown citation are named by line.
