@@ -144,7 +144,9 @@ impl Config {
     /// assert!(typo.0.contains("ouptut"));
     /// ```
     pub fn parse(text: &str) -> Result<Self, Invalid> {
-        let file: File = toml::from_str(text).map_err(|error| Invalid(error.to_string()))?;
+        // The message names the line and column, never the line itself: a configuration can
+        // hold a value that must not reach a log, such as a key put there by mistake.
+        let file: File = toml::from_str(text).map_err(|error| Invalid(located(text, &error)))?;
         file.check()
     }
 
@@ -198,6 +200,37 @@ impl Component {
             initial_version: Version::default_initial(),
         }
     }
+}
+
+/// A TOML error as "TOML parse error at line L, column C (at key): message". It names the key
+/// of that line but never its value.
+fn located(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message().trim_end();
+    error.span().map_or_else(
+        || format!("TOML parse error: {message}"),
+        |span| {
+            let before = text.get(..span.start).unwrap_or(text);
+            let line = before.matches('\n').count() + 1;
+            let column = before
+                .rsplit_once('\n')
+                .map_or(before, |(_, last)| last)
+                .chars()
+                .count()
+                + 1;
+            let source = text.lines().nth(line - 1).unwrap_or_default();
+            let key: String = source
+                .split_once('=')
+                .map_or(source, |(key, _)| key)
+                .trim()
+                .chars()
+                .take(80)
+                .collect();
+            format!(
+                "TOML parse error at line {line}, column {column} (at {}): {message}",
+                crate::untrusted_text(key.as_bytes())
+            )
+        },
+    )
 }
 
 #[derive(Deserialize)]

@@ -16,6 +16,7 @@ mod git;
 mod oasdiff;
 mod process;
 pub mod range;
+pub mod write;
 
 pub use cliff::Cliff;
 pub use env::EnvSnapshot;
