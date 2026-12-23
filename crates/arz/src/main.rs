@@ -77,6 +77,8 @@ pub(crate) struct Done {
     pub(crate) release: Option<Release>,
     pub(crate) tag: Option<String>,
     pub(crate) problems: Vec<Problem>,
+    /// The configured writer instructions `arz write` used (ARZ-46).
+    pub(crate) instructions: Vec<arz_core::result::UsedInstructions>,
 }
 
 fn main() -> ExitCode {
@@ -108,6 +110,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                     kinds: Some(report.kinds),
                     release: None,
                     tag: None,
+                    instructions: Vec::new(),
                     problems: report.warnings,
                 },
                 // No facts are written; every problem found is reported.
@@ -116,6 +119,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                     kinds: None,
                     release: None,
                     tag: None,
+                    instructions: Vec::new(),
                     problems,
                 },
             })
@@ -127,6 +131,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                     kinds: None,
                     release: Some(found.release),
                     tag: None,
+                    instructions: Vec::new(),
                     problems: found.warnings,
                 },
                 Err(facts::Failed(problems)) => Done {
@@ -134,6 +139,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                     kinds: None,
                     release: None,
                     tag: None,
+                    instructions: Vec::new(),
                     problems,
                 },
             })
@@ -145,6 +151,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                 kinds: None,
                 release: None,
                 tag: Some(tagged.name),
+                instructions: Vec::new(),
                 problems: tagged.problems,
             })
         }),
@@ -179,6 +186,7 @@ fn run(
             Made {
                 release: done.release,
                 tag: done.tag,
+                instructions: done.instructions,
             },
             done.problems,
         ),
@@ -221,10 +229,11 @@ fn finish(
         Some(release) => result.with_release(release),
         None => result,
     };
-    match made.tag {
+    let result = match made.tag {
         Some(tag) => result.with_tag(tag),
         None => result,
-    }
+    };
+    result.with_instructions(made.instructions)
 }
 
 /// What a run made besides files: the release `arz version` found, the tag `arz tag` created.
@@ -232,6 +241,7 @@ fn finish(
 struct Made {
     release: Option<Release>,
     tag: Option<String>,
+    instructions: Vec<arz_core::result::UsedInstructions>,
 }
 
 /// Runs `body`, turning a panic into an `internal` problem, so a bug exits 5 with a message

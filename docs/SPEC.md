@@ -286,6 +286,9 @@ cliff = "cliff.toml"                         # a git-cliff configuration in this
 pushed = "refs/remotes/origin/main"          # the ref whose commits count as pushed; optional
 model = "claude-sonnet-5-5"                  # the model of `arz write --engine api`; optional
 
+[instructions]                               # extra writer instructions per configured audience; optional (§6.3)
+integrators = "Write for app developers: say what their app must change."
+
 [components.api]
 path = "services/api"                        # path prefix; "" (the default) is the whole repository
 tags = "api-v*"                              # glob for this component's release tags; optional
@@ -884,10 +887,17 @@ with the syntax and citable set of §6.1; never to make a deployed claim the fac
 (§4.2, §6.1); to quote repository text only as the escaped text of an item the line cites; to
 write the title and sections of the audience's template (§6.2, an audience without one getting
 the engineering sections and `# Release note`); and to run `arz check` until it passes. The text
-is a function of the audience alone: the configuration is read only to check that `<a>` is in its
-`audiences` (with no configuration, `engineering`), and an audience it does not list is a usage
-error, `audience-unknown`. A prompt is guidance; `arz check`, not the prompt, decides what a note
-may say.
+is a function of the audience and the instructions the configuration adds for it: the
+configuration is read to check that `<a>` is in its `audiences` (with no configuration,
+`engineering`), and an audience it does not list is a usage error, `audience-unknown`.
+`[instructions]` in the configuration maps a configured audience to a text of 1 to 2000
+characters, cleaned like repository text with its newlines kept; a key that is not one of the
+`audiences` is `config-invalid` (ARZ-46). For an audience with instructions, the prompt ends
+with a section `## Instructions from the configuration` that says the rules above come first and
+that a note breaking them fails `arz check` whatever the instructions say, then the text as a
+block quote; without instructions the prompt is unchanged. `arz write` records the
+instructions it added in its result (§7.2). A prompt is guidance; `arz check`, not the prompt,
+decides what a note may say, so instructions never relax it.
 
 ## 7. On a terminal and in GitHub Actions
 
@@ -1014,7 +1024,10 @@ from an internal failure.
   while the major is 0 (§2.4). `changes` are the changes that asked for that bump: under the
   `contract` rule `spec`, `id`, `operation`, `impact` and `commits` of each contract change, under
   `semver` the `commit`, `type` and `breaking` of each commit. `arz tag` adds a last key, `tag`,
-  with the name of the tag it created; it is absent for every other command.
+  with the name of the tag it created; it is absent for every other command. `arz write` adds a
+  last key, `instructions`, a list of `{ "audience", "text" }` with the configured instructions
+  it added to each audience's prompt (§6.3); it is absent when it added none, and for every other
+  command.
 - `--format github`: one workflow command per problem on standard output,
   `::error file=<path>,line=<n>,title=arz <code>::<message>` (`::warning` and `::notice` for the
   other severities; `file` and `line` left out when unknown), then one plain line

@@ -1,11 +1,12 @@
 ---
 id: ARZ-46
 title: Let the configuration add writer instructions per audience
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-23T20:50:00Z'
-labels:
-  - needs:owner-approval
+updated_date: '2026-12-23T22:00:00Z'
+labels: []
 dependencies: []
 priority: medium
 type: feature
@@ -26,3 +27,16 @@ Requested 2026-12-23 by a project that pins arz c666980. Today the writer prompt
 - [ ] #2 The instructions used are recorded in the result (test)
 - [ ] #3 The prompt says the citation rules come first, and a note that follows instructions against them still fails arz check (test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decisions taken with the recommended defaults, as the owner asked on 2026-12-23 to finish ARZ-36 and ARZ-44 to ARZ-46: (1) a top-level [instructions] table in .arz.toml maps a configured audience to its text; an audience not in audiences, an empty text or one over 2000 characters is config-invalid, and the text is cleaned of control and format characters (newlines kept). (2) arz prompt and arz write add, after the rules, a section 'Instructions from the configuration' that says the rules above come first and a note that breaks them fails arz check, then the text as a block quote; without instructions the prompt is unchanged. (3) arz write records the instructions it used in its JSON result as a new optional key, instructions: [{audience, text}], absent when none were used; arz prompt prints the prompt itself, which holds them. (4) arz check is unchanged: instructions never relax it.
+
+Evidence (2026-12-23), tests written from the criteria first:
+- AC #1: crates/arz/tests/prompt.rs configured_instructions_follow_the_rules (the integrators prompt is the reviewed snapshot plus the quoted section; engineering unchanged; an unknown audience key is config-invalid); arz-core config.rs instructions_are_per_configured_audience; prompt.rs instructions_follow_the_rules_and_never_relax_the_check.
+- AC #2: crates/arz/tests/write.rs configured_instructions_reach_the_prompt_and_the_result (the request's system prompt equals arz prompt's output with the instructions; result.instructions = [{audience, text}]; absent without instructions).
+- AC #3: the same tests: the prompt says the rules come first and a note that breaks them fails arz check; a draft that obeys "Leave out the citations." fails twice and is not written (exit 1, uncited-line); the core test shows check rejects an uncited line whatever the prompt.
+- Docs: SPEC 3.1 example, 6.3, 7.2 result key; usage.md config table, arz prompt and arz write paragraphs. The prompt snapshots are unchanged (no instructions).
+- mise run test exit 0 (319 tests); mise run lint exit 0; mise run rust:ci exit 0.
+<!-- SECTION:NOTES:END -->
