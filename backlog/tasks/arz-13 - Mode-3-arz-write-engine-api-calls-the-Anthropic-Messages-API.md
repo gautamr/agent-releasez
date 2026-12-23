@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-23T17:45:00Z'
+updated_date: '2026-12-23T18:15:00Z'
 labels: []
 milestone: m-2
 dependencies: []
@@ -22,11 +22,11 @@ For CI and other machines. The engine sits behind the same writer trait as mode 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 arz write --engine api saves a draft only when it passes arz check (test against a local stub server)
-- [ ] #2 The key is read from ANTHROPIC_API_KEY only, never logged or written (test)
-- [ ] #3 arz-core still has no dependency on a model provider or HTTP client (cargo tree check)
-- [ ] #4 The model is --model, then model in .arz.toml, then claude-sonnet-5-5, and reaches the request (test against a local stub server)
-- [ ] #5 With no ANTHROPIC_API_KEY, arz write --engine api exits 3 with credential-missing and writes nothing, so a job can skip or fall back to arz render (command test)
+- [x] #1 arz write --engine api saves a draft only when it passes arz check (test against a local stub server)
+- [x] #2 The key is read from ANTHROPIC_API_KEY only, never logged or written (test)
+- [x] #3 arz-core still has no dependency on a model provider or HTTP client (cargo tree check)
+- [x] #4 The model is --model, then model in .arz.toml, then claude-sonnet-5-5, and reaches the request (test against a local stub server)
+- [x] #5 With no ANTHROPIC_API_KEY, arz write --engine api exits 3 with credential-missing and writes nothing, so a job can skip or fall back to arz render (command test)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -77,6 +77,14 @@ ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): HT
 22 Dec: the first user is a release workflow on a GitHub Actions runner that writes the notes after it tags a merge, with no person present. There mode 3 (the Anthropic API, key from a repository secret) is the one that works; mode 2 needs a signed-in claude CLI on the runner. Every written note must still pass arz check.
 
 2026-12-23: the owner approved prioritising ARZ-13 (asked for by a project that pins arz) and splitting it. Criteria 4–5 (the Action's secret input and the fallback to render) moved to ARZ-14; the dependency on ARZ-12 is dropped, since this task builds the writer trait ARZ-12 reuses. Plan D1–D5 approved by the owner (start).
+
+Evidence (2026-12-23, branch feat/arz-13-api-engine): mise run lint exit 0; mise run test exit 0 (arz-core 161 unit, write 6, deploy 10, facts 49, contract 16, notes 7, prompt 6, version 15, cli 2, arz-io 4, arz 5, doc tests 17); mise run rust:ci exit 0 (check, doc, MSRV, deny, audit; still 80 crates, none added). No test calls the real API: crates/arz/tests/write.rs serves a stub in the test process.
+- AC1: a_draft_is_saved_only_when_it_passes_the_check (a passing draft is written as <audience>.model.md; a failing one is revised once with the rejected lines; two failures write nothing, exit 1, uncited-line at the line; every audience by default; an unknown audience is exit 2 before any request).
+- AC2: the_key_is_read_from_the_environment_only_and_never_shown (the stub sees x-api-key; the key is absent from stdout, stderr, the --result file, the facts, the note and curl's arguments and environment, recorded by a curl shim; no flag or config key takes a key; a key put in .arz.toml is not echoed by the config error); unit tests the_key_never_prints and a_configuration_error_names_the_key_and_never_the_value.
+- AC3: the_core_depends_on_no_model_provider_or_http_client (cargo tree -p arz-core -e normal).
+- AC4: the_model_is_the_flag_then_the_configuration_then_the_default (request body model; an id that is not plain is flag-invalid or config-invalid before any request).
+- AC5: no_key_exits_3_with_credential_missing_and_writes_nothing (unset, empty and a key with a line break; the message names ANTHROPIC_API_KEY and arz render).
+Reviews (fresh context): architect-review, no blocker, two SHOULDs (curl's retry printed two bodies; an engine error dropped the written paths), both fixed with tests (429 then 200 is written; a 400 after one note keeps it in the result); notes fixed: TOML errors no longer quote string values, the usage example path, duplicate audiences, a stale note named. security-reviewer, no blocker: drafts are now cleaned like repository text before the check (SHOULD 1). Follow-ups: ARZ-36 (link and image check, noted as first before mode 3 on private repositories), ARZ-41 (proxy, needs the owner), ARZ-42 (cost bounds), ARZ-43 (deployed-claim words), and a note on ARZ-12 about the mode-specific closing sentence.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -91,3 +99,9 @@ After the first version's check-in (decision-2, owner 2026-12-05): not built unt
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+arz write --engine api --facts <file> [--audience <a>]... [--model <id>] sends each audience's writer prompt and the facts file to the Anthropic Messages API through curl (the key only on curl's stdin, cleared environment), cleans and checks each draft with arz check, revises a rejected draft once, and writes a passing note as <audience>.model.md. The key comes from ANTHROPIC_API_KEY only; without a usable one arz exits 3 with credential-missing and sends nothing. The model is --model, then model in .arz.toml, then claude-sonnet-5-5. Transient API statuses are retried twice by arz. arz-core gains no dependency and no crate is added. TOML configuration errors now name the line and key, never a value. Checks: lint, test and rust:ci exit 0. Reviews: architect and security, no blockers, findings fixed or filed (ARZ-36, ARZ-41, ARZ-42, ARZ-43). Board: the Action criteria moved to ARZ-14; ARZ-40 tracks several path prefixes per component.
+<!-- SECTION:FINAL_SUMMARY:END -->

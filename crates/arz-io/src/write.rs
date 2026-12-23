@@ -191,8 +191,7 @@ impl<'env> ApiEngine<'env> {
             "silent".to_owned(),
             "show-error".to_owned(),
             "connect-timeout = 30".to_owned(),
-            "max-time = 600".to_owned(),
-            "retry = 2".to_owned(),
+            "max-time = 300".to_owned(),
             "write-out = \"\\n%{http_code}\"".to_owned(),
         ]
         .map(|line| line + "\n")
@@ -205,9 +204,9 @@ impl<'env> ApiEngine<'env> {
     }
 }
 
-impl Writer for ApiEngine<'_> {
-    fn draft(&self, system: &str, turns: &[Turn]) -> Result<String, Problem> {
-        let config = self.curl_config(&self.body(system, turns));
+impl ApiEngine<'_> {
+    /// One request: the HTTP status curl printed and the answer's body.
+    fn send(&self, config: &str) -> Result<(String, String), Problem> {
         // -q first: no ~/.curlrc. Nothing else is an argument.
         let args = ["-q", "--config", "-"];
         let finished = process::run(
@@ -241,8 +240,31 @@ impl Writer for ApiEngine<'_> {
         }
         let printed = String::from_utf8_lossy(&finished.stdout);
         let (answer, status) = printed.rsplit_once('\n').unwrap_or(("", &printed));
-        let parsed: Option<Value> = serde_json::from_str(answer).ok();
-        match status.trim() {
+        Ok((status.trim().to_owned(), answer.to_owned()))
+    }
+}
+
+/// The statuses after which the same request is sent again: a rate limit, an overloaded or
+/// failing server. arz retries itself, because curl's own retry would print every body.
+const TRANSIENT: [&str; 6] = ["429", "500", "502", "503", "504", "529"];
+
+/// The waits before the second and third attempt.
+const WAITS: [u64; 2] = [2, 8];
+
+impl Writer for ApiEngine<'_> {
+    fn draft(&self, system: &str, turns: &[Turn]) -> Result<String, Problem> {
+        let config = self.curl_config(&self.body(system, turns));
+        let mut answered = self.send(&config)?;
+        for wait in WAITS {
+            if !TRANSIENT.contains(&answered.0.as_str()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            answered = self.send(&config)?;
+        }
+        let (status, answer) = answered;
+        let parsed: Option<Value> = serde_json::from_str(&answer).ok();
+        match status.as_str() {
             "200" => text_of(parsed.as_ref()).map_err(|cut| {
                 Problem::error(
                     Code::ToolFailed,
@@ -259,13 +281,18 @@ impl Writer for ApiEngine<'_> {
             other => Err(Problem::error(
                 Code::ToolFailed,
                 format!(
-                    "the Messages API answered {}{}{}",
+                    "the Messages API answered {}{}{}{}",
                     arz_core::untrusted_text(other.as_bytes()),
                     parsed
                         .as_ref()
                         .map_or_else(String::new, |value| self.redacted(&error_of(value))),
                     if other == "401" || other == "403" {
                         "; check that ANTHROPIC_API_KEY holds a valid key"
+                    } else {
+                        ""
+                    },
+                    if TRANSIENT.contains(&other) {
+                        "; it still failed after two retries, so try again later"
                     } else {
                         ""
                     }
@@ -384,7 +411,7 @@ mod tests {
         );
         assert!(config.contains("url = \"https://api.anthropic.com/v1/messages\"\n"));
         assert!(config.contains("proto = \"=https\"\n"));
-        assert_eq!(config.lines().count(), 13);
+        assert_eq!(config.lines().count(), 12);
     }
 
     #[test]

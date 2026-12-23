@@ -345,23 +345,26 @@ and saves a note only when it passes `arz check`:
 
 ```sh
 export ANTHROPIC_API_KEY=…            # from a secret in a workflow; never a flag or a file
-arz write --engine api --facts release-notes/api/v1.3.0..v1.4.0/facts.json
+arz write --engine api --facts release-notes/api/3f2a9c1d0b7e..9c41e2f07a3b/facts.json
 arz write --engine api --facts … --audience stakeholders --model claude-opus-5-5
 ```
 
 Each note goes beside the facts as `<audience>.model.md`, so the rendered `<audience>.md` stays as
 it was. The model sees the audience's writer prompt (`arz prompt`) and the facts file, nothing
 else. A draft the check rejects goes back to the model once with the rejected lines; if the
-revision fails too, that note is not written, each rejected line is reported at its line, and arz
-exits 1. The model is `--model`, then `model` in `.arz.toml`, then `claude-sonnet-5-5`; pin it in
+revision fails too, that note is not written (a file from an earlier run stays as it was, and
+the message says so), each rejected line is reported at its line, and arz exits 1. A repeated
+`--audience` is written once. The model is `--model`, then `model` in `.arz.toml`, then `claude-sonnet-5-5`; pin it in
 the configuration so a run does not change when the default does.
 
 The key is read from `ANTHROPIC_API_KEY` only and is never printed or written. Without it arz
 writes nothing and exits 3 with `credential-missing`: in a workflow, skip the step (for example on
 a pull request from a fork, which gets no secrets) or run `arz render` instead. arz sends the
 request through `curl`, which macOS and GitHub runners have; it runs curl with arz's cleared
-environment, so proxy variables and `~/.curlrc` are not used. An API error (a bad key, a model that
-does not exist, a rate limit after curl's two retries) exits 3 with `tool-failed` and the status.
+environment, so proxy variables and `~/.curlrc` are not used, and a runner that reaches the internet
+only through a proxy cannot use mode 3 yet. A rate limit or an overloaded server is retried twice,
+after 2 and 8 seconds. Any other API error (a bad key, a model that does not exist) exits 3 with
+`tool-failed` and the status; the notes written before it stay listed in the result.
 Each run costs the tokens of the facts file and the note, twice when a draft is revised.
 ## The next version of a component
 

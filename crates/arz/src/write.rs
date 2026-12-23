@@ -76,6 +76,18 @@ pub(crate) fn run(args: &WriteArgs, env: &EnvSnapshot) -> Result<Done, Problem> 
             })
             .collect::<Result<Vec<_>, Problem>>()?
     };
+    // A repeated --audience is written once, so it costs one request.
+    let audiences = audiences
+        .iter()
+        .enumerate()
+        .filter(|(index, audience)| {
+            audiences
+                .iter()
+                .take(*index)
+                .all(|earlier| earlier != *audience)
+        })
+        .map(|(_, audience)| audience.clone())
+        .collect::<Vec<_>>();
     let model = model(args, config.model.as_deref())?;
     let engine = match args.engine {
         Engine::Api => ApiEngine::new(env, model, debug_api_url(args))?,
@@ -88,21 +100,43 @@ pub(crate) fn run(args: &WriteArgs, env: &EnvSnapshot) -> Result<Done, Problem> 
     let mut problems = Vec::new();
     for audience in &audiences {
         let path = format!("{folder}{audience}.model.md");
-        match note(&engine, &facts, &text, &args.facts, audience)? {
-            Ok(note) => {
-                workspace.write(&path, note.as_bytes())?;
-                written.push(path);
+        // An engine or file problem ends the run, with what was written so far still in the
+        // result; the audiences after it would only spend more requests.
+        let outcome = note(&engine, &facts, &text, &args.facts, audience).and_then(|drafted| {
+            Ok(match drafted {
+                Ok(note) => {
+                    workspace.write(&path, note.as_bytes())?;
+                    written.push(path.clone());
+                    Vec::new()
+                }
+                Err(rejected) => {
+                    let older = if workspace.read(&path)?.is_some() {
+                        "; the file there is from an earlier run"
+                    } else {
+                        ""
+                    };
+                    rejected
+                        .into_iter()
+                        .map(|finding| {
+                            Problem::error(
+                                finding.code,
+                                format!(
+                                    "{} (the draft failed arz check twice, so it is not written{older})",
+                                    finding.message
+                                ),
+                            )
+                            .at(&path, Some(finding.line))
+                        })
+                        .collect()
+                }
+            })
+        });
+        match outcome {
+            Ok(found) => problems.extend(found),
+            Err(problem) => {
+                problems.push(problem);
+                break;
             }
-            Err(rejected) => problems.extend(rejected.into_iter().map(|finding| {
-                Problem::error(
-                    finding.code,
-                    format!(
-                        "{} (the draft failed arz check twice, so it is not written)",
-                        finding.message
-                    ),
-                )
-                .at(&path, Some(finding.line))
-            })),
         }
     }
     Ok(Done {
@@ -195,7 +229,9 @@ fn revise(findings: &[arz_core::check::Finding]) -> String {
     )
 }
 
-/// A draft without the code fence a model may wrap it in, ending in one line break.
+/// A draft as arz checks and writes it: without the code fence a model may wrap it in, cleaned
+/// like repository text (no control, zero-width or bidirectional characters, SPEC §4.2), since
+/// a model's text is untrusted too, and ending in one line break.
 fn unfenced(draft: &str) -> String {
     let trimmed = draft.trim();
     let inner = trimmed
@@ -203,7 +239,7 @@ fn unfenced(draft: &str) -> String {
         .and_then(|rest| rest.strip_suffix("```"))
         .and_then(|rest| rest.split_once('\n'))
         .map_or(trimmed, |(_info, body)| body.trim_end());
-    format!("{inner}\n")
+    format!("{}\n", arz_core::untrusted_text(inner.as_bytes()))
 }
 
 #[cfg(test)]
@@ -218,6 +254,9 @@ mod tests {
         );
         assert_eq!(unfenced("# Note\n"), "# Note\n");
         assert_eq!(unfenced("\n# Note"), "# Note\n");
+        assert!(
+            !unfenced("# Note\n\nA \u{1b}[31mred\u{202e} line.\n").contains(['\u{1b}', '\u{202e}'])
+        );
     }
 
     #[test]

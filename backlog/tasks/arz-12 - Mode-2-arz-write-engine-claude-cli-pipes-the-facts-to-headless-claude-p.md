@@ -4,7 +4,7 @@ title: 'Mode 2: arz write --engine claude-cli pipes the facts to headless claude
 status: To Do
 assignee: []
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-23T17:45:00Z'
+updated_date: '2026-12-23T18:10:00Z'
 labels: []
 milestone: m-1
 dependencies:
@@ -39,6 +39,8 @@ ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): evidence in do
 ARZ-1 review follow-up (supersedes the earlier ARZ-1 note where they differ): SPEC §6 rule 9 (cleared environment) covers fact producers only; this task states the environment of the claude-cli engine.
 
 2026-12-23: ARZ-13 now comes first and builds the writer trait; this task reuses it.
+
+2026-12-23 (ARZ-13 review): the first turn's closing sentence ('You cannot run commands here') fits mode 3 only; make it part of the Writer trait when mode 2 lands.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

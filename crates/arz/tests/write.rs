@@ -575,6 +575,53 @@ mod tests {
         assert!(!text.contains('\u{1b}'), "{text}");
         assert_eq!(written(&repo, "engineering"), None);
 
+        // A rate limit that recovers: arz sends the request again and writes the note.
+        let stub = Stub::serve(vec![
+            (
+                429,
+                json!({"type": "error", "error": {"type": "rate_limit_error", "message": "slow down"}}),
+            ),
+            answer(&rendered(&repo, "engineering")),
+        ]);
+        let output = write(&repo, &stub, &facts, &["--audience", "engineering"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(stub.seen().len(), 2);
+        assert!(written(&repo, "engineering").is_some());
+        std::fs::remove_file(repo.join(FOLDER).join("engineering.model.md")).unwrap();
+
+        // A failure on a later audience keeps what was written in the result, and stops there.
+        let stub = Stub::serve(vec![
+            answer(&rendered(&repo, "engineering")),
+            (
+                400,
+                json!({"type": "error", "error": {"type": "invalid_request_error", "message": "bad"}}),
+            ),
+        ]);
+        let output = write(
+            &repo,
+            &stub,
+            &facts,
+            &[
+                "--audience",
+                "engineering",
+                "--audience",
+                "stakeholders",
+                "--audience",
+                "engineering",
+                "--format",
+                "json",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            result["written"],
+            json!([format!("{FOLDER}/engineering.model.md")])
+        );
+        assert_eq!(result["problems"][0]["code"], "tool-failed");
+        assert_eq!(stub.seen().len(), 2, "a repeated audience is written once");
+        std::fs::remove_file(repo.join(FOLDER).join("engineering.model.md")).unwrap();
+
         let (status, mut cut) = answer(&rendered(&repo, "engineering"));
         cut["stop_reason"] = json!("max_tokens");
         let stub = Stub::serve(vec![(status, cut)]);

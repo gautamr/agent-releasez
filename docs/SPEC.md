@@ -712,10 +712,13 @@ as written, inside a `<facts>` block, as the one user turn. A draft that fails `
 back once, with the lines the check rejected; a draft that passes is written beside the facts
 file as `<audience>.model.md`, so a rendered `<audience>.md` is never overwritten. When the
 revised draft fails too, nothing is written for that audience and each rejected line is a problem
-at that path and line (exit 1). A code fence around a whole draft is removed first. An answer
-other than 200, a model that stops at `max_tokens`, or a request curl cannot make is
-`tool-failed` (exit 3), naming the status and the API's error type, with the key never in the
-message. Model notes are not byte-identical between runs; their facts and the check are.
+at that path and line (exit 1). A code fence around a whole draft is removed first. A status of
+429, 500, 502, 503, 504 or 529 is retried twice, after 2 and 8 seconds, by arz (curl's own retry
+would print every answer). Any other answer than 200, a model that stops at `max_tokens`, or a
+request curl cannot make is `tool-failed` (exit 3), naming the status and the API's error type,
+with the key never in the message; it ends the run, and the notes written before it stay in the
+result. A draft is cleaned like repository text (§4.2) before it is checked, and a repeated
+`--audience` is written once. Model notes are not byte-identical between runs; their facts and the check are.
 
 ## 6. Rules
 
