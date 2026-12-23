@@ -1,0 +1,76 @@
+# An example deploy workflow for a repository that uses arz (ARZ-7, SPEC §7 rule 10). Copy it to
+# .github/workflows/ and replace the deploy step, the component and the environment with yours.
+#
+# The deploy job deploys. The tag job starts only after the deploy job succeeded (needs: deploy),
+# and is the only job that may write to the repository: it creates the deploy tag on the deployed
+# commit, with the run's URL as the confirmation, and pushes that one tag. A failed deploy is
+# never tagged, and arz never moves or deletes a tag.
+#
+# arz is installed through mise: pin it in the repository's mise.toml, for example
+# "github:gautamr/agent-releasez" = "<version>".
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One deploy of production at a time, and a running deploy is never cancelled.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Your deploy. The job, and so the tag job, fails when it fails.
+      - name: Deploy
+        run: ./scripts/deploy.sh
+
+  tag:
+    name: tag the deploy
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create and push the deploy tag, nothing else
+    steps:
+      # The full history and the tags, so arz finds the earlier deploys. arz tag --push uses the
+      # credentials the checkout leaves in the repository's own git configuration, and this job
+      # runs nothing but arz.
+      - name: Check out the repository with its history and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true # zizmor: ignore[artipacked]
+
+      - name: Install arz through mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: "2026.9.1"
+          sha256: c98423c8470d6dc416d9f7036d0646d8ef5ae92ad9186907f8fcc84cbe7db4ea
+          install_args: github:gautamr/agent-releasez
+          cache: false
+          persist_github_token: "false"
+
+      # arz runs git with the repository's own configuration only, so the tagger is set there.
+      - name: Tag the deployed commit
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DEPLOYED: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          arz tag --component api --environment production --commit "$DEPLOYED" \
+            --confirmed-by "$RUN_URL" --push --format github

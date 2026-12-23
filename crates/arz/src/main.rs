@@ -6,6 +6,7 @@ mod facts;
 mod notes;
 mod output;
 mod prompt;
+mod tag;
 mod version;
 
 use std::io::Write;
@@ -50,6 +51,10 @@ enum Command {
     /// Print the next release version of a component, counted from its latest release tag; exits
     /// 1 and prints nothing when there is nothing to release. It never creates a tag.
     Version(version::VersionArgs),
+    /// Create the deploy tag of a component and environment on the deployed commit, once the
+    /// deploy is confirmed; exits 4 without a confirmation or when the tag exists. It never moves
+    /// or deletes a tag, and pushes only with --push.
+    Tag(tag::TagArgs),
     /// Panics on purpose, so a command test can prove that a bug exits 5 with a result. Built
     /// only into debug builds; a release binary has no such command.
     #[cfg(debug_assertions)]
@@ -64,6 +69,7 @@ pub(crate) struct Done {
     pub(crate) written: Vec<String>,
     pub(crate) kinds: Option<Kinds>,
     pub(crate) release: Option<Release>,
+    pub(crate) tag: Option<String>,
     pub(crate) problems: Vec<Problem>,
 }
 
@@ -95,6 +101,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                     written: vec![report.written],
                     kinds: Some(report.kinds),
                     release: None,
+                    tag: None,
                     problems: report.warnings,
                 },
                 // No facts are written; every problem found is reported.
@@ -102,6 +109,7 @@ fn dispatch(cli: Cli) -> ExitCode {
                     written: Vec::new(),
                     kinds: None,
                     release: None,
+                    tag: None,
                     problems,
                 },
             })
@@ -112,17 +120,28 @@ fn dispatch(cli: Cli) -> ExitCode {
                     written: Vec::new(),
                     kinds: None,
                     release: Some(found.release),
+                    tag: None,
                     problems: found.warnings,
                 },
                 Err(facts::Failed(problems)) => Done {
                     written: Vec::new(),
                     kinds: None,
                     release: None,
+                    tag: None,
                     problems,
                 },
             })
         }),
         Command::Schema => schema(),
+        Command::Tag(args) => run("tag", &args.output.clone(), |env| {
+            tag::run(&args, env).map(|name| Done {
+                written: Vec::new(),
+                kinds: None,
+                release: None,
+                tag: Some(name),
+                problems: Vec::new(),
+            })
+        }),
         Command::Prompt(args) => print_prompt(&args),
         Command::Render(args) => run("render", &args.output.clone(), |env| {
             notes::render(&args, env)
@@ -146,16 +165,24 @@ fn run(
 ) -> ExitCode {
     let env = guarded(EnvSnapshot::capture);
     let outcome = guarded(|| env.as_ref().map_err(Clone::clone).and_then(body));
-    let (written, kinds, release, mut problems) = match outcome {
-        Ok(done) => (done.written, done.kinds, done.release, done.problems),
-        Err(problem) => (Vec::new(), None, None, vec![problem]),
+    let (written, kinds, made, mut problems) = match outcome {
+        Ok(done) => (
+            done.written,
+            done.kinds,
+            Made {
+                release: done.release,
+                tag: done.tag,
+            },
+            done.problems,
+        ),
+        Err(problem) => (Vec::new(), None, Made::default(), vec![problem]),
     };
     let mut result = finish(
         command,
         written.clone(),
         kinds.as_ref(),
         &problems,
-        release.clone(),
+        made.clone(),
     );
     let result_failure = match (&output.result, &env) {
         (Some(path), Ok(env)) => output::write_result(path, env, &result).err(),
@@ -163,7 +190,7 @@ fn run(
     };
     if let Some(problem) = result_failure {
         problems.push(problem);
-        result = finish(command, written, kinds.as_ref(), &problems, release);
+        result = finish(command, written, kinds.as_ref(), &problems, made);
     }
     output::print(output.format, &result, &problems);
     ExitCode::from(result.exit_code)
@@ -174,7 +201,7 @@ fn finish(
     written: Vec<String>,
     kinds: Option<&Kinds>,
     problems: &[Problem],
-    release: Option<Release>,
+    made: Made,
 ) -> RunResult {
     let result = RunResult::new(
         command,
@@ -183,10 +210,21 @@ fn finish(
         kinds,
         problems,
     );
-    match release {
+    let result = match made.release {
         Some(release) => result.with_release(release),
         None => result,
+    };
+    match made.tag {
+        Some(tag) => result.with_tag(tag),
+        None => result,
     }
+}
+
+/// What a run made besides files: the release `arz version` found, the tag `arz tag` created.
+#[derive(Debug, Clone, Default)]
+struct Made {
+    release: Option<Release>,
+    tag: Option<String>,
 }
 
 /// Runs `body`, turning a panic into an `internal` problem, so a bug exits 5 with a message

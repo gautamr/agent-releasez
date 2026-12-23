@@ -97,6 +97,9 @@ pub struct RunResult {
     /// The next release, for `arz version` when there is one; absent for every other run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<Release>,
+    /// The deploy tag `arz tag` created; absent for every other run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
 }
 
 /// Item counts per kind, in the kind order of SPEC §4.2.
@@ -179,6 +182,7 @@ impl RunResult {
             unavailable,
             problems: entries,
             version: None,
+            tag: None,
         }
     }
 
@@ -187,6 +191,15 @@ impl RunResult {
     pub fn with_release(self, release: Release) -> Self {
         Self {
             version: Some(release),
+            ..self
+        }
+    }
+
+    /// The same result, with the deploy tag `arz tag` created.
+    #[must_use]
+    pub fn with_tag(self, tag: String) -> Self {
+        Self {
+            tag: Some(tag),
             ..self
         }
     }
@@ -213,10 +226,20 @@ impl RunResult {
                 message: release.notice(),
             })
         });
+        let tagged = self.tag.as_ref().map(|tag| {
+            annotation(&ProblemEntry {
+                severity: "info",
+                code: "tag",
+                file: None,
+                line: None,
+                message: format!("created {tag}"),
+            })
+        });
         self.problems
             .iter()
             .map(annotation)
             .chain(notice)
+            .chain(tagged)
             .chain(std::iter::once(format!(
                 "arz {}: {} (exit {})",
                 self.command,

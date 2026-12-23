@@ -96,6 +96,11 @@ pub enum Code {
     NoRelease,
     /// The tag a command would name or create already exists; tags are never moved.
     TagExists,
+    /// `arz tag` was given no confirmation that the deploy happened, so it creates no tag.
+    DeployUnconfirmed,
+    /// A tag under an environment's deploy prefix that arz did not write: lightweight, with a
+    /// name that is not a timestamp, or with a build trailer it cannot read. It is left out.
+    DeployTagIgnored,
     /// `arz version` found no release tag in a complete clone with tags, and printed the
     /// initial version.
     FirstRelease,
@@ -135,14 +140,16 @@ impl Code {
             Self::UnsupportedDeployed => "unsupported-deployed",
             Self::NoRelease => "no-release",
             Self::TagExists => "tag-exists",
+            Self::DeployUnconfirmed => "deploy-unconfirmed",
+            Self::DeployTagIgnored => "deploy-tag-ignored",
             Self::FirstRelease => "first-release",
             Self::Internal => "internal",
         }
     }
 
     /// The outcome when this problem is an error. `diverged-range`, `rollback-range`,
-    /// `task-not-on-board`, `decision-not-on-board`, `board-file-unreadable` and `first-release`
-    /// are only ever warnings, which leave the exit code at 0; their row here is never used.
+    /// `task-not-on-board`, `decision-not-on-board`, `board-file-unreadable`, `first-release` and
+    /// `deploy-tag-ignored` are only ever warnings, which leave the exit code at 0; their row here is never used.
     #[must_use]
     pub const fn outcome(self) -> Outcome {
         match self {
@@ -168,12 +175,13 @@ impl Code {
             | Self::TaskNotOnBoard
             | Self::DecisionNotOnBoard
             | Self::BoardFileUnreadable
-            | Self::FirstRelease => Outcome::Surroundings,
+            | Self::FirstRelease
+            | Self::DeployTagIgnored => Outcome::Surroundings,
             Self::UncitedLine
             | Self::UnknownCitation
             | Self::UnsupportedDeployed
             | Self::NoRelease => Outcome::Rejected,
-            Self::TagExists => Outcome::Refused,
+            Self::TagExists | Self::DeployUnconfirmed => Outcome::Refused,
             Self::Internal => Outcome::Internal,
         }
     }

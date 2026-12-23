@@ -21,6 +21,7 @@ pub mod consumers;
 pub mod contract;
 pub mod conventional;
 mod delivery;
+pub mod deploy;
 pub mod fact_set;
 pub mod facts;
 pub mod git_output;

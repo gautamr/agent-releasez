@@ -4,15 +4,16 @@ use std::collections::BTreeSet;
 
 use arz_core::cliff::DEFAULT_CONFIG;
 use arz_core::component::is_relative_path;
-use arz_core::config::{Board, Component, Config};
+use arz_core::config::{Anchor, Board, Component, Config};
+use arz_core::deploy::{self, BuildNumber, Malformed};
 use arz_core::facts::{
-    self, ComponentFacts, DecisionItem, Facts, FileFacts, Kind, Kinds, RangeFacts, Reason, Source,
-    TaskItem,
+    self, CommitItem, ComponentFacts, DecisionItem, Facts, FileFacts, Kind, Kinds, RangeFacts,
+    Reason, Source, TaskItem,
 };
 use arz_core::range::{Range, Shape};
-use arz_core::{Code, Problem};
+use arz_core::{Code, Delivery, Problem};
 use arz_io::board::BoardRead;
-use arz_io::{Cliff, EnvSnapshot, Git, Workspace};
+use arz_io::{Cliff, EnvSnapshot, Git, TagRecord, Workspace};
 
 use crate::delta::{self, EndNames};
 use crate::output::OutputArgs;
@@ -22,15 +23,15 @@ use crate::output::OutputArgs;
 pub(crate) struct FactsArgs {
     /// The start of the range (excluded), as any git revision; with --release or --sprint, it
     /// replaces the previous release or sprint (for the first one).
-    #[arg(long, required_unless_present_any = ["release", "sprint", "since_release"])]
+    #[arg(long, required_unless_present_any = ["release", "sprint", "since_release", "deploy", "since_deploy"])]
     from_ref: Option<String>,
     /// The end of the range (included), as any git revision; with --since-release, HEAD when
     /// left out.
-    #[arg(long, required_unless_present_any = ["release", "sprint", "since_release"], conflicts_with_all = ["release", "sprint"])]
+    #[arg(long, required_unless_present_any = ["release", "sprint", "since_release", "deploy", "since_deploy"], conflicts_with_all = ["release", "sprint", "deploy"])]
     to_ref: Option<String>,
     /// The changes not released yet, at any time: the range runs from the latest release tag
     /// (matching the component's tags glob) on the main line behind the to-ref to the to-ref.
-    #[arg(long, conflicts_with_all = ["release", "sprint", "from_ref"])]
+    #[arg(long, conflicts_with_all = ["release", "sprint", "from_ref", "deploy", "since_deploy"])]
     since_release: bool,
     /// A release tag of the component: the range runs from the release before it (the nearest
     /// earlier tag matching the component's tags glob) to it.
@@ -40,6 +41,18 @@ pub(crate) struct FactsArgs {
     /// sprint/COMPONENT/N.
     #[arg(long, value_name = "N")]
     sprint: Option<u32>,
+    /// An environment of the component: the range runs from its previous deploy tag to its
+    /// newest (with --build, to the deploy of that build); --from-ref replaces the previous one,
+    /// for the first deploy. Every commit of the range is deployed.
+    #[arg(long, value_name = "ENVIRONMENT", conflicts_with_all = ["release", "sprint", "since_deploy"])]
+    deploy: Option<String>,
+    /// An environment of the component: the range runs from its newest deploy tag to the to-ref
+    /// (HEAD when left out), what the next deploy would add.
+    #[arg(long, value_name = "ENVIRONMENT", conflicts_with_all = ["release", "sprint", "from_ref"])]
+    since_deploy: Option<String>,
+    /// With --deploy, the store or beta build number whose upload ends the range.
+    #[arg(long, value_name = "NUMBER", requires = "deploy")]
+    build: Option<String>,
     /// The component; may be left out when the configuration has one.
     #[arg(long)]
     component: Option<String>,
@@ -162,13 +175,22 @@ pub(crate) fn run(args: &FactsArgs, env: &EnvSnapshot) -> Result<Report, Failed>
     let setup = Setup::open(env, args.config.as_deref(), args.component.as_deref())?;
     refuse_unused_board_flags(args, setup.config.board.as_ref())?;
     let cliff = setup.cliff()?;
-    let ends = range_ends(args, &setup.git, &setup.name, &setup.component)?;
-    let collected = setup.gather(Gather {
+    let (ends, anchored) = match (args.deploy.as_deref(), args.since_deploy.as_deref()) {
+        (Some(environment), _) => deploy_ends(args, &setup, environment, End::Deploy)?,
+        (None, Some(environment)) => deploy_ends(args, &setup, environment, End::SinceDeploy)?,
+        (None, None) => (
+            range_ends(args, &setup.git, &setup.name, &setup.component)?,
+            Anchored::default(),
+        ),
+    };
+    let mut collected = setup.gather(Gather {
         env,
         cliff: &cliff,
         ends,
         board: Some(args),
     })?;
+    collected.facts.range.environment = anchored.environment;
+    collected.warnings.extend(anchored.warnings);
     let json = collected.facts.to_json().map_err(|error| {
         Problem::error(
             Code::Internal,
@@ -270,7 +292,7 @@ impl Setup {
             board: board.as_ref().map(|board| board.facts.clone()),
             tools: facts::tools(gathered.cliff_ran, path_kinds.oasdiff_ran),
             kinds: Kinds {
-                commits: Kind::produced(gathered.items),
+                commits: Kind::produced(deployed_if_confirmed(gathered.items, to.source)),
                 // Without a board no message is searched (SPEC §4.1).
                 tasks: from_board.tasks,
                 decisions: from_board.decisions,
@@ -446,6 +468,235 @@ fn since_release(args: &FactsArgs, git: &Git, glob: &str) -> Result<(RangeEnd, R
             )
         })?;
     Ok((from, to))
+}
+
+/// Every commit of a range whose to-end a confirming anchor resolved runs in the environment, so
+/// it is deployed (SPEC §4.2); an endpoint confirms nothing.
+fn deployed_if_confirmed(items: Vec<CommitItem>, to: Source) -> Vec<CommitItem> {
+    if matches!(to, Source::DeployTag | Source::Build) {
+        items
+            .into_iter()
+            .map(|item| CommitItem {
+                delivery: Delivery::Deployed,
+                ..item
+            })
+            .collect()
+    } else {
+        items
+    }
+}
+
+/// Which deploy-anchored range `arz facts` was asked for.
+#[derive(Debug, Clone, Copy)]
+enum End {
+    /// `--deploy`: the previous deploy to the newest, or to the deploy of `--build`.
+    Deploy,
+    /// `--since-deploy`: the newest deploy to the to-ref.
+    SinceDeploy,
+}
+
+/// What a deploy anchor adds to the facts: the environment that runs the to-end, and warnings
+/// about tags under its prefix that arz left out.
+#[derive(Debug, Default)]
+struct Anchored {
+    environment: Option<String>,
+    warnings: Vec<Problem>,
+}
+
+/// The ends of `--deploy` and `--since-deploy` (SPEC §2.1, §3.3).
+fn deploy_ends(
+    args: &FactsArgs,
+    setup: &Setup,
+    environment: &str,
+    end: End,
+) -> Result<((RangeEnd, RangeEnd), Anchored), Problem> {
+    let git = &setup.git;
+    refuse_endpoint(setup, environment)?;
+    let build = args.build.as_deref().map(parse_build).transpose()?;
+    let prefix = deploy::tag_prefix(&setup.name, environment);
+    let (tags, mut warnings) = deploy_tags(git, &setup.name, environment, &prefix)?;
+    let Some(newest) = tags.last() else {
+        return Err(no_deploy_tag(git, &prefix)?);
+    };
+    if let End::SinceDeploy = end {
+        let to = RangeEnd::flag(args.to_ref.as_deref().unwrap_or("HEAD"));
+        let to = match git.resolve_commit(&to.revision)? {
+            Some(commit) => RangeEnd {
+                revision: commit.to_string(),
+                ..to
+            },
+            None => to,
+        };
+        let from = RangeEnd::tag(&newest.name, Source::DeployTag);
+        return Ok((
+            (from, to),
+            Anchored {
+                environment: None,
+                warnings,
+            },
+        ));
+    }
+    let to_index = match &build {
+        None => tags.len().saturating_sub(1),
+        Some(wanted) => index_of_build(&tags, wanted, &prefix, &mut warnings)?,
+    };
+    let to_tag = tags
+        .get(to_index)
+        .ok_or_else(|| Problem::error(Code::Internal, "a deploy tag index is out of range"))?;
+    let to = RangeEnd::tag(
+        &to_tag.name,
+        if build.is_some() {
+            Source::Build
+        } else {
+            Source::DeployTag
+        },
+    );
+    let from = match (
+        args.from_ref.as_deref(),
+        to_index
+            .checked_sub(1)
+            .and_then(|previous| tags.get(previous)),
+    ) {
+        (Some(from), _) => RangeEnd::flag(from),
+        (None, Some(previous)) => RangeEnd::tag(&previous.name, Source::DeployTag),
+        (None, None) => {
+            return Err(Problem::error(
+                Code::RefNotFound,
+                format!(
+                    "{} is the first deploy of {} to {environment} in this clone; fetch earlier deploy tags with `git fetch --tags` if there are any, otherwise pass --from-ref with the commit its range starts after",
+                    to_tag.name, setup.name
+                ),
+            ));
+        }
+    };
+    Ok((
+        (from, to),
+        Anchored {
+            environment: Some(environment.to_owned()),
+            warnings,
+        },
+    ))
+}
+
+/// An endpoint anchor shows what runs and is not read yet, so it anchors no range here.
+fn refuse_endpoint(setup: &Setup, environment: &str) -> Result<(), Problem> {
+    let anchor = setup
+        .component
+        .environments
+        .get(environment)
+        .map(|configured| &configured.anchor)
+        .ok_or_else(|| crate::tag::unknown_environment(setup, environment))?;
+    match anchor {
+        Anchor::Endpoint { .. } => Err(Problem::error(
+            Code::ConfigUnsupported,
+            format!(
+                "environment {environment} of {} is anchored on an endpoint, which arz cannot read yet; anchor it on deploy tags or builds, or give --from-ref and --to-ref",
+                setup.name
+            ),
+        )),
+        Anchor::DeployTag | Anchor::Build => Ok(()),
+    }
+}
+
+/// A `--build` value, or a usage problem.
+pub(crate) fn parse_build(text: &str) -> Result<BuildNumber, Problem> {
+    BuildNumber::parse(text).ok_or_else(|| {
+        Problem::error(
+            Code::FlagInvalid,
+            format!(
+                "--build {:?} is not a build number: 1 to 64 of letters, digits, '.', '_', '+' and '-'",
+                arz_core::untrusted_text(text.as_bytes())
+            ),
+        )
+    })
+}
+
+/// Why an environment has no deploy tag: the clone has no tags at all, or none of this
+/// environment.
+fn no_deploy_tag(git: &Git, prefix: &str) -> Result<Problem, Problem> {
+    Ok(if git.has_tags()? {
+        Problem::error(
+            Code::RefNotFound,
+            format!(
+                "no deploy tag {prefix}<timestamp> is in this clone; arz tag writes one after each confirmed deploy. Fetch tags with `git fetch --tags` if there are any, otherwise give --from-ref and --to-ref"
+            ),
+        )
+    } else {
+        Problem::error(
+            Code::TagsMissing,
+            format!(
+                "this clone has no tags, so no deploy tag {prefix}<timestamp>; fetch them with `git fetch --tags` (actions/checkout: fetch-tags: true)"
+            ),
+        )
+    })
+}
+
+/// The position of the newest deploy tag that carries `wanted`; a tag whose build trailer
+/// cannot be read is left out with a warning.
+fn index_of_build(
+    tags: &[TagRecord],
+    wanted: &BuildNumber,
+    prefix: &str,
+    warnings: &mut Vec<Problem>,
+) -> Result<usize, Problem> {
+    let carrying: Vec<usize> = tags
+        .iter()
+        .enumerate()
+        .filter_map(|(index, tag)| match deploy::build_of(&tag.message) {
+            Ok(found) => (found.as_ref() == Some(wanted)).then_some(index),
+            Err(Malformed(why)) => {
+                warnings.push(ignored(&tag.name, &why));
+                None
+            }
+        })
+        .collect();
+    carrying.last().copied().ok_or_else(|| {
+        Problem::error(
+            Code::RefNotFound,
+            format!(
+                "no deploy tag {prefix}<timestamp> carries build {}; it is tagged at upload with arz tag --build. Fetch tags with `git fetch --tags` if it exists",
+                wanted.as_str()
+            ),
+        )
+    })
+}
+
+/// The deploy tags of an environment that arz wrote, oldest first, and a warning for every other
+/// tag under its prefix: a lightweight tag confirms nothing, and a name that is not a timestamp
+/// has no place in the order.
+fn deploy_tags(
+    git: &Git,
+    component: &str,
+    environment: &str,
+    prefix: &str,
+) -> Result<(Vec<TagRecord>, Vec<Problem>), Problem> {
+    let mut records = git.tags_with_messages(prefix)?;
+    records.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
+    let (kept, left_out): (Vec<TagRecord>, Vec<TagRecord>) = records
+        .into_iter()
+        .partition(|tag| tag.annotated && deploy::is_tag_of(&tag.name, component, environment));
+    let warnings = left_out
+        .iter()
+        .map(|tag| {
+            let why = if tag.annotated {
+                "its name does not end in a YYYYMMDDTHHMMSSZ timestamp"
+            } else {
+                "it is a lightweight tag, which records no confirmation"
+            };
+            ignored(&tag.name, why)
+        })
+        .collect();
+    Ok((kept, warnings))
+}
+
+fn ignored(name: &str, why: &str) -> Problem {
+    Problem::warning(
+        Code::DeployTagIgnored,
+        format!(
+            "the tag {} is left out of the deploys: {why}; deploy tags are written by arz tag",
+            arz_core::untrusted_text(name.as_bytes())
+        ),
+    )
 }
 
 /// `--board-checkout` and `--board-ref` name where a board in another repository is checked

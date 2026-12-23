@@ -8,6 +8,7 @@
 pub mod added;
 pub mod board;
 mod cliff;
+pub mod clock;
 pub mod commits;
 mod env;
 mod files;
@@ -19,5 +20,5 @@ pub mod range;
 pub use cliff::Cliff;
 pub use env::EnvSnapshot;
 pub use files::{Workspace, write_file};
-pub use git::Git;
+pub use git::{Git, TagRecord};
 pub use oasdiff::{At, Oasdiff};

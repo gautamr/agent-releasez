@@ -73,6 +73,7 @@ pub(crate) fn render(args: &RenderArgs, env: &EnvSnapshot) -> Result<Done, Probl
         written,
         kinds: Some(facts.kinds),
         release: None,
+        tag: None,
         problems: Vec::new(),
     })
 }
@@ -101,6 +102,7 @@ pub(crate) fn check(args: &CheckArgs, env: &EnvSnapshot) -> Result<Done, Problem
         written: Vec::new(),
         kinds: Some(facts.kinds),
         release: None,
+        tag: None,
         problems,
     })
 }

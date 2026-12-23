@@ -60,7 +60,7 @@ first version does not close a door they need.
 
 - `--from-ref` and `--to-ref`: any git revision (a tag, a branch, a commit id, `HEAD~3`). Both
   are required for `arz facts` unless `--release`, `--sprint` (ARZ-9, §2.3), `--since-release`
-  (ARZ-26, §2.3) or an anchor flag (ARZ-7) supplies them. arz never guesses a ref from the environment or the clock, so a ref with
+  (ARZ-26, §2.3), `--deploy` or `--since-deploy` (ARZ-7, §3.3) supplies them. arz never guesses a ref from the environment or the clock, so a ref with
   `@{…}` (a reflog entry, a date, `@{upstream}`) is a usage error: it resolves differently on
   each machine.
 - `--release <tag>`: a release note's range, from the previous release to this one (ARZ-9, §2.3).
@@ -68,6 +68,13 @@ first version does not close a door they need.
   (ARZ-9, §2.3).
 - `--since-release`: the changes not released yet, at any time: from the latest release in the
   history of `--to-ref` (default `HEAD`) to it (ARZ-26, §2.3).
+- `--deploy <environment>`: a deploy note's range, from the previous deploy tag of the component
+  and environment to the newest; `--from-ref` replaces the previous one, for the first deploy
+  (ARZ-7, §3.3).
+- `--since-deploy <environment>`: what the next deploy would add: from the newest deploy tag to
+  `--to-ref` (default `HEAD`) (ARZ-7, §3.3).
+- `--build <number>` (with `--deploy`): the range ends at the deploy tag written at the upload of
+  that store or beta build (ARZ-7, §3.3).
 - `--first-release` (`arz version` only): the repository has never released, so a complete clone
   with no tags at all prints the initial version (ARZ-29, §2.4).
 - `--component <name>`: a component from the configuration. It may be omitted only when the
@@ -400,9 +407,45 @@ also the latest.
 A store or beta build is mapped to a commit when it is uploaded, not afterwards: the upload job
 runs `arz tag` with the build number, and the tag annotation records it. arz never queries an app
 store and needs no store credential. An endpoint's answer is untrusted: it must be a full commit
-id present in the clone, or arz exits 3 naming the URL and the value. The flag names that select
-an anchor (for example the previous deploy of an environment as the from-ref) are settled in
-ARZ-7.
+id present in the clone, or arz exits 3 naming the URL and the value. Reading an endpoint is not
+built yet (ARZ-37): `--deploy` on an endpoint environment is `config-unsupported` (exit 2).
+
+Ranges (ARZ-7). `arz facts --deploy <environment>` runs from the previous deploy tag of the
+component and environment to the newest, both with `source` `deploy-tag`, and sets
+`range.environment`; every commit of such a range is `deployed`. With `--build <number>` the
+to-end is the newest deploy tag whose annotation carries that build (`source` `build`), and the
+from-end the deploy tag before it. `--since-deploy <environment>` runs from the newest deploy tag
+to `--to-ref` (default `HEAD`): what the next deploy would add, with `range.environment` null and
+no commit deployed. Consecutive deploys therefore form a chain of ranges whose ends meet. Only
+annotated tags named `deploy/<component>/<environment>/<timestamp>` count; any other tag under that
+prefix (lightweight, another name, or a `Build` trailer arz cannot read) is left out with the
+warning `deploy-tag-ignored`. No deploy tag is `ref-not-found` (exit 2), or `tags-missing` (exit
+3) in a clone with no tags.
+
+`arz tag --component <c> --environment <e> --commit <ref> --confirmed-by <text> [--build <n>]
+[--push [--remote <name>]]` writes the deploy tag. `--confirmed-by` is one line of printable text,
+at most 512 characters, naming who or what confirmed the deploy; in a workflow it is the run's
+URL. Without it, or with only spaces, arz creates no tag: `deploy-unconfirmed` (exit 4). A line
+break or control character in it is `flag-invalid` (exit 2), so it cannot add a trailer of its
+own. The timestamp is the UTC time arz reads from the clock when it tags; a tag of that name that
+exists is `tag-exists` (exit 4), and arz never moves, replaces or deletes a tag. `--build` is
+required for a `build` environment and refused for a `deploy-tag` one; an `endpoint` environment
+is never tagged. The annotation is
+
+```text
+Deploy of <component> to <environment>
+
+Confirmed-by: <text>
+Build: <number>
+```
+
+with the `Build` line only for an upload. git writes the tag with the tagger of the repository's
+own configuration, since arz runs git with no global or system configuration (rule 9). `arz tag`
+only creates the tag; `--push` pushes that one tag to the remote (default `origin`), never
+forced. A push that fails is `tool-failed` (exit 3), leaves the tag local, and names the
+`contents: write` permission the job needs. [docs/examples/deploy.yml](examples/deploy.yml) is a
+deploy workflow that tags in a job that starts only after the deploy job succeeded, with
+`contents: write` on that job alone.
 
 ## 4. Delta kinds and the facts file
 
@@ -835,7 +878,7 @@ A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-c
 `unsupported-deployed`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
 `grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`, `config-unsupported`,
 `flag-invalid`, `audience-unknown`, `pushed-missing`, `board-missing`, `task-not-on-board`, `decision-not-on-board`,
-`board-file-unreadable`, `no-release`, `first-release`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `tag-exists`) and a
+`board-file-unreadable`, `no-release`, `first-release`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `deploy-tag-ignored`, `tag-exists`) and a
 severity (`error`, `warning` or `info`). New codes may be added without a schema change; the exit
 code of an outcome never changes.
 
@@ -889,7 +932,8 @@ from an internal failure.
   changes called for, so `major` with a version that moved the minor means a breaking change
   while the major is 0 (§2.4). `changes` are the changes that asked for that bump: under the
   `contract` rule `spec`, `id`, `operation`, `impact` and `commits` of each contract change, under
-  `semver` the `commit`, `type` and `breaking` of each commit.
+  `semver` the `commit`, `type` and `breaking` of each commit. `arz tag` adds a last key, `tag`,
+  with the name of the tag it created; it is absent for every other command.
 - `--format github`: one workflow command per problem on standard output,
   `::error file=<path>,line=<n>,title=arz <code>::<message>` (`::warning` and `::notice` for the
   other severities; `file` and `line` left out when unknown), then one plain line
@@ -927,8 +971,8 @@ Each is deferred to the task that needs it; none blocks the first version's chec
 - One note for a release or sprint that spans several repositories sharing a hub board: each
   repository writes its own facts today; whether `arz render` merges several facts files (fact
   sets merge as a join-semilattice, §8) or a note links one per repository: ARZ-6 with ARZ-9.
-- The flag names that resolve a range end from an anchor, and the confirmation input of
-  `arz tag`: ARZ-7.
+- Answered by ARZ-7 (owner, 2026-12-23): `--deploy`, `--since-deploy` and `--build` resolve range
+  ends from deploy tags, and `arz tag --confirmed-by` takes the confirmation (§3.3).
 - Answered by ARZ-5 (owner, 2026-12-22): oasdiff's `beta` stability threshold is passed
   explicitly, and the facts do not say which `draft` or `alpha` endpoints it left out (§4.1).
 - Which Claude Code credential a runner may use for mode 2: ARZ-12 records it here, from the
