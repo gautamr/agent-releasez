@@ -1,4 +1,4 @@
-# An example deploy workflow for a repository that uses arz (ARZ-7, SPEC §7 rule 10). Copy it to
+# An example deploy workflow for a repository that uses arz (ARZ-7, ARZ-14, SPEC §7 rule 10). Copy it to
 # .github/workflows/ and replace the deploy step, the component and the environment with yours.
 #
 # The deploy job deploys. The tag job starts only after the deploy job succeeded (needs: deploy),
@@ -56,26 +56,50 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Pin arz to a commit you have reviewed (from 0.1.0, a release), as docs/usage.md does.
-      - name: Install arz
-        env:
-          ARZ_REV: 0000000000000000000000000000000000000000 # the full commit id you have reviewed
-        run: |
-          rustup toolchain install 1.100.0 --profile minimal
-          cargo +1.100.0 install --git https://github.com/gautamr/agent-releasez --rev "$ARZ_REV" --locked arz
-
       # arz runs git with the repository's own configuration only, so the tagger and the push
-      # credential are set there, in this step and nowhere earlier.
-      - name: Tag the deployed commit
+      # credential are set there, in this job, after the deploy succeeded.
+      - name: Give git the tagger and the push credential
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          DEPLOYED: ${{ github.sha }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           basic=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
           echo "::add-mask::$basic"
           git config http.https://github.com/.extraheader "AUTHORIZATION: basic $basic"
-          arz tag --component api --environment production --commit "$DEPLOYED" \
-            --confirmed-by "$RUN_URL" --push --format github
+
+      # Pin the Action to the full commit of a release you have reviewed (docs/github-action.md).
+      - name: Tag the deployed commit
+        uses: gautamr/agent-releasez@0000000000000000000000000000000000000000 # the release you reviewed, e.g. v0.1.0
+        with:
+          command: tag
+          args: |
+            --component
+            api
+            --environment
+            production
+            --commit
+            ${{ github.sha }}
+            --confirmed-by
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            --push
+
+      # The note of what reached production since the previous deploy, from the deploy tags.
+      - name: Gather the facts of the deploy
+        id: facts
+        uses: gautamr/agent-releasez@0000000000000000000000000000000000000000 # the release you reviewed, e.g. v0.1.0
+        with:
+          command: facts
+          args: |
+            --component
+            api
+            --deploy
+            production
+
+      - name: Write the notes of the deploy
+        uses: gautamr/agent-releasez@0000000000000000000000000000000000000000 # the release you reviewed, e.g. v0.1.0
+        with:
+          command: render
+          args: |
+            --facts
+            ${{ fromJSON(steps.facts.outputs.written)[0] }}

@@ -92,6 +92,71 @@ jobs:
       - name: Tests
         run: mise run test
 
+      # The Action (ARZ-14): its scripts outside a runner, then the Action itself through
+      # `uses: ./` on a fixture repository with the arz just built (the binary input). The Action
+      # downloads git-cliff and oasdiff and checks their pinned digests on this runner.
+      - name: Test the Action's scripts
+        run: mise run action:test
+
+      - name: Build a fixture repository for the Action
+        run: sh fixtures/repos/contract.sh "$RUNNER_TEMP/fixture"
+
+      - name: "Action: arz facts"
+        id: facts
+        # The Action of this commit; `./` is the form actionlint and every runner know.
+        uses: ./ # zizmor: ignore[self-repository]
+        with:
+          command: facts
+          args: |
+            --from-ref
+            v1.0.0
+            --to-ref
+            v1.1.0
+          binary: ${{ github.workspace }}/target/debug/arz
+          working-directory: ${{ runner.temp }}/fixture
+
+      - name: "Action: the facts equal the snapshot made on a terminal"
+        env:
+          EXIT_CODE: ${{ steps.facts.outputs.exit-code }}
+          OUTCOME: ${{ steps.facts.outputs.outcome }}
+          WRITTEN: ${{ steps.facts.outputs.written }}
+        run: |
+          test "$EXIT_CODE" = 0
+          test "$OUTCOME" = success
+          facts=$(jq -r '.[0]' <<< "$WRITTEN")
+          cmp "$RUNNER_TEMP/fixture/$facts" fixtures/expected/contract-v1.0.0..v1.1.0.json
+          echo "FACTS=$facts" >> "$GITHUB_ENV"
+
+      - name: "Action: arz render"
+        id: render
+        # The Action of this commit; `./` is the form actionlint and every runner know.
+        uses: ./ # zizmor: ignore[self-repository]
+        with:
+          command: render
+          args: |
+            --facts
+            ${{ env.FACTS }}
+          binary: ${{ github.workspace }}/target/debug/arz
+          working-directory: ${{ runner.temp }}/fixture
+
+      - name: "Action: arz check of the rendered notes"
+        id: check
+        # The Action of this commit; `./` is the form actionlint and every runner know.
+        uses: ./ # zizmor: ignore[self-repository]
+        with:
+          command: check
+          args: |
+            --facts
+            ${{ env.FACTS }}
+          notes: ${{ steps.render.outputs.written }}
+          binary: ${{ github.workspace }}/target/debug/arz
+          working-directory: ${{ runner.temp }}/fixture
+
+      - name: "Action: the check passed"
+        env:
+          EXIT_CODE: ${{ steps.check.outputs.exit-code }}
+        run: test "$EXIT_CODE" = 0
+
   # The API docs with rustdoc warnings as errors, and the guard that rust-version in Cargo.toml and
   # the mise toolchain rise together. Neither depends on the OS.
   docs:

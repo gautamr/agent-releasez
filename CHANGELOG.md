@@ -6,6 +6,10 @@ All notable changes to this project are recorded here, in the format of
 
 ## Unreleased
 
+- A GitHub Action, `uses: gautamr/agent-releasez@<commit>`: it installs a verified arz release
+  and the pinned git-cliff and oasdiff, fetches the history the range needs, runs one command
+  and gives its result as step outputs, annotations and the job summary
+  ([docs/github-action.md](docs/github-action.md); ARZ-14).
 - A user guide, [docs/usage.md](docs/usage.md), and a README for people arriving from GitHub:
   install, quick start, configuration, which changes a note covers, a sample note (ARZ-27).
 - `arz facts --since-release [--to-ref <ref>]` gives the changes not released yet, at any time:

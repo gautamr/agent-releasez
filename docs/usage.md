@@ -475,8 +475,17 @@ When several apply, the code is the first of 5, 2, 3, 4, 1, 0.
 
 ## In GitHub Actions
 
-arz needs the history and tags of the range, so check out with `fetch-depth: 0`. A workflow that
-writes and checks the release note whenever a release tag is pushed:
+Use the arz Action, `uses: gautamr/agent-releasez@<commit>`: it installs a verified arz release
+with the pinned git-cliff and oasdiff, fetches the history the range needs, runs one command and
+shows the notes and problems in the job summary. [docs/github-action.md](github-action.md) lists
+its inputs and outputs, and [docs/examples/](examples/) holds a pull request workflow and a deploy
+workflow to copy.
+
+Without the Action, arz runs in any workflow as on a terminal: check out with `fetch-depth: 0`,
+put arz, git-cliff 2.14.2 and (for `openapi` files) oasdiff 1.38.0 on the `PATH`, for example
+with `mise use github:gautamr/agent-releasez@<version> git-cliff@2.14.2 github:oasdiff/oasdiff@1.38.0`,
+and pass `--format github`. A workflow that writes and checks the release note whenever a release
+tag is pushed:
 
 ```yaml
 name: release-note
@@ -494,36 +503,36 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install arz and the pinned git-cliff
-        # Pin arz to a commit (or, from 0.1.0, a release tag) so the workflow does not change
-        # when the repository does, and install the Rust version arz needs.
-        env:
-          ARZ_REV: 0000000000000000000000000000000000000000 # the full commit id you have reviewed
-        run: |
-          rustup toolchain install 1.100.0 --profile minimal
-          cargo +1.100.0 install --git https://github.com/gautamr/agent-releasez --rev "$ARZ_REV" --locked arz
-          cargo +1.100.0 install git-cliff --version 2.14.2 --locked
-      - name: Write and check the release note
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          result="$RUNNER_TEMP/arz-result.json"
-          arz facts --component api --release "$TAG" --format github --result "$result"
-          facts=$(jq -r '.written[0]' "$result")
-          arz render --facts "$facts" --format github
-          arz check --facts "$facts" "$(dirname "$facts")"/*.md --format github
-          echo "NOTES=$(dirname "$facts")" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
+      - id: facts
+        uses: gautamr/agent-releasez@<commit> # the release you reviewed
         with:
-          name: release-note
-          path: ${{ env.NOTES }}
+          command: facts
+          args: |
+            --component
+            api
+            --release
+            ${{ github.ref_name }}
+      - id: render
+        uses: gautamr/agent-releasez@<commit>
+        with:
+          command: render
+          args: |
+            --facts
+            ${{ fromJSON(steps.facts.outputs.written)[0] }}
+      - uses: gautamr/agent-releasez@<commit>
+        with:
+          command: check
+          args: |
+            --facts
+            ${{ fromJSON(steps.facts.outputs.written)[0] }}
+          notes: ${{ steps.render.outputs.written }}
 ```
 
-The tag reaches the script through an environment variable, never pasted into the shell line.
-For a note at any time, run the same steps on `workflow_dispatch` with
-`arz facts --component api --since-release`. With a hub board, check the hub out in an earlier
-step and pass `--board-checkout`. The job's own token reads only this repository, so a private
-hub needs a token of its own for that checkout (a secret, with `persist-credentials: false`).
+The tag reaches arz as one argument line, never pasted into a shell line. For a note at any time,
+run the same steps on `workflow_dispatch` with `--since-release`. With a hub board, check the hub
+out in an earlier step and pass `--board-checkout`. The job's own token reads only this
+repository, so a private hub needs a token of its own for that checkout (a secret, with
+`persist-credentials: false`).
 
 ### Checking commit messages on every pull request
 
@@ -548,20 +557,23 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Install arz as in the release-note workflow above, and oasdiff when the configuration
-      # names openapi files.
       - name: Every commit and the title are Conventional Commits
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          TITLE: ${{ github.event.pull_request.title }}
-        run: arz check-commits --from-ref "$BASE" --to-ref HEAD --message="$TITLE" --format github
+        uses: gautamr/agent-releasez@<commit> # the release you reviewed
+        with:
+          command: check-commits
+          args: |
+            --from-ref
+            ${{ github.event.pull_request.base.sha }}
+            --to-ref
+            HEAD
+            --message=${{ github.event.pull_request.title }}
 ```
 
 Make the job a required check on the main branch, and protect `.github/workflows/` (CODEOWNERS
 review, or a workflow your ruleset requires): a pull request runs its own copy of the workflow
 and could change the step. `--message` checks the title too, which a squash merge uses as the
-commit message; the title, like the tag above, reaches the shell only through an environment
-variable, and `--message=` keeps a title that starts with `-` from reading as a flag. A merge
+commit message; the title, like the tag above, reaches arz as one argument line and never a
+shell, and `--message=` keeps a title that starts with `-` from reading as a flag. A merge
 passes only with the subject git or the hosting service writes (`Merge branch '…'`,
 `Merge pull request #…`), and a revert only with git's `Revert "…"` or `Reapply "…"` subject and
 its `This reverts commit …` line. At most 20 commits are named, then the rest are counted. When the configuration names `openapi` files, the job also checks the contract (install

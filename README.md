@@ -129,9 +129,40 @@ decision `[decision-3]` from the facts.
 ## On GitHub Actions
 
 arz behaves the same on a runner as on a terminal: never interactive, stable exit codes, and a
-clear fix when a checkout is too shallow for the range. `--format github` prints problems as
-workflow annotations, and `--result <file>` writes a JSON result for later steps. See
-[docs/usage.md](docs/usage.md#in-github-actions) for a workflow.
+clear fix when a checkout is too shallow for the range. This repository is also an Action that
+installs a verified arz release (checksum and build provenance attestation) with the pinned
+git-cliff and oasdiff, fetches the history the range needs, runs one command, and shows the notes
+and every problem in the job summary:
+
+```yaml
+- uses: gautamr/agent-releasez@<commit of the release> # v0.1.0
+  with:
+    command: check-commits
+    args: |
+      --from-ref
+      ${{ github.event.pull_request.base.sha }}
+      --message=${{ github.event.pull_request.title }}
+```
+
+| Input | Meaning |
+| --- | --- |
+| `command` | the arz command to run (required) |
+| `args` | its arguments, one per line, never passed through a shell |
+| `notes` | for `check`: a JSON array of note paths, such as a render step's `written` |
+| `version` | the arz release to install (default: the Action's own) |
+| `binary` | an arz binary of your own instead of a release |
+| `working-directory`, `fetch-history`, `token` | where to run, whether to deepen a shallow checkout, the token for verification and fetching |
+
+| Output | Meaning |
+| --- | --- |
+| `exit-code`, `outcome` | arz's exit code and its name (`success`, `rejected`, …) |
+| `written` | the files written, as a JSON array (`fromJSON(…)[0]` is a facts file) |
+| `result` | the path of the JSON result |
+| `version`, `tag` | for `version`: the next version and tag |
+
+Two workflows to copy: [a release delta on every pull request](docs/examples/pull-request.yml)
+and [the deploy tag and notes after a deploy](docs/examples/deploy.yml). The full reference is
+[docs/github-action.md](docs/github-action.md).
 
 ## Documentation
 

@@ -95,12 +95,16 @@ run = [
 description = "Build the arz release binary from the locked dependency graph"
 run = "cargo build --release --locked --package arz"
 
+[tasks."action:test"]
+description = "Test the GitHub Action's scripts in scripts/action against a debug build of arz"
+run = "cargo build --locked --package arz && bash scripts/action/test.sh"
+
 [tasks."workflows:lint"]
 description = "Lint GitHub Actions workflows: actionlint for syntax and types, zizmor for security (pedantic persona)"
 run = """
 actionlint
 actionlint docs/examples/*.yml
-zizmor --pedantic --offline .github/workflows docs/examples/*.yml
+zizmor --pedantic --offline .github/workflows docs/examples/*.yml action.yml
 """
 
 [tasks."alz:build"]

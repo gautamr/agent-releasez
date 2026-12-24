@@ -1,0 +1,104 @@
+# The arz GitHub Action (ARZ-14): a composite action that adds no behaviour of its own. It installs
+# a verified arz release and the pinned git-cliff and oasdiff, makes sure the checkout has the
+# history and tags the range needs, runs one arz command with --format github and --result, and
+# hands the result to the workflow as step outputs, annotations and the job summary.
+#
+# The tools stay in their own folder under RUNNER_TEMP and only the run step puts them first on its
+# PATH, so the Action writes nothing to GITHUB_PATH or GITHUB_ENV. It uses no other action and asks
+# for no permission: give the job `contents: read`, and
+# `contents: write` only for the `tag` command. Every step is a script in scripts/action, tested
+# outside a runner by scripts/action/test.sh. Inputs reach the scripts only through `env:`, never
+# through `${{ }}` inside a script.
+name: arz
+description: Release notes you can trust from a git range, and the commit and OpenAPI checks, with agent-releasez
+author: gautamr
+branding:
+  icon: file-text
+  color: gray-dark
+
+inputs:
+  command:
+    description: "The arz command: facts, render, check, check-commits, prompt, version, tag, write or schema"
+    required: true
+  args:
+    description: "The command's arguments, one per line (never split or expanded by a shell). The Action adds --format github and --result."
+    required: false
+    default: ""
+  notes:
+    description: "For the check command: the notes to check, as a JSON array of paths, such as the written output of a render step; added after args"
+    required: false
+    default: ""
+  version:
+    description: "The arz release to install, such as 0.1.0 (default: the release of this Action's ref)"
+    required: false
+    default: ""
+  binary:
+    description: "An arz binary to use instead of a release, for a build of your own; it is not verified"
+    required: false
+    default: ""
+  working-directory:
+    description: "The checkout to run in"
+    required: false
+    default: "."
+  fetch-history:
+    description: "Deepen a shallow checkout and fetch its tags when needed: true or false"
+    required: false
+    default: "true"
+  token:
+    description: "The token gh uses to verify the attestation and git uses to fetch history"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: "arz's exit code (0 done, 1 rejected, 2 usage, 3 surroundings, 4 refused, 5 internal)"
+    value: ${{ steps.run.outputs.exit-code }}
+  outcome:
+    description: "success, rejected, usage, surroundings, refused or internal"
+    value: ${{ steps.run.outputs.outcome }}
+  result:
+    description: "The path of the JSON result file (docs/SPEC.md §7.2)"
+    value: ${{ steps.run.outputs.result }}
+  written:
+    description: "The files arz wrote, as a JSON array of paths relative to the working directory"
+    value: ${{ steps.run.outputs.written }}
+  version:
+    description: "For the version command: the next version, empty when there is nothing to release"
+    value: ${{ steps.run.outputs.version }}
+  tag:
+    description: "For the version command: the next release tag, empty when there is nothing to release"
+    value: ${{ steps.run.outputs.tag }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install arz, git-cliff and oasdiff, verified
+      shell: bash
+      env:
+        ARZ_VERSION: ${{ inputs.version }}
+        ARZ_BINARY: ${{ inputs.binary }}
+        GH_TOKEN: ${{ inputs.token }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        "$ACTION_PATH/scripts/action/install.sh" "$RUNNER_TEMP/arz-action-bin"
+
+    - name: Fetch the history and tags the range needs
+      if: inputs.fetch-history == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: '"$ACTION_PATH/scripts/action/history.sh"'
+
+    - name: Run arz
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ARZ_COMMAND: ${{ inputs.command }}
+        ARZ_ACTION_BIN: ${{ runner.temp }}/arz-action-bin
+        ARZ_ARGS: ${{ inputs.args }}
+        ARZ_NOTES: ${{ inputs.notes }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: '"$ACTION_PATH/scripts/action/run.sh" "$ARZ_COMMAND"'
