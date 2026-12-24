@@ -98,6 +98,8 @@ pub enum Code {
     LinkInNote,
     /// `arz version` found nothing to release since the component's latest release.
     NoRelease,
+    /// A commit, or a message given to check, that is not a Conventional Commit (ARZ-51).
+    UnconventionalCommit,
     /// The tag a command would name or create already exists; tags are never moved.
     TagExists,
     /// `arz tag` was given no confirmation that the deploy happened, so it creates no tag.
@@ -147,6 +149,7 @@ impl Code {
             Self::UnsupportedDeployed => "unsupported-deployed",
             Self::LinkInNote => "link-in-note",
             Self::NoRelease => "no-release",
+            Self::UnconventionalCommit => "unconventional-commit",
             Self::TagExists => "tag-exists",
             Self::DeployUnconfirmed => "deploy-unconfirmed",
             Self::DeployTagIgnored => "deploy-tag-ignored",
@@ -190,6 +193,7 @@ impl Code {
             | Self::UnknownCitation
             | Self::UnsupportedDeployed
             | Self::LinkInNote
+            | Self::UnconventionalCommit
             | Self::NoRelease => Outcome::Rejected,
             Self::TagExists | Self::DeployUnconfirmed => Outcome::Refused,
             Self::Internal => Outcome::Internal,

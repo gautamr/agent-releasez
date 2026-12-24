@@ -691,11 +691,25 @@ In build order. ARZ-2 builds the first, `arz facts` with `--from-ref` and `--to-
 | `arz schema` | print the facts file's JSON schema | none | ARZ-3 | yes |
 | `arz render` | write a plain note per audience from templates | none | ARZ-6 | yes |
 | `arz check` | reject a note with any line that cites nothing in the facts | none | ARZ-6 | yes |
+| `arz check-commits` | reject a commit of a range, or a message such as a pull request title, that is not a Conventional Commit | none | ARZ-51 | after the check-in |
 | `arz version` | print the next release version of a component, from its contract changes or commits since its latest release tag | none | ARZ-29 | after the check-in |
 | `arz prompt --audience <a>` | print the writer prompt every writing mode follows | none | ARZ-8 | after the check-in |
 | `arz tag` | create a deploy tag once the deploy is confirmed | none | ARZ-7 | after the check-in |
 | `arz write --engine claude-cli` | mode 2: pipe the facts to headless `claude -p` | the agent's login | ARZ-12 | after the check-in |
 | `arz write --engine api` | mode 3: call the Anthropic Messages API | `ANTHROPIC_API_KEY` | ARZ-13 | after the check-in |
+
+`arz check-commits --from-ref <base> [--to-ref <head>] [--message <text>]…` (ARZ-51) checks
+every commit of `base..head` (default `HEAD`) and every message given: each must have a
+Conventional Commits 1.0.0 header, `type(scope)!: description`, or the `Revert "…"` subject
+`git revert` writes. Merge commits are left out, since git writes their messages. Each one that
+fails is an error, `unconventional-commit`, naming the commit (twelve hex digits) and its subject,
+cleaned and quoted (exit 1). It needs no configuration, reads no board and runs no tool but
+git, writes nothing, and takes a range or `--message` or both (neither is a usage error). It is
+the gate a pull request passes before it merges: `--from-ref` is the base, and `--message` the
+title a squash merge commits with. A commit already on the main line is never reworded, so
+`arz facts` and `arz version` only warn about it: each commit of the component whose message is
+not a Conventional Commit, merges left out, is an `unconventional-commit` warning that says it
+counts as a patch (§2.4), and the facts are still written.
 
 In the first version a coding agent can already write a `stakeholders` note from the facts and
 pass it through `arz check`; `arz prompt` (§6.3) gives every writer the same instructions.
@@ -932,7 +946,7 @@ Only the `arz` binary chooses the code.
 | Code | Outcome | Examples |
 | --- | --- | --- |
 | 0 | `success` | facts written; a note accepted; a diverged range reported as a warning |
-| 1 | `rejected` | `arz check` found an uncited line, an unknown citation, a deployed claim the facts do not support, or a link, image, URL or HTML (`link-in-note`); `arz write` produced a draft that failed the check; `arz version` found nothing to release (`no-release`, §2.4) |
+| 1 | `rejected` | `arz check` found an uncited line, an unknown citation, a deployed claim the facts do not support, or a link, image, URL or HTML (`link-in-note`); `arz check-commits` found a commit or message that is not a Conventional Commit (`unconventional-commit`); `arz write` produced a draft that failed the check; `arz version` found nothing to release (`no-release`, §2.4) |
 | 2 | `usage` | an unknown flag or ref, an invalid configuration, a facts file that is malformed or of another schema version (clap uses 2 for its own usage errors) |
 | 3 | `surroundings` | shallow history or missing tags, git missing or older than 2.34, git-cliff or oasdiff missing or at another version than the pin, a missing credential, an endpoint that fails or answers with an unknown commit, a path that cannot be read or written |
 | 4 | `refused` | `arz tag` before the deploy is confirmed, or on a tag that exists; any action a rule of §6 forbids |
@@ -944,7 +958,7 @@ surroundings problem means the result cannot be trusted; a refusal and a rejecti
 on input that was read in full. Every problem still appears in the output.
 
 A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-citation`,
-`unsupported-deployed`, `link-in-note`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
+`unsupported-deployed`, `link-in-note`, `unconventional-commit`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
 `grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`, `config-unsupported`,
 `flag-invalid`, `audience-unknown`, `pushed-missing`, `board-missing`, `task-not-on-board`, `decision-not-on-board`,
 `board-file-unreadable`, `no-release`, `first-release`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `deploy-tag-ignored`, `tag-exists`) and a

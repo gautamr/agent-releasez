@@ -11,7 +11,7 @@ use arz_core::facts::{
     Reason, Source, TaskItem,
 };
 use arz_core::range::{Range, Shape};
-use arz_core::{Code, Delivery, Problem};
+use arz_core::{Code, Delivery, Problem, Severity};
 use arz_io::board::BoardRead;
 use arz_io::{Cliff, EnvSnapshot, Git, TagRecord, Workspace};
 
@@ -305,6 +305,9 @@ impl Setup {
             .into_iter()
             .chain(board.into_iter().flat_map(|board| board.warnings))
             .chain(from_board.warnings)
+            .chain(gathered.improper.iter().map(|(id, subject)| {
+                crate::commits::unconventional(id, subject, Severity::Warning)
+            }))
             .collect();
         Ok(Collected {
             facts,

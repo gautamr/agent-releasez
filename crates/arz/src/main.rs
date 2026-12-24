@@ -1,6 +1,7 @@
 //! The `arz` binary: parses the command line, runs the command and maps the outcome to an exit
 //! code. Only this crate decides the exit code.
 
+mod commits;
 mod delta;
 mod facts;
 mod notes;
@@ -48,6 +49,9 @@ enum Command {
     /// Reject a note with a line that cites nothing in the facts, or a deployed claim the facts
     /// do not back; exits 1 when it rejects.
     Check(notes::CheckArgs),
+    /// Reject a commit of a range, or a message such as a pull request title, that is not a
+    /// Conventional Commit; exits 1 when it rejects. It needs no configuration and writes nothing.
+    CheckCommits(commits::CheckCommitsArgs),
     /// Print the writer prompt for an audience: the rules every writer of a note follows, person
     /// or model, so that the note passes arz check.
     Prompt(prompt::PromptArgs),
@@ -162,6 +166,9 @@ fn dispatch(cli: Cli) -> ExitCode {
         }),
         Command::Check(args) => run("check", &args.output.clone(), |env| {
             notes::check(&args, env)
+        }),
+        Command::CheckCommits(args) => run("check-commits", &args.output.clone(), |env| {
+            commits::run(&args, env)
         }),
         #[cfg(debug_assertions)]
         Command::DebugPanic(output) => run("debug-panic", &output, |_| {
