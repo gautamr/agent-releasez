@@ -191,6 +191,63 @@ mod tests {
         );
     }
 
+    // ARZ-53 AC #1: under the semver rule the commits decide, and the contract is only compared
+    // with them: a refactor that breaks the spec is a patch (from api-v1.0.0), with the warning.
+    #[test]
+    fn the_semver_rule_warns_about_an_unmarked_breaking_contract_change() {
+        let (_dir, repo) = fixture();
+        with_config(
+            &repo,
+            "version = 1\n[components.api]\npath = \"api\"\ntags = \"api-v*\"\nopenapi = \"api/openapi.yaml\"\nversion_rule = \"semver\"\n",
+        );
+        let output = version(
+            &repo,
+            &["--component", "api", "--to-ref", "case/api-1x-warn"],
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(stdout(&output), "1.0.1\n");
+        assert_eq!(
+            stderr(&output),
+            format!(
+                "warning[unmarked-breaking-change]: the breaking contract change \"request-parameter-removed\" (\"GET /v1/items\") in \"openapi\" comes from commit(s) {}, none marked breaking; mark the commit that breaks the contract with ! or a BREAKING CHANGE footer\n",
+                commit_named(&repo, "refactor(api): drop the legacy parameter")
+                    .get(..12)
+                    .unwrap()
+            )
+        );
+    }
+
+    // ARZ-53 AC #2: a semver component without openapi files needs no oasdiff, as before.
+    #[test]
+    fn a_semver_component_without_openapi_files_needs_no_oasdiff() {
+        let (dir, repo) = fixture();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        for program in ["git", "git-cliff"] {
+            let found = std::env::split_paths(&path)
+                .map(|dir| dir.join(program))
+                .find(|candidate| candidate.is_file())
+                .unwrap();
+            std::os::unix::fs::symlink(found, bin.join(program)).unwrap();
+        }
+        let mut command: Command = cargo_bin_cmd!("arz");
+        let output = command
+            .current_dir(&repo)
+            .env("PATH", &bin)
+            .args([
+                "version",
+                "--component",
+                "app",
+                "--to-ref",
+                "case/app-0x-feat",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(stdout(&output), "0.8.0\n");
+    }
+
     // AC #2: commits without a contract change release nothing, whatever they say: the exit
     // code is 1 and standard output is empty. The same holds without any OpenAPI file.
     #[test]

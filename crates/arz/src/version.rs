@@ -96,14 +96,11 @@ pub(crate) fn run(args: &VersionArgs, env: &EnvSnapshot) -> Result<Found, Failed
             )
         })?;
     let component = Component {
-        // Only what the rule reads is gathered: no migrations or hints, and no contract unless
-        // the contract rule decides.
+        // Only what the rule reads is gathered: no migrations or hints. The contract is read
+        // under either rule: the contract rule decides by it, and under the semver rule it is
+        // only compared with the commits, so an unmarked breaking change is said (ARZ-53).
         migrations: Vec::new(),
         hints: Vec::new(),
-        openapi: match setup.component.version_rule {
-            VersionRule::Contract => setup.component.openapi.clone(),
-            VersionRule::Semver => Vec::new(),
-        },
         ..setup.component.clone()
     };
     let setup = setup.with_component(component);
