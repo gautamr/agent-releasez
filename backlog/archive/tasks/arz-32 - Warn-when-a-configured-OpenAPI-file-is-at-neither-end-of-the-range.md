@@ -4,6 +4,7 @@ title: Warn when a configured OpenAPI file is at neither end of the range
 status: To Do
 assignee: []
 created_date: '2026-12-22T17:44:00Z'
+updated_date: '2026-12-24T15:44:00Z'
 labels:
   - discovered
   - needs:owner-approval
@@ -27,3 +28,9 @@ Found in the ARZ-28 architecture review (22 Dec). A configured openapi file that
 - [ ] #2 The facts are byte-identical with and without the problem (command test)
 - [ ] #3 SPEC §4.1 and §7.2 state the rule and the code
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Done by ARZ-52 (owner, 2026-12-24): a configured openapi file at neither end is openapi-missing, a warning in arz facts and arz version and, for a file never committed, an error in arz check-commits. Archived as covered there.
+<!-- SECTION:NOTES:END -->
