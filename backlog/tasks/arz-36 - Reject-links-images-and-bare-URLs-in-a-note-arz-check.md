@@ -1,11 +1,11 @@
 ---
 id: ARZ-36
 title: 'Reject links, images and bare URLs in a note: arz check'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T19:54:00Z'
-updated_date: '2026-12-23T21:15:00Z'
+updated_date: '2026-12-24T01:01:00Z'
 labels:
   - discovered
 milestone: m-0
@@ -45,6 +45,8 @@ Evidence (2026-12-23):
 - Reviews: security-reviewer found three bypasses (HTML block after <!--, tab after a list marker, <...> destination); architect-review found the same definition gap and asked for prompt escapes and command tests. All fixed in the second commit.
 - Decisions changed by the review: HTML comments are now rejected too (a line starting <!-- opens an HTML block where escapes stop working); e-mail addresses and @-mentions are rejected outside quotes (GitHub links them and a mention notifies); any line opening [label]: is taken for a definition.
 - Compatibility: rendered bytes change for a summary with :// or www. (now \: and \.); notes rendered by an earlier arz fail the new check.
+
+Landed on main as e343f11 (PR #11, merged 2026-12-24) after all six required checks passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
