@@ -1,11 +1,11 @@
 ---
 id: ARZ-45
 title: Read precomputed contract changes from a committed file
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23T20:50:00Z'
-updated_date: '2026-12-23T21:53:00Z'
+updated_date: '2026-12-24T02:19:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -46,6 +46,8 @@ Review fixes (2026-12-23):
 - Architect SHOULDs taken: the file is read and checked in locate, with git only, so a wrong file is exit 2 before git-cliff is looked for (command test with a PATH holding only git); arz version's contract rule reads the file (major bump; no-release names the file; command test); SPEC 4.1 and usage say the file must list every change since the last release and that a range ending before the file existed is config-invalid; SPEC 2.4, 3.2 and 4.2 tables mention the file; a facts file without contract_changes still reads (unit test).
 - Left for the owner: warning or combining when a range rewrites the file more than once (ARZ-48); repeated JSON keys keep the last (documented).
 - mise run test exit 0 (315 tests); mise run lint exit 0; mise run rust:ci exit 0.
+
+Landed on main as f6cfc44 (PR #13, merged 2026-12-24) after all six required checks passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
