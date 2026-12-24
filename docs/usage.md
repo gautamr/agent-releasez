@@ -416,7 +416,9 @@ parts, and while the major is 0 a major bump moves the minor.
 
 Under `contract`, commits that change no contract release nothing, whatever their type: a
 service with a release per API change tags only when the API changed. Under `semver` a range with
-no commit of the component releases nothing either.
+no commit of the component releases nothing either. A `semver` component that lists `openapi`
+files still has its contract compared with the commits (oasdiff needed): the version comes from
+the commits, and a breaking API change no commit marks is an `unmarked-breaking-change` warning.
 
 When there is nothing to release, arz prints nothing and **exits 1** (problem `no-release`), so a
 workflow can skip the tag; every real failure is 2 or above. For example:
@@ -596,8 +598,8 @@ Every problem has a stable code and says what to do. The common ones:
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |
 | `no-release` | `arz version` found nothing to release since the latest release tag (exit 1) | nothing: skip the tag |
 | `unconventional-commit` | a commit, or the pull request title, is not a Conventional Commit: an error from `arz check-commits` (exit 1), a warning from `arz facts` and `arz version` | reword it before it merges (`git commit --amend`, or rebase the branch), as `type(scope): description` |
-| `openapi-missing` | a configured `openapi` file is at neither end of the range: an error from `arz check-commits` (exit 2) when the file was never committed, otherwise a warning, as from `arz facts` and `arz version` (contract rule) | commit the OpenAPI file, or fix the path in `components.<name>.openapi`; drop the entry of a removed spec after the release that removes it |
-| `unmarked-breaking-change` | the contract has a breaking change, but none of the commits that made it is marked breaking: an error from `arz check-commits` (exit 1), a warning from `arz facts` and from `arz version` under the `contract` rule (the `semver` rule reads no contract) | mark the commit with `!` (`feat(api)!: …`) or a `BREAKING CHANGE:` footer, or make the change compatible |
+| `openapi-missing` | a configured `openapi` file is at neither end of the range: an error from `arz check-commits` (exit 2) when the file was never committed, otherwise a warning, as from `arz facts` and `arz version` | commit the OpenAPI file, or fix the path in `components.<name>.openapi`; drop the entry of a removed spec after the release that removes it |
+| `unmarked-breaking-change` | the contract has a breaking change, but none of the commits that made it is marked breaking: an error from `arz check-commits` (exit 1), a warning from `arz facts` and `arz version` | mark the commit with `!` (`feat(api)!: …`) or a `BREAKING CHANGE:` footer, or make the change compatible |
 | `tag-exists` | the next tag `arz version` would name already exists, off the main line, or `arz tag` met a deploy tag of the same second (exit 4) | tag releases on the main line, or decide this version by hand; for a deploy, tag again |
 | `deploy-unconfirmed` | `arz tag` was given no `--confirmed-by` (exit 4) | run it from the step that knows the deploy succeeded, with the run's URL |
 

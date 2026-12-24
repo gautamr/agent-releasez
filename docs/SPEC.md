@@ -235,6 +235,12 @@ takes 0.x to 1.0 by itself.
 | `semver` (default) | the component's commits | a breaking commit (`!` or a `BREAKING CHANGE` footer) | a `feat` commit | any other commit | no commit |
 | `contract` | the contract changes (§4.1) | a breaking change: oasdiff's `ERR` or `WARN`, or `spec-removed` | – | a compatible change: oasdiff's `INFO`, or `spec-added` | no contract change, whatever the commits say, and no `OpenAPI` file at either end |
 
+Under `semver`, a component that lists `openapi` files has its contract read too (oasdiff must
+then be there at the pin), only to compare it with the commits: the version comes from the
+commits alone, and `openapi-missing` and `unmarked-breaking-change` (§4.1) are warnings, as
+under `contract` (ARZ-53). A component with no `openapi` file reads no contract and needs no
+oasdiff.
+
 **Nothing to release.** When the bump is none, nothing is printed in text format (standard
 output is empty; `json` and `github` print the result without `version`) and the exit code is 1,
 the `rejected` outcome of §7.1, with the problem `no-release`. Any error wins over it (the
