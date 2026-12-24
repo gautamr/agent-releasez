@@ -39,11 +39,6 @@ pub struct Facts {
     /// The git-cliff configuration that classified the commits; `path` is null for arz's
     /// embedded default.
     pub cliff: FileFacts,
-    /// The committed contract changes file the contract changes were read from, at the range's
-    /// second end; null when oasdiff compared `OpenAPI` files or no contract is configured, and
-    /// in a facts file written before this field.
-    #[serde(default)]
-    pub contract_changes: Option<FileFacts>,
     /// The board read; null without a board.
     pub board: Option<BoardFacts>,
     /// The pinned versions of the tools that ran; a tool that did not run is absent.
@@ -737,18 +732,6 @@ mod tests {
             items[0].body.as_deref(),
             Some("first\u{FFFD} line\n\nsecond [ARZ-1]\n# not a heading")
         );
-    }
-
-    // ARZ-45 AC #3: contract_changes is optional, so a facts file written before it still reads.
-    #[test]
-    fn a_facts_file_without_contract_changes_still_reads() {
-        let mut runner = proptest::test_runner::TestRunner::deterministic();
-        let mut facts = arbitrary::facts().new_tree(&mut runner).unwrap().current();
-        let mut json: serde_json::Value = serde_json::from_str(&facts.to_json().unwrap()).unwrap();
-        json.as_object_mut().unwrap().remove("contract_changes");
-        let read = Facts::parse(&json.to_string()).unwrap();
-        facts.contract_changes = None;
-        assert_eq!(read, facts);
     }
 
     // ARZ-44 AC #1: body is optional, so a facts file written before it still reads.

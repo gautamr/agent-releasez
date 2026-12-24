@@ -84,23 +84,18 @@ pub fn consumer_items(
         .iter()
         .filter(|change| change.impact == Impact::Breaking)
         .collect();
-    // The files whose spec has a breaking change, in byte order; the committed changes file
-    // when the changes come from one (ARZ-45).
-    let breaking_files: Vec<String> = match &component.contract_changes {
-        Some(file) if !breaking.is_empty() => vec![clean(file)],
-        Some(_) => Vec::new(),
-        None => sorted(
-            component
-                .openapi
-                .iter()
-                .filter(|openapi| {
-                    breaking
-                        .iter()
-                        .any(|change| change.spec.as_deref() == Some(spec_name(openapi)))
-                })
-                .map(|openapi| clean(openapi)),
-        ),
-    };
+    // The files whose spec has a breaking change, in byte order.
+    let breaking_files: Vec<String> = sorted(
+        component
+            .openapi
+            .iter()
+            .filter(|openapi| {
+                breaking
+                    .iter()
+                    .any(|change| change.spec.as_deref() == Some(spec_name(openapi)))
+            })
+            .map(|openapi| clean(openapi)),
+    );
     let contract_hint = (!breaking_files.is_empty()).then(|| ConsumerItem {
         hint: CONTRACT_HINT.to_owned(),
         action: CONTRACT_ACTION.to_owned(),

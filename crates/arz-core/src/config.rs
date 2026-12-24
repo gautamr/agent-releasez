@@ -62,9 +62,6 @@ pub struct Component {
     /// The `OpenAPI` files oasdiff compares, in the order written; empty when none is configured.
     /// Each has its own file stem, the spec name its contract changes carry.
     pub openapi: Vec<String>,
-    /// A committed file of precomputed contract changes, read at the range's second end instead
-    /// of comparing `OpenAPI` files (ARZ-45); never set together with `openapi`.
-    pub contract_changes: Option<String>,
     /// Globs under which an added file is a migration.
     pub migrations: Vec<String>,
     /// Environments by name.
@@ -203,7 +200,6 @@ impl Component {
             tags: None,
             audiences,
             openapi: Vec::new(),
-            contract_changes: None,
             migrations: Vec::new(),
             environments: BTreeMap::new(),
             hints: Vec::new(),
@@ -285,7 +281,6 @@ struct ComponentFile {
     tags: Option<String>,
     audiences: Option<Vec<String>>,
     openapi: Option<OneOrMany>,
-    contract_changes: Option<String>,
     #[serde(default)]
     migrations: Vec<String>,
     #[serde(default)]
@@ -294,6 +289,8 @@ struct ComponentFile {
     hints: Vec<HintFile>,
     version_rule: Option<String>,
     initial_version: Option<String>,
+    /// Removed: read only to say what to do instead.
+    contract_changes: Option<serde::de::IgnoredAny>,
 }
 
 /// A value written as one string or as a list of strings.
@@ -408,6 +405,11 @@ impl File {
 
 impl ComponentFile {
     fn check(self, component: &str, all_audiences: &[String]) -> Result<Component, Invalid> {
+        if self.contract_changes.is_some() {
+            return Err(Invalid(format!(
+                "components.{component}.contract_changes is no longer read: contract changes come only from committed OpenAPI files, so commit the OpenAPI file and name it in components.{component}.openapi"
+            )));
+        }
         let audiences = self.audiences.unwrap_or_else(|| all_audiences.to_vec());
         audiences.iter().try_for_each(|audience| {
             listed(
@@ -424,15 +426,6 @@ impl ComponentFile {
             ))
         })?;
         let openapi = openapi_files(component, self.openapi)?;
-        let changes_key = format!("components.{component}.contract_changes");
-        if let Some(file) = &self.contract_changes {
-            path(&changes_key, file)?;
-            if !openapi.is_empty() {
-                return Err(Invalid(format!(
-                    "components.{component}.openapi and {changes_key} both name where contract changes come from; keep one"
-                )));
-            }
-        }
         self.migrations
             .iter()
             .try_for_each(|glob| path(&format!("components.{component}.migrations"), glob))?;
@@ -490,14 +483,13 @@ impl ComponentFile {
             component,
             self.version_rule.as_deref(),
             self.initial_version.as_deref(),
-            !openapi.is_empty() || self.contract_changes.is_some(),
+            !openapi.is_empty(),
         )?;
         Ok(Component {
             path: prefix,
             tags: self.tags,
             audiences,
             openapi,
-            contract_changes: self.contract_changes,
             migrations: self.migrations,
             environments,
             hints,
@@ -582,14 +574,13 @@ fn openapi_files(component: &str, value: Option<OneOrMany>) -> Result<Vec<String
 }
 
 /// `version_rule` and `initial_version` of a component (SPEC §3.1): the rule is `semver` or
-/// `contract`, the contract rule needs an `OpenAPI` file or a contract changes file to read, and
-/// the initial version is a
+/// `contract`, the contract rule needs an `OpenAPI` file to read, and the initial version is a
 /// plain MAJOR.MINOR.PATCH.
 fn version_keys(
     component: &str,
     rule: Option<&str>,
     initial: Option<&str>,
-    has_contract: bool,
+    has_openapi: bool,
 ) -> Result<(VersionRule, Version), Invalid> {
     let key = |name: &str| format!("components.{component}.{name}");
     let rule = match rule {
@@ -602,12 +593,11 @@ fn version_keys(
             ))
         })?,
     };
-    if rule == VersionRule::Contract && !has_contract {
+    if rule == VersionRule::Contract && !has_openapi {
         return Err(Invalid(format!(
-            "{} is \"contract\", which decides from the contract changes, so {} or {} must name a file",
+            "{} is \"contract\", which decides from the OpenAPI changes, so {} must name a file",
             key("version_rule"),
-            key("openapi"),
-            key("contract_changes")
+            key("openapi")
         )));
     }
     let initial = match initial {
@@ -836,40 +826,19 @@ anchor = "build"
         }
     }
 
-    // ARZ-45 AC #1: a component may name a committed contract changes file instead of OpenAPI
-    // files, and the contract rule accepts it.
+    // ARZ-50 AC #1: contract_changes is refused with what to do instead.
     #[test]
-    fn contract_changes_names_one_committed_file() {
-        let read = Config::parse(
-            "version = 1\n[components.api]\ncontract_changes = \"api/contract-changes.json\"\nversion_rule = \"contract\"\n",
+    fn contract_changes_is_refused_with_what_to_do_instead() {
+        let error = Config::parse(
+            "version = 1\n[components.api]\ncontract_changes = \"api/contract-changes.json\"\n",
         )
-        .unwrap();
-        assert_eq!(
-            read.components["api"].contract_changes.as_deref(),
-            Some("api/contract-changes.json")
+        .unwrap_err()
+        .0;
+        assert!(
+            error.contains("components.api.contract_changes is no longer read")
+                && error.contains("components.api.openapi"),
+            "{error}"
         );
-        assert_eq!(read.components["api"].openapi, Vec::<String>::new());
-        for (text, expected) in [
-            (
-                "version = 1\n[components.api]\nopenapi = \"api/openapi.yaml\"\ncontract_changes = \"api/c.json\"\n",
-                "keep one",
-            ),
-            (
-                "version = 1\n[components.api]\ncontract_changes = \"../c.json\"\n",
-                "must be relative",
-            ),
-            (
-                "version = 1\n[components.api]\ncontract_changes = [\"c.json\"]\n",
-                "contract_changes",
-            ),
-            (
-                "version = 1\n[components.api]\nversion_rule = \"contract\"\n",
-                "openapi or components.api.contract_changes must name a file",
-            ),
-        ] {
-            let error = Config::parse(text).unwrap_err().0;
-            assert!(error.contains(expected), "{expected} in {error}");
-        }
     }
 
     // ARZ-28 AC #1: openapi takes a string or a list, and a list of one is the string.

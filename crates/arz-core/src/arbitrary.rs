@@ -302,7 +302,6 @@ pub(crate) fn facts() -> impl Strategy<Value = Facts> {
             schema_version: SCHEMA_VERSION,
             component: ComponentFacts { name, path },
             range,
-            contract_changes: config.clone(),
             config,
             cliff,
             board: board.map(|(repository, path, commit, time)| BoardFacts {

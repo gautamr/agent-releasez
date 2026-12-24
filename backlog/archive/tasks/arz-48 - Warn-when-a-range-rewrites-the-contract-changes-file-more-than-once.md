@@ -4,6 +4,7 @@ title: Warn when a range rewrites the contract changes file more than once
 status: To Do
 assignee: []
 created_date: '2026-12-23T21:53:00Z'
+updated_date: '2026-12-24T05:30:00Z'
 labels:
   - discovered
   - needs:owner-approval
@@ -23,3 +24,9 @@ Found by the ARZ-45 architect review. arz reads a component's contract_changes f
 <!-- AC:BEGIN -->
 - [ ] #1 A range that changes the contract changes file in more than one commit gives the chosen behaviour (warning or combined changes), stated in SPEC 4.1 (command test)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Won't do (owner, 2026-12-24): contract_changes is being removed by ARZ-50, so a range that rewrites the file can no longer lose changes. Contract changes come only from oasdiff over committed OpenAPI files, which compares the two ends and misses nothing in between.
+<!-- SECTION:NOTES:END -->

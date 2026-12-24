@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use arz_core::component::CommitSet;
 use arz_core::config::Component;
 use arz_core::consumers;
-use arz_core::contract::{FileChange, OneEnd};
-use arz_core::facts::{ConsumerItem, ContractItem, FileFacts, Kind, MigrationItem, Reason};
+use arz_core::contract::OneEnd;
+use arz_core::facts::{ConsumerItem, ContractItem, Kind, MigrationItem, Reason};
 use arz_core::git_output::TreeEntry;
 use arz_core::range::Range;
 use arz_core::{Code, ObjectId, Problem, path_glob};
@@ -39,16 +39,6 @@ enum ContractPlan {
         files: Vec<(String, Standing)>,
         oasdiff: Option<Oasdiff>,
     },
-    /// A committed contract changes file, read and checked at the second end (ARZ-45).
-    File(ChangesFile),
-}
-
-/// A committed contract changes file, read at the second end and checked (ARZ-45).
-#[derive(Debug, Clone)]
-struct ChangesFile {
-    path: String,
-    read: FileFacts,
-    changes: Vec<FileChange>,
 }
 
 /// The names of the two ends, as given, for messages.
@@ -63,7 +53,6 @@ pub(crate) struct EndNames<'a> {
 #[derive(Debug)]
 pub(crate) struct Located {
     files: Vec<(String, Standing)>,
-    changes_file: Option<ChangesFile>,
     from: String,
     to: String,
 }
@@ -119,16 +108,8 @@ pub(crate) fn locate(
             Ok((path.clone(), standing))
         })
         .collect::<Result<Vec<_>, Problem>>()?;
-    // A committed changes file is read and checked here, with git only, so a wrong file is a
-    // usage problem found before any tool is looked for (SPEC §7.1, ARZ-45).
-    let changes_file = component
-        .contract_changes
-        .as_ref()
-        .map(|path| read_changes_file(git, range, names.to, component_name, component, path))
-        .transpose()?;
     Ok(Located {
         files,
-        changes_file,
         from: names.from.to_owned(),
         to: names.to.to_owned(),
     })
@@ -142,9 +123,7 @@ impl Located {
     ///
     /// oasdiff is missing or at another version (`tool-missing`, `tool-version`).
     pub(crate) fn with_tools(self, env: &EnvSnapshot) -> Result<Contract, Problem> {
-        let plan = if let Some(path) = self.changes_file {
-            ContractPlan::File(path)
-        } else if self.files.is_empty() {
+        let plan = if self.files.is_empty() {
             ContractPlan::NotConfigured
         } else if self
             .files
@@ -179,8 +158,6 @@ pub(crate) struct PathKinds {
     pub(crate) contract: Kind<ContractItem>,
     pub(crate) consumers: Kind<ConsumerItem>,
     pub(crate) oasdiff_ran: bool,
-    /// The committed contract changes file read, with its blob id (ARZ-45).
-    pub(crate) contract_file: Option<FileFacts>,
 }
 
 /// Gathers the migrations added in `range`, the contract changes between its ends and the
@@ -206,36 +183,16 @@ pub(crate) fn gather(
             &component.migrations,
         ))
     };
-    let needs_paths = !component.hints.is_empty()
-        || matches!(
-            contract.plan,
-            ContractPlan::Compare { .. } | ContractPlan::File(_)
-        );
+    let needs_paths =
+        !component.hints.is_empty() || matches!(contract.plan, ContractPlan::Compare { .. });
     let changed: CommitSet = if needs_paths {
         git.changed_paths(&range.commits)?
     } else {
         CommitSet::new()
     };
-    let mut contract_file = None;
     let (contract_kind, oasdiff_ran) = match &contract.plan {
         ContractPlan::NotConfigured => (Kind::unavailable(Reason::NotConfigured), false),
         ContractPlan::Missing => (Kind::unavailable(Reason::NoOpenapiFile), false),
-        ContractPlan::File(file) => {
-            contract_file = Some(file.read.clone());
-            // Its changes count only when the range changed the file, so the changes of an
-            // earlier release are never repeated.
-            let touched = changed.values().any(|paths| {
-                paths
-                    .iter()
-                    .any(|changed| changed.as_bytes() == file.path.as_bytes())
-            });
-            let items = if touched {
-                arz_core::contract::cite_file_changes(file.changes.clone(), &file.path, &changed)
-            } else {
-                Vec::new()
-            };
-            (Kind::produced(items), false)
-        }
         ContractPlan::Compare { files, oasdiff } => (
             Kind::produced(compare(
                 contract,
@@ -263,7 +220,6 @@ pub(crate) fn gather(
         contract: contract_kind,
         consumers,
         oasdiff_ran,
-        contract_file,
     })
 }
 
@@ -319,66 +275,6 @@ fn compare(
     } else {
         Err(Failed(failures))
     }
-}
-
-/// Reads the committed contract changes file at `path` at the second end of `range` and checks
-/// its shape (SPEC §4.1, ARZ-45).
-///
-/// # Errors
-///
-/// git fails, or the path is not a file there or the file is not a contract changes file
-/// (`config-invalid`).
-fn read_changes_file(
-    git: &Git,
-    range: &Range,
-    to_named: &str,
-    component_name: &str,
-    component: &Component,
-    path: &str,
-) -> Result<ChangesFile, Problem> {
-    let at = || {
-        format!(
-            "{} ({})",
-            arz_core::untrusted_text(to_named.as_bytes()),
-            range.to.short12()
-        )
-    };
-    let bytes = match git.entry_at(&range.to, path)? {
-        TreeEntry::File => git
-            .files_content_at(&range.to, &[path.to_owned()])?
-            .into_iter()
-            .next()
-            .flatten(),
-        TreeEntry::Missing | TreeEntry::Other => None,
-    }
-    .ok_or_else(|| {
-        Problem::error(
-            Code::ConfigInvalid,
-            format!(
-                "components.{component_name}.contract_changes names {path}, which is not a file at {}; commit it there, or leave the key out",
-                at()
-            ),
-        )
-    })?;
-    let changes =
-        arz_core::contract::parse_changes_file(&bytes, &component.path).map_err(|unreadable| {
-            Problem::error(
-                Code::ConfigInvalid,
-                format!(
-                    "the contract changes file {path} at {} cannot be read: {}",
-                    at(),
-                    unreadable.0
-                ),
-            )
-        })?;
-    Ok(ChangesFile {
-        path: path.to_owned(),
-        read: FileFacts {
-            path: Some(path.to_owned()),
-            blob: git.hash_blob(&bytes)?,
-        },
-        changes,
-    })
 }
 
 /// The files the range adds under the folder of each glob, with the commit that added each.
