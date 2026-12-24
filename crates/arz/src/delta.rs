@@ -116,26 +116,34 @@ pub(crate) fn locate(
 }
 
 impl Located {
-    /// The configured files at neither end, with an `openapi-missing` problem of `severity` for
-    /// each (ARZ-52): an error where it can still be fixed (a pull request), else a warning,
-    /// since an older range can predate a spec listed later.
-    pub(crate) fn missing(&self, component_name: &str, severity: Severity) -> Vec<Problem> {
+    /// The configured files at neither end (ARZ-52).
+    pub(crate) fn missing_paths(&self) -> Vec<&str> {
         self.files
             .iter()
             .filter(|(_, standing)| *standing == Standing::Neither)
-            .map(|(path, _)| {
-                let message = format!(
-                    "components.{component_name}.openapi names {}, which is at neither {} nor {}; commit the OpenAPI file, or fix the path",
-                    arz_core::untrusted_text(path.as_bytes()),
-                    arz_core::untrusted_text(self.from.as_bytes()),
-                    arz_core::untrusted_text(self.to.as_bytes())
-                );
-                match severity {
-                    Severity::Error => Problem::error(Code::OpenapiMissing, message),
-                    Severity::Warning => Problem::warning(Code::OpenapiMissing, message),
-                }
-            })
+            .map(|(path, _)| path.as_str())
             .collect()
+    }
+
+    /// The `openapi-missing` problem of `severity` for `path`, a configured file at neither end
+    /// (ARZ-52).
+    pub(crate) fn missing_problem(
+        &self,
+        component_name: &str,
+        path: &str,
+        severity: Severity,
+    ) -> Problem {
+        let message = format!(
+            "components.{}.openapi names {}, which is at neither {} nor {}; commit the OpenAPI file, or fix the path",
+            arz_core::untrusted_text(component_name.as_bytes()),
+            arz_core::untrusted_text(path.as_bytes()),
+            arz_core::untrusted_text(self.from.as_bytes()),
+            arz_core::untrusted_text(self.to.as_bytes())
+        );
+        match severity {
+            Severity::Error => Problem::error(Code::OpenapiMissing, message),
+            Severity::Warning => Problem::warning(Code::OpenapiMissing, message),
+        }
     }
 
     /// Checks oasdiff when a file is at the to-end: it compares a file at both ends, and loads a

@@ -154,6 +154,27 @@ impl Git {
         git_output::object_ids(&output).map_err(internal)
     }
 
+    /// Whether any commit reachable from `commit` touched `path`: the file was committed once,
+    /// even if it is gone at `commit` (ARZ-52).
+    ///
+    /// # Errors
+    ///
+    /// git fails.
+    pub fn ever_had(&self, commit: &ObjectId, path: &str) -> Result<bool, Problem> {
+        let output = self.output(
+            &[
+                "rev-list",
+                "-1",
+                "--end-of-options",
+                commit.as_str(),
+                "--",
+                path,
+            ],
+            None,
+        )?;
+        Ok(!output.trim_ascii().is_empty())
+    }
+
     /// Every commit reachable from any of `tips`.
     ///
     /// # Errors

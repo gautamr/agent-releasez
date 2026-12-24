@@ -549,7 +549,10 @@ its spec (`spec`, the file stem):
   `no-openapi-file`, and oasdiff is not looked for.
 - A `breaking` item none of whose commits is marked breaking (`!` or a `BREAKING CHANGE`
   footer) gives an `unmarked-breaking-change` warning naming the item and its commits, so the
-  messages and the contract are seen to disagree (ARZ-52). The facts are still written.
+  messages and the contract are seen to disagree (ARZ-52). The commits are those the item
+  cites, whatever the component's path. Commits are cited per file, so one marked commit
+  covers every breaking change to that file in the range; an item that cites no commit is
+  unmarked only when no commit of the range is marked. The facts are still written.
 - Committed OpenAPI files are the only source of contract changes: arz compares them itself and
   reads no list of changes that another tool computed, so a contract generated at build time is
   committed to be read. The removed key `contract_changes` is `config-invalid` and says so
@@ -716,9 +719,16 @@ hosting service writes: `Merge branch '`, `Merge branches '`, `Merge remote-trac
 100 characters and quoted (exit 1); the first 20 are named and one more problem counts the rest.
 A rollback or diverged range is a warning, as for `arz facts`. When the configuration names
 `openapi` files, each component's contract is checked too, as errors since a pull request can
-still be fixed (ARZ-52): a file at neither end is `openapi-missing` (exit 2), a file at the
-to-end that does not load is `tool-failed` (exit 3, oasdiff needed), and a breaking item
-whose commits carry no breaking marker is `unmarked-breaking-change` (exit 1). Without
+still be fixed (ARZ-52). The files and components the configuration at the from-commit names
+are checked as well, so a pull request cannot take a spec out of the check by editing the
+configuration. A file at neither end is `openapi-missing`: an error (exit 2) when no commit
+reachable from the to-commit ever had it, else a warning, since the entry stays until the
+release that removes the file is out. A file at the to-end that does not load is `tool-failed`
+(exit 3, oasdiff needed); a missing oasdiff joins the other problems. A breaking item whose
+commits carry no breaking marker is `unmarked-breaking-change` (exit 1), unless a `--message`
+is marked breaking, which marks the squash commit; and when the range holds a breaking item or
+a commit marked breaking, each `--message` must be marked breaking too, as a squash merge
+commits with it alone (`unmarked-breaking-change`). Without
 `openapi` files it needs no configuration and runs no tool but git. It reads no board, writes
 nothing, and takes a range or `--message` or both (neither is a usage error). It is
 the gate a pull request passes before it merges: `--from-ref` is the base, and `--message` the
@@ -964,7 +974,7 @@ Only the `arz` binary chooses the code.
 | --- | --- | --- |
 | 0 | `success` | facts written; a note accepted; a diverged range reported as a warning |
 | 1 | `rejected` | `arz check` found an uncited line, an unknown citation, a deployed claim the facts do not support, or a link, image, URL or HTML (`link-in-note`); `arz check-commits` found a commit or message that is not a Conventional Commit (`unconventional-commit`), or a breaking contract change no commit marks breaking (`unmarked-breaking-change`); `arz write` produced a draft that failed the check; `arz version` found nothing to release (`no-release`, §2.4) |
-| 2 | `usage` | an unknown flag or ref, an invalid configuration, a facts file that is malformed or of another schema version (clap uses 2 for its own usage errors) |
+| 2 | `usage` | an unknown flag or ref, an invalid configuration, a configured `openapi` file never committed (`openapi-missing`, from `arz check-commits`), a facts file that is malformed or of another schema version (clap uses 2 for its own usage errors) |
 | 3 | `surroundings` | shallow history or missing tags, git missing or older than 2.34, git-cliff or oasdiff missing or at another version than the pin, a missing credential, an endpoint that fails or answers with an unknown commit, a path that cannot be read or written |
 | 4 | `refused` | `arz tag` before the deploy is confirmed, or on a tag that exists; any action a rule of §6 forbids |
 | 5 | `internal` | a bug in arz, including a panic, which the binary catches and maps to 5 |

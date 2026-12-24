@@ -237,7 +237,8 @@ pub fn one_end_item(openapi: &str, end: OneEnd, changed: &CommitSet) -> Contract
 
 /// The breaking items none of whose commits is in `marked`, the commits marked breaking (`!` or a
 /// `BREAKING CHANGE` footer): the commit messages and the contract disagree (ARZ-52). An item
-/// with no commit is left out, since no message could have marked it.
+/// with no commit (oasdiff named a file no commit of the range changed) is unmarked when no
+/// commit at all is marked.
 #[must_use]
 pub fn unmarked<'a>(
     items: &'a [ContractItem],
@@ -247,7 +248,11 @@ pub fn unmarked<'a>(
         .iter()
         .filter(|item| item.impact == Impact::Breaking)
         .filter(|item| {
-            !item.commits.is_empty() && !item.commits.iter().any(|id| marked.contains(id))
+            if item.commits.is_empty() {
+                marked.is_empty()
+            } else {
+                !item.commits.iter().any(|id| marked.contains(id))
+            }
         })
         .collect()
 }
@@ -567,6 +572,10 @@ mod tests {
         ];
         let marked = BTreeSet::from([id("2")]);
         assert_eq!(unmarked(&items, &marked), [&items[0]]);
+        assert_eq!(
+            unmarked(&items, &BTreeSet::new()),
+            [&items[0], &items[1], &items[3]]
+        );
         assert_eq!(unmarked(&items, &BTreeSet::from([id("1")])).len(), 0);
         let problem = super::unmarked_problem(&items[0], crate::Severity::Error);
         assert!(
