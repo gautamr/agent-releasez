@@ -1,11 +1,11 @@
 ---
 id: ARZ-46
 title: Let the configuration add writer instructions per audience
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23T20:50:00Z'
-updated_date: '2026-12-23T22:11:00Z'
+updated_date: '2026-12-24T03:11:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -46,6 +46,8 @@ Review fixes (2026-12-23):
 - Taken NOTEs: the terminal-versus-runner prompt test now has instructions; the length is counted after trimming; writer_prompt is private, so every caller goes through writer_prompt_with.
 - Follow-up: ARZ-49 (check that a note mentions every breaking contract change, owner decision).
 - mise run test exit 0 (319 tests); mise run lint exit 0; mise run rust:ci exit 0.
+
+Landed on main as c45dae2 (PR #14, merged 2026-12-24) after all six required checks passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
