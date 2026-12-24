@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-24T05:30:00Z'
-updated_date: '2026-12-24T06:45:00Z'
+updated_date: '2026-12-24T07:06:00Z'
 labels:
   - area:facts
 dependencies: []
@@ -45,3 +45,16 @@ Review fixes (2026-12-24):
 - Open: AC #3 asks for "how to lower it"; with decision (2) there is nothing to lower (history only warns). Waiting for the owner to accept decision (2) and amend AC #3 before Done.
 - mise run test exit 0 (323 tests); mise run lint exit 0; mise run rust:ci exit 0.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @claude
+created: 2026-12-24T07:06:00Z
+
+---
+
+Proposal for the owner: acceptance criterion 3 asks SPEC 4.2 to say how to lower the strictness. With the decision built here, history only warns (arz facts and arz version) and only the pull-request gate (arz check-commits) refuses, so there is nothing to lower: a repository that does not want the gate leaves the job out. Options: (a) amend AC #3 to: SPEC says check-commits refuses and facts and version warn (SPEC 5, usage); (b) keep AC #3 and add a configuration key that makes facts refuse too; (c) keep AC #3 as written and document that leaving the job out is the way to lower it. Recommendation: (a). Code merged as 2274e53; the task stays In Progress until the owner decides.
+
+---
+<!-- COMMENTS:END -->
