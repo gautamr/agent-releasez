@@ -147,7 +147,10 @@ mod tests {
             .assert()
             .success()
             .stdout(format!("{written}\n"))
-            .stderr("");
+            // ARZ-52 AC #1: api/partner.yaml comes only in v1.2.0, so it is said, not refused.
+            .stderr(
+                "warning[openapi-missing]: components.api.openapi names api/partner.yaml, which is at neither v1.0.0 nor v1.1.0; commit the OpenAPI file, or fix the path\n",
+            );
         assert_eq!(
             std::fs::read(repo.join(&written)).unwrap(),
             std::fs::read(workspace().join("fixtures/expected/contract-v1.0.0..v1.1.0.json"))
@@ -295,7 +298,17 @@ mod tests {
             "version = 1\n[components.api]\nopenapi = [\"api/nowhere.yaml\", \"api/partner.yaml\"]\n",
         )
         .unwrap();
-        arz(&repo, "v1.0.0", "v1.1.0").assert().success();
+        let output = arz(&repo, "v1.0.0", "v1.1.0").output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        // ARZ-52 AC #1: each file at neither end is named.
+        assert_eq!(
+            stderr(&output).matches("warning[openapi-missing]").count(),
+            2
+        );
+        assert!(
+            stderr(&output)
+                .contains("names api/nowhere.yaml, which is at neither v1.0.0 nor v1.1.0")
+        );
         let facts = facts(&repo, "v1.0.0", "v1.1.0");
         assert_eq!(
             facts["kinds"]["contract"],
@@ -303,6 +316,98 @@ mod tests {
         );
         // oasdiff is not needed, so it did not run.
         assert!(facts["tools"].get("oasdiff").is_none());
+    }
+
+    /// `arz check-commits` of `from..to` in `repo`, the pull-request gate.
+    fn check_commits(repo: &Path, from: &str, to: &str) -> std::process::Output {
+        let mut command: Command = cargo_bin_cmd!("arz");
+        command
+            .current_dir(repo)
+            .args(["check-commits", "--from-ref", from, "--to-ref", to])
+            .output()
+            .unwrap()
+    }
+
+    // ARZ-52 AC #1: on a pull request a configured file at neither end is an error, since it can
+    // still be committed or the path fixed.
+    #[test]
+    fn check_commits_refuses_a_configured_spec_that_is_not_committed() {
+        let (_dir, repo) = fixture();
+        std::fs::write(
+            repo.join(".arz.toml"),
+            "version = 1\n[components.api]\nopenapi = [\"api/openapi.yaml\", \"api/nowhere.yaml\"]\n",
+        )
+        .unwrap();
+        let output = check_commits(&repo, "v1.0.0", "v1.1.0");
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        assert_eq!(
+            stderr(&output).lines().next(),
+            Some(
+                "error[openapi-missing]: components.api.openapi names api/nowhere.yaml, which is at neither v1.0.0 nor v1.1.0; commit the OpenAPI file, or fix the path"
+            )
+        );
+        // The fixture's own configuration passes: every file is at one end at least.
+        std::fs::remove_file(repo.join(".arz.toml")).unwrap();
+        git(&repo, &["checkout", "-q", "--", ".arz.toml"]);
+        let output = check_commits(&repo, "v1.1.0", "v1.2.0");
+        assert!(
+            !stderr(&output).contains("openapi-missing"),
+            "{}",
+            stderr(&output)
+        );
+    }
+
+    // ARZ-52 AC #2: a spec new in the range is loaded at the to-ref, so a broken one fails the
+    // run naming the file and the ref, in arz facts and on a pull request alike.
+    #[test]
+    fn a_new_spec_that_does_not_load_fails_the_run() {
+        let (_dir, repo) = fixture();
+        let output = arz(&repo, "v1.2.0", "broken-1").output().unwrap();
+        assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("oasdiff cannot load api/openapi.yaml at broken-1"),
+            "{}",
+            stderr(&output)
+        );
+        assert!(!repo.join("release-notes").exists());
+        let output = check_commits(&repo, "v1.2.0", "broken-1");
+        assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+        assert!(stderr(&output).contains("api/openapi.yaml at broken-1"));
+    }
+
+    // ARZ-52 AC #3: a breaking contract change whose commits carry no breaking marker is a
+    // warning in the facts and an error on a pull request; a marked one passes.
+    #[test]
+    fn a_breaking_change_needs_a_commit_marked_breaking() {
+        let (_dir, repo) = fixture();
+        let removed = commit(&repo, "chore(api): move the contract to its own repository");
+        let expected = format!(
+            "the breaking contract change \"spec-removed\" in \"openapi\" comes from commit(s) {}, none marked breaking; mark the commit that breaks the contract with ! or a BREAKING CHANGE footer",
+            removed.get(..12).unwrap()
+        );
+        let output = arz(&repo, "v1.1.0", "v1.2.0").output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(
+            stderr(&output),
+            format!("warning[unmarked-breaking-change]: {expected}\n")
+        );
+
+        let output = check_commits(&repo, "v1.1.0", "v1.2.0");
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        assert_eq!(
+            stderr(&output).lines().next(),
+            Some(format!("error[unmarked-breaking-change]: {expected}").as_str())
+        );
+
+        // v1.0.0..v1.1.0 removes /v1/old in a commit marked with !, so nothing is said (without
+        // api/partner.yaml, which comes only in v1.2.0).
+        std::fs::write(
+            repo.join(".arz.toml"),
+            "version = 1\n[components.api]\nopenapi = [\"api/openapi.yaml\", \"api/admin.json\"]\n",
+        )
+        .unwrap();
+        let output = check_commits(&repo, "v1.0.0", "v1.1.0");
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     }
 
     // ARZ-28 AC #1: a list of one gives exactly the kinds the string gives.

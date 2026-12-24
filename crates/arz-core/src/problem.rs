@@ -100,6 +100,10 @@ pub enum Code {
     NoRelease,
     /// A commit, or a message given to check, that is not a Conventional Commit (ARZ-51).
     UnconventionalCommit,
+    /// A configured `OpenAPI` file at neither end of a range (ARZ-52).
+    OpenapiMissing,
+    /// A breaking contract change none of whose commits is marked breaking (ARZ-52).
+    UnmarkedBreakingChange,
     /// The tag a command would name or create already exists; tags are never moved.
     TagExists,
     /// `arz tag` was given no confirmation that the deploy happened, so it creates no tag.
@@ -150,6 +154,8 @@ impl Code {
             Self::LinkInNote => "link-in-note",
             Self::NoRelease => "no-release",
             Self::UnconventionalCommit => "unconventional-commit",
+            Self::OpenapiMissing => "openapi-missing",
+            Self::UnmarkedBreakingChange => "unmarked-breaking-change",
             Self::TagExists => "tag-exists",
             Self::DeployUnconfirmed => "deploy-unconfirmed",
             Self::DeployTagIgnored => "deploy-tag-ignored",
@@ -170,7 +176,8 @@ impl Code {
             | Self::FlagInvalid
             | Self::FactsInvalid
             | Self::ComponentUnknown
-            | Self::AudienceUnknown => Outcome::Usage,
+            | Self::AudienceUnknown
+            | Self::OpenapiMissing => Outcome::Usage,
             Self::ShallowHistory
             | Self::TagsMissing
             | Self::PushedMissing
@@ -194,6 +201,7 @@ impl Code {
             | Self::UnsupportedDeployed
             | Self::LinkInNote
             | Self::UnconventionalCommit
+            | Self::UnmarkedBreakingChange
             | Self::NoRelease => Outcome::Rejected,
             Self::TagExists | Self::DeployUnconfirmed => Outcome::Refused,
             Self::Internal => Outcome::Internal,

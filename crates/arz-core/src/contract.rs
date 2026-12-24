@@ -235,6 +235,50 @@ pub fn one_end_item(openapi: &str, end: OneEnd, changed: &CommitSet) -> Contract
     }
 }
 
+/// The breaking items none of whose commits is in `marked`, the commits marked breaking (`!` or a
+/// `BREAKING CHANGE` footer): the commit messages and the contract disagree (ARZ-52). An item
+/// with no commit is left out, since no message could have marked it.
+#[must_use]
+pub fn unmarked<'a>(
+    items: &'a [ContractItem],
+    marked: &BTreeSet<ObjectId>,
+) -> Vec<&'a ContractItem> {
+    items
+        .iter()
+        .filter(|item| item.impact == Impact::Breaking)
+        .filter(|item| {
+            !item.commits.is_empty() && !item.commits.iter().any(|id| marked.contains(id))
+        })
+        .collect()
+}
+
+/// The problem for an `unmarked` item, of `severity` (ARZ-52).
+#[must_use]
+pub fn unmarked_problem(item: &ContractItem, severity: crate::Severity) -> crate::Problem {
+    let commits: Vec<String> = item
+        .commits
+        .iter()
+        .map(|id| id.short12().to_string())
+        .collect();
+    let message = format!(
+        "the breaking contract change {:?}{} in {:?} comes from commit(s) {}, none marked breaking; mark the commit that breaks the contract with ! or a BREAKING CHANGE footer",
+        item.id,
+        item.operation
+            .as_ref()
+            .map_or_else(String::new, |operation| format!(" ({operation:?})")),
+        item.spec.as_deref().unwrap_or("the contract"),
+        commits.join(", ")
+    );
+    match severity {
+        crate::Severity::Error => {
+            crate::Problem::error(crate::Code::UnmarkedBreakingChange, message)
+        }
+        crate::Severity::Warning => {
+            crate::Problem::warning(crate::Code::UnmarkedBreakingChange, message)
+        }
+    }
+}
+
 /// The contract items of every spec in canonical order: operation, id, text and spec, as SPEC
 /// §4.2 orders them; level and commits break the remaining ties, so the order never depends on
 /// oasdiff's or on the order the files are configured in.
@@ -307,7 +351,7 @@ mod tests {
 
     use super::{
         Change, FailedEnd, Impact, OneEnd, SPEC_ADDED, SPEC_REMOVED, changes, failed_end, impact,
-        in_order, is_pinned_oasdiff, items, one_end_item, spec_name,
+        in_order, is_pinned_oasdiff, items, one_end_item, spec_name, unmarked,
     };
     use crate::ObjectId;
     use crate::component::{CommitSet, RepoPath};
@@ -499,6 +543,36 @@ mod tests {
             &[Impact::Compatible, Impact::Breaking],
             Impact::merge,
             Impact::default(),
+        );
+    }
+
+    // ARZ-52: only a breaking item with commits, none of them marked, is unmarked.
+    #[test]
+    fn unmarked_finds_breaking_items_whose_commits_are_not_marked() {
+        let id = |hex: &str| ObjectId::parse(&hex.repeat(40)).unwrap();
+        let item = |impact: Impact, commits: &[ObjectId]| super::ContractItem {
+            id: "x".to_owned(),
+            impact,
+            level: Level::Error,
+            operation: None,
+            text: "x".to_owned(),
+            commits: commits.to_vec(),
+            spec: None,
+        };
+        let items = [
+            item(Impact::Breaking, &[id("1")]),
+            item(Impact::Breaking, &[id("1"), id("2")]),
+            item(Impact::Compatible, &[id("1")]),
+            item(Impact::Breaking, &[]),
+        ];
+        let marked = BTreeSet::from([id("2")]);
+        assert_eq!(unmarked(&items, &marked), [&items[0]]);
+        assert_eq!(unmarked(&items, &BTreeSet::from([id("1")])).len(), 0);
+        let problem = super::unmarked_problem(&items[0], crate::Severity::Error);
+        assert!(
+            problem
+                .message
+                .contains("111111111111, none marked breaking")
         );
     }
 }

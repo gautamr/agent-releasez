@@ -538,18 +538,24 @@ Each configured `openapi` file is handled on its own, in the order written, and 
 its spec (`spec`, the file stem):
 
 - A file at both ends is compared with oasdiff, which must then be there at the pin.
-- A file at one end only gives one item without oasdiff: `spec-added` (`compatible`, `info`)
-  when only the to-commit has it, `spec-removed` (`breaking`, `error`, as its consumers lose the
+- A file at one end only gives one item: `spec-added` (`compatible`, `info`)
+  when only the to-commit has it, which oasdiff still loads there so a spec that does not load
+  fails the run as a changed one does (ARZ-52), `spec-removed` (`breaking`, `error`, as its consumers lose the
   whole API) when only the from-commit has it. Its `operation` is null, its `text` names the
   file, and it cites the commits of the range that changed the file.
-- A file at neither end gives nothing. When no configured file is at either end, the kind is
+- A file at neither end gives no item and an `openapi-missing` warning naming it, since a
+  committed contract is the source of truth: an older range may predate a spec listed later, so
+  it is said, not refused (ARZ-52). When no configured file is at either end, the kind is
   `no-openapi-file`, and oasdiff is not looked for.
+- A `breaking` item none of whose commits is marked breaking (`!` or a `BREAKING CHANGE`
+  footer) gives an `unmarked-breaking-change` warning naming the item and its commits, so the
+  messages and the contract are seen to disagree (ARZ-52). The facts are still written.
 - Committed OpenAPI files are the only source of contract changes: arz compares them itself and
   reads no list of changes that another tool computed, so a contract generated at build time is
   committed to be read. The removed key `contract_changes` is `config-invalid` and says so
   (ARZ-50).
 
-oasdiff is looked for only when a file is at both ends, so both places write the same facts.
+oasdiff is looked for only when a file is at the to-end, so both places write the same facts.
 For each such file arz runs `oasdiff changelog --format json
 --allow-external-refs=false --stability-level beta --config <empty file> <from-commit>:<path>
 <to-commit>:<path>` in the repository root, never with `--fetch`, `--fail-on` or `--open`:
@@ -708,8 +714,13 @@ hosting service writes: `Merge branch '`, `Merge branches '`, `Merge remote-trac
 `Merge tag '`, `Merge commit '` or `Merge pull request #`. Each one that fails is an error,
 `unconventional-commit`, naming the commit (twelve hex digits) and its subject, cleaned, cut to
 100 characters and quoted (exit 1); the first 20 are named and one more problem counts the rest.
-A rollback or diverged range is a warning, as for `arz facts`. It needs no configuration, reads no board and runs no tool but
-git, writes nothing, and takes a range or `--message` or both (neither is a usage error). It is
+A rollback or diverged range is a warning, as for `arz facts`. When the configuration names
+`openapi` files, each component's contract is checked too, as errors since a pull request can
+still be fixed (ARZ-52): a file at neither end is `openapi-missing` (exit 2), a file at the
+to-end that does not load is `tool-failed` (exit 3, oasdiff needed), and a breaking item
+whose commits carry no breaking marker is `unmarked-breaking-change` (exit 1). Without
+`openapi` files it needs no configuration and runs no tool but git. It reads no board, writes
+nothing, and takes a range or `--message` or both (neither is a usage error). It is
 the gate a pull request passes before it merges: `--from-ref` is the base, and `--message` the
 title a squash merge commits with. A commit already on the main line is never reworded, so
 `arz facts` and `arz version` only warn about it: each commit of the component whose message is
@@ -952,7 +963,7 @@ Only the `arz` binary chooses the code.
 | Code | Outcome | Examples |
 | --- | --- | --- |
 | 0 | `success` | facts written; a note accepted; a diverged range reported as a warning |
-| 1 | `rejected` | `arz check` found an uncited line, an unknown citation, a deployed claim the facts do not support, or a link, image, URL or HTML (`link-in-note`); `arz check-commits` found a commit or message that is not a Conventional Commit (`unconventional-commit`); `arz write` produced a draft that failed the check; `arz version` found nothing to release (`no-release`, §2.4) |
+| 1 | `rejected` | `arz check` found an uncited line, an unknown citation, a deployed claim the facts do not support, or a link, image, URL or HTML (`link-in-note`); `arz check-commits` found a commit or message that is not a Conventional Commit (`unconventional-commit`), or a breaking contract change no commit marks breaking (`unmarked-breaking-change`); `arz write` produced a draft that failed the check; `arz version` found nothing to release (`no-release`, §2.4) |
 | 2 | `usage` | an unknown flag or ref, an invalid configuration, a facts file that is malformed or of another schema version (clap uses 2 for its own usage errors) |
 | 3 | `surroundings` | shallow history or missing tags, git missing or older than 2.34, git-cliff or oasdiff missing or at another version than the pin, a missing credential, an endpoint that fails or answers with an unknown commit, a path that cannot be read or written |
 | 4 | `refused` | `arz tag` before the deploy is confirmed, or on a tag that exists; any action a rule of §6 forbids |
@@ -964,7 +975,7 @@ surroundings problem means the result cannot be trusted; a refusal and a rejecti
 on input that was read in full. Every problem still appears in the output.
 
 A problem has a stable kebab-case `code` (for example `uncited-line`, `unknown-citation`,
-`unsupported-deployed`, `link-in-note`, `unconventional-commit`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
+`unsupported-deployed`, `link-in-note`, `unconventional-commit`, `openapi-missing`, `unmarked-breaking-change`, `diverged-range`, `rollback-range`, `shallow-history`, `tags-missing`,
 `grafts-present`, `facts-invalid`, `ref-not-found`, `config-invalid`, `config-unsupported`,
 `flag-invalid`, `audience-unknown`, `pushed-missing`, `board-missing`, `task-not-on-board`, `decision-not-on-board`,
 `board-file-unreadable`, `no-release`, `first-release`, `tool-missing`, `tool-version`, `credential-missing`, `deploy-unconfirmed`, `deploy-tag-ignored`, `tag-exists`) and a
