@@ -1,11 +1,11 @@
 ---
 id: ARZ-51
 title: Require Conventional Commit messages in every release range
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-24T05:30:00Z'
-updated_date: '2026-12-24T07:06:00Z'
+updated_date: '2026-12-24T15:44:00Z'
 labels:
   - area:facts
 dependencies: []
@@ -24,7 +24,7 @@ Owner decision 2026-12-24: commits are a source of truth, so arz must check that
 <!-- AC:BEGIN -->
 - [x] #1 A range with a commit whose message is not Conventional Commits gets the new problem code naming the commit (command test)
 - [x] #2 CI can check a pull request's commits before merge with one arz command (command test, usage.md example)
-- [ ] #3 SPEC 4.2 and usage.md state the rule and how to lower it (doc check)
+- [x] #3 SPEC §5 and docs/usage.md say that arz check-commits refuses a commit or message that is not a Conventional Commit, and that arz facts and arz version only warn about history, which is never reworded (owner decision (a), 2026-12-24, replacing: SPEC 4.2 and usage.md state the rule and how to lower it (doc check))
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -44,6 +44,8 @@ Review fixes (2026-12-24):
 - Architect SHOULDs: the pull-request job triggers on edited too; usage's exit-code table lists check-commits; arz version warns (command test) and keeps its warnings on no-release; the warning wording no longer claims a patch under the contract rule. NOTEs: --message="$TITLE"; a rollback or diverged range is a warning in check-commits (command test); the warnings list in usage includes unconventional-commit; workflow files need CODEOWNERS or a required workflow (usage).
 - Open: AC #3 asks for "how to lower it"; with decision (2) there is nothing to lower (history only warns). Waiting for the owner to accept decision (2) and amend AC #3 before Done.
 - mise run test exit 0 (323 tests); mise run lint exit 0; mise run rust:ci exit 0.
+
+Owner decision 2026-12-24: option (a) for AC #3, and decision (2) (warn for history, refuse on pull requests) accepted. AC #3 reworded accordingly; SPEC §5 (check-commits paragraph) and docs/usage.md (Checking commit messages on every pull request) already say it, merged in 84138dc and 2274e53.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -58,3 +60,9 @@ Proposal for the owner: acceptance criterion 3 asks SPEC 4.2 to say how to lower
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+arz check-commits refuses commits and messages that are not Conventional Commits (merges only with git's or the host's subject, reverts only with git's text), naming each commit, at most 20, then a count; arz facts and arz version warn about such commits in history. Landed on main as 84138dc and 2274e53 through PR #18 after all six required checks; mise run test, lint and rust:ci exit 0 locally. AC #3 reworded by the owner's decision (a).
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-24T05:30:00Z'
-updated_date: '2026-12-24T07:47:00Z'
+updated_date: '2026-12-24T15:44:00Z'
 labels:
   - area:contract
 dependencies:
@@ -54,6 +54,8 @@ Review fixes (2026-12-24), no blocker from either review:
 Landed on main through PR #19 (merged 2026-12-24 as e2cbecf and 78f2df3 after all six required checks passed); the owner asked to move it to Done.
 
 Correction: on main the two commits are 6ca4f4e and 78f2df3 (the merge rebased the first one).
+
+Owner confirmed decisions (1) and (3) on 2026-12-24: missing files warn in arz facts and arz version, and no separate warning for a commit touching an OpenAPI file without feat or fix.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
