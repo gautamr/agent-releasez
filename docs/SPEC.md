@@ -208,8 +208,8 @@ arz version --component api --to-ref main
 The range is exactly that of `--since-release` (§2.3): from the component's latest release to
 the to-ref (default `HEAD`), with the same `tags` glob (`flag-invalid` without one). The facts
 of the range are gathered in memory: arz writes no facts file, reads no board (a board in
-another repository needs no `--board-checkout` here) and looks for git-cliff and, only for the
-`contract` rule, oasdiff. It never creates, moves or pushes a tag and runs no git command that
+another repository needs no `--board-checkout` here) and looks for git-cliff and, when a configured `openapi` file is at the to-end, oasdiff,
+under either rule (ARZ-53). It never creates, moves or pushes a tag and runs no git command that
 writes; the tag is the pipeline's to create (ARZ-7). The same refs and configuration print the
 same output, on a terminal and on a runner.
 
@@ -238,8 +238,11 @@ takes 0.x to 1.0 by itself.
 Under `semver`, a component that lists `openapi` files has its contract read too (oasdiff must
 then be there at the pin), only to compare it with the commits: the version comes from the
 commits alone, and `openapi-missing` and `unmarked-breaking-change` (§4.1) are warnings, as
-under `contract` (ARZ-53). A component with no `openapi` file reads no contract and needs no
-oasdiff.
+under `contract` (ARZ-53). The contract is read before the bump is decided, so its failures stop
+the run with no version and come before `no-release`, as they stop `arz facts`: a missing
+oasdiff or one at another version (exit 3), a spec that does not load (`tool-failed`, exit 3),
+and a configured path that is not a file (exit 2). The pull-request gate keeps a spec that does
+not load off the main line. oasdiff is needed only when a configured file is at the to-end.
 
 **Nothing to release.** When the bump is none, nothing is printed in text format (standard
 output is empty; `json` and `github` print the result without `version`) and the exit code is 1,

@@ -419,6 +419,7 @@ service with a release per API change tags only when the API changed. Under `sem
 no commit of the component releases nothing either. A `semver` component that lists `openapi`
 files still has its contract compared with the commits (oasdiff needed): the version comes from
 the commits, and a breaking API change no commit marks is an `unmarked-breaking-change` warning.
+A missing oasdiff or a spec that does not load stops it (exit 3), as it stops `arz facts`.
 
 When there is nothing to release, arz prints nothing and **exits 1** (problem `no-release`), so a
 workflow can skip the tag; every real failure is 2 or above. For example:
@@ -466,7 +467,7 @@ annotations and hand its outputs to the next step.
 | 0 | done; warnings may have been printed |
 | 1 | `arz check` rejected a note, `arz check-commits` found a commit or message that is not a Conventional Commit or an unmarked breaking change, or `arz version` found nothing to release |
 | 2 | a usage problem: an unknown flag or ref, an invalid configuration or facts file |
-| 3 | a problem with the surroundings: shallow history, missing tags, git or git-cliff missing, failing or at another version, not inside a git repository, a grafts file, a file that cannot be read or written |
+| 3 | a problem with the surroundings: shallow history, missing tags, git, git-cliff or oasdiff missing, failing or at another version, a spec that does not load, not inside a git repository, a grafts file, a file that cannot be read or written |
 | 4 | an action a rule forbids: `arz tag` without a confirmation, or a tag that exists |
 | 5 | a bug in arz; please report it |
 

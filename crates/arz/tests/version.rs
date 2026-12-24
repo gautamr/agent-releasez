@@ -217,6 +217,60 @@ mod tests {
         );
     }
 
+    // The ARZ-53 review: under semver the contract is read before the bump is decided, so a
+    // missing oasdiff or a spec that does not load stops the run with no version (exit 3), as it
+    // stops arz facts, and before no-release.
+    #[test]
+    fn under_semver_a_contract_that_cannot_be_read_stops_the_run() {
+        let (dir, repo) = fixture();
+        with_config(
+            &repo,
+            "version = 1\n[components.api]\npath = \"api\"\ntags = \"api-v*\"\nopenapi = \"api/openapi.yaml\"\nversion_rule = \"semver\"\n",
+        );
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        for program in ["git", "git-cliff"] {
+            let found = std::env::split_paths(&path)
+                .map(|dir| dir.join(program))
+                .find(|candidate| candidate.is_file())
+                .unwrap();
+            std::os::unix::fs::symlink(found, bin.join(program)).unwrap();
+        }
+        let mut command: Command = cargo_bin_cmd!("arz");
+        let output = command
+            .current_dir(&repo)
+            .env("PATH", &bin)
+            .args([
+                "version",
+                "--component",
+                "api",
+                "--to-ref",
+                "case/api-1x-warn",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+        assert_eq!(stdout(&output), "");
+        assert!(
+            stderr(&output).contains("error[tool-missing]"),
+            "{}",
+            stderr(&output)
+        );
+
+        git(&repo, &["switch", "-q", "-c", "broken", "case/api-1x-warn"]);
+        std::fs::write(repo.join("api/openapi.yaml"), "openapi: [this is not").unwrap();
+        git(&repo, &["commit", "-q", "-am", "fix(api): break the spec"]);
+        let output = version(&repo, &["--component", "api", "--to-ref", "HEAD"]);
+        assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+        assert_eq!(stdout(&output), "");
+        assert!(
+            stderr(&output).contains("error[tool-failed]"),
+            "{}",
+            stderr(&output)
+        );
+    }
+
     // ARZ-53 AC #2: a semver component without openapi files needs no oasdiff, as before.
     #[test]
     fn a_semver_component_without_openapi_files_needs_no_oasdiff() {

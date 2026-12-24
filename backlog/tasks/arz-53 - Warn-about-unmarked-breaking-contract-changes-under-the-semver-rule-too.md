@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-24T15:44:00Z'
-updated_date: '2026-12-24T15:49:00Z'
+updated_date: '2026-12-24T15:56:00Z'
 labels:
   - area:contract
 dependencies:
@@ -32,4 +32,12 @@ Owner decision 2026-12-24 (option A of the plan): commits stay the only source o
 
 <!-- SECTION:NOTES:BEGIN -->
 Built tests-first (2026-12-24): crates/arz/src/version.rs keeps the component's openapi files under both rules; Release::next under semver still reads only the commits. Tests in crates/arz/tests/version.rs: the_semver_rule_warns_about_an_unmarked_breaking_contract_change (AC #1: 1.0.1 from the refactor commit, with the unmarked-breaking-change warning) and a_semver_component_without_openapi_files_needs_no_oasdiff (AC #2: PATH with git and git-cliff only, prints 0.8.0). AC #3: SPEC §2.4 paragraph after the rule table, usage.md version section and problem table. mise run test exit 0 (330 tests), mise run lint exit 0, mise run rust:ci exit 0.
+
+Architect review (no blocker) acted on: the contract is read before the bump, so under semver with openapi a missing oasdiff or a spec that does not load stops arz version (exit 3) before no-release, as it stops arz facts; kept as an error (consistent with facts, and the pull-request gate keeps broken specs off main), documented in SPEC §2.4 and usage, with the command test under_semver_a_contract_that_cannot_be_read_stops_the_run. SPEC's oasdiff sentence and usage's exit-3 row updated. mise run test exit 0 (331 tests), lint exit 0, rust:ci exit 0.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Under the semver rule a component that lists openapi files now has its contract compared with the commits: unmarked-breaking-change and openapi-missing are warnings, the version still comes from the commits. A missing oasdiff or a spec that does not load stops arz version (exit 3), as for arz facts. Components without openapi files need no oasdiff. Checks: mise run test, lint, rust:ci exit 0.
+<!-- SECTION:FINAL_SUMMARY:END -->
