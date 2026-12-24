@@ -1,11 +1,11 @@
 ---
 id: ARZ-52
 title: Require the configured OpenAPI files to be committed and valid at the to-ref
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-24T05:30:00Z'
-updated_date: '2026-12-24T07:18:00Z'
+updated_date: '2026-12-24T07:47:00Z'
 labels:
   - area:contract
 dependencies:
@@ -50,6 +50,10 @@ Review fixes (2026-12-24), no blocker from either review:
 - NOTEs: items citing no commit are unmarked when no commit of the range is marked (unit test); per-file attribution documented in SPEC 4.1; component name escaped; oasdiff's stderr put on one line; external-ref refusal tested for a spec new in the range; SPEC 7.1 row 2 lists openapi-missing; the PR job says to install oasdiff.
 - Owner note: decisions (1) and (3) differ from the description's proposal: missing files warn in facts and version, and the proposed warning for a commit touching an OpenAPI file without feat or fix was not built (unmarked-breaking-change covers the breaking case).
 - mise run test exit 0 (328 tests); mise run lint exit 0; mise run rust:ci exit 0.
+
+Landed on main through PR #19 (merged 2026-12-24 as e2cbecf and 78f2df3 after all six required checks passed); the owner asked to move it to Done.
+
+Correction: on main the two commits are 6ca4f4e and 78f2df3 (the merge rebased the first one).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
