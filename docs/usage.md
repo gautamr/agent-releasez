@@ -545,7 +545,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Install arz as in the release-note workflow above.
+      # Install arz as in the release-note workflow above, and oasdiff when the configuration
+      # names openapi files.
       - name: Every commit and the title are Conventional Commits
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -562,7 +563,11 @@ passes only with the subject git or the hosting service writes (`Merge branch '�
 `Merge pull request #…`), and a revert only with git's `Revert "…"` or `Reapply "…"` subject and
 its `This reverts commit …` line. At most 20 commits are named, then the rest are counted. When the configuration names `openapi` files, the job also checks the contract (install
 oasdiff too): each file must be committed (`openapi-missing`), must load at the head, and a
-breaking change must come from a commit marked breaking (`unmarked-breaking-change`). Locally,
+breaking change must come from a commit marked breaking (`unmarked-breaking-change`); the
+title must then be marked breaking too, since a squash merge commits with it, and a breaking
+title marks the whole change. The base's configuration is read too, so removing a spec's entry
+in the same pull request does not hide the removal. Keep an entry for a removed spec until the
+release that removes it is out: until then it is only a warning. Locally,
 `arz check-commits --from-ref origin/main` checks a branch before you push it. For commits that
 are already history, `arz facts` and `arz version` only warn (`unconventional-commit`): such a
 commit counts as a patch.
@@ -591,8 +596,8 @@ Every problem has a stable code and says what to do. The common ones:
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |
 | `no-release` | `arz version` found nothing to release since the latest release tag (exit 1) | nothing: skip the tag |
 | `unconventional-commit` | a commit, or the pull request title, is not a Conventional Commit: an error from `arz check-commits` (exit 1), a warning from `arz facts` and `arz version` | reword it before it merges (`git commit --amend`, or rebase the branch), as `type(scope): description` |
-| `openapi-missing` | a configured `openapi` file is at neither end of the range: an error from `arz check-commits` (exit 2), a warning from `arz facts` and `arz version` | commit the OpenAPI file, or fix the path in `components.<name>.openapi` |
-| `unmarked-breaking-change` | the contract has a breaking change, but none of the commits that made it is marked breaking: an error from `arz check-commits` (exit 1), a warning from `arz facts` and `arz version` | mark the commit with `!` (`feat(api)!: …`) or a `BREAKING CHANGE:` footer, or make the change compatible |
+| `openapi-missing` | a configured `openapi` file is at neither end of the range: an error from `arz check-commits` (exit 2) when the file was never committed, otherwise a warning, as from `arz facts` and `arz version` (contract rule) | commit the OpenAPI file, or fix the path in `components.<name>.openapi`; drop the entry of a removed spec after the release that removes it |
+| `unmarked-breaking-change` | the contract has a breaking change, but none of the commits that made it is marked breaking: an error from `arz check-commits` (exit 1), a warning from `arz facts` and from `arz version` under the `contract` rule (the `semver` rule reads no contract) | mark the commit with `!` (`feat(api)!: …`) or a `BREAKING CHANGE:` footer, or make the change compatible |
 | `tag-exists` | the next tag `arz version` would name already exists, off the main line, or `arz tag` met a deploy tag of the same second (exit 4) | tag releases on the main line, or decide this version by hand; for a deploy, tag again |
 | `deploy-unconfirmed` | `arz tag` was given no `--confirmed-by` (exit 4) | run it from the step that knows the deploy succeeded, with the run's URL |
 

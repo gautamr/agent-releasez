@@ -91,7 +91,7 @@ impl Oasdiff {
                     "oasdiff cannot load {path} at {} ({}): {}",
                     arz_core::untrusted_text(at.named.as_bytes()),
                     at.commit.short12(),
-                    arz_core::untrusted_text(finished.stderr.trim_ascii())
+                    one_line(&arz_core::untrusted_text(finished.stderr.trim_ascii()))
                 ),
             ));
         }
@@ -104,10 +104,20 @@ impl Oasdiff {
                     from.commit.short12(),
                     arz_core::untrusted_text(to.named.as_bytes()),
                     to.commit.short12(),
-                    arz_core::untrusted_text(finished.stderr.trim_ascii())
+                    one_line(&arz_core::untrusted_text(finished.stderr.trim_ascii()))
                 ),
             ));
         }
         contract::changes(&finished.stdout).map_err(internal)
     }
+}
+
+/// `text` on one line, so a spec's content that oasdiff quotes cannot start a line of its own
+/// that reads as another problem (the ARZ-52 security review).
+fn one_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ")
 }

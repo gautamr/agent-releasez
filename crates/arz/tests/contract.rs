@@ -320,10 +320,21 @@ mod tests {
 
     /// `arz check-commits` of `from..to` in `repo`, the pull-request gate.
     fn check_commits(repo: &Path, from: &str, to: &str) -> std::process::Output {
+        check_commits_with(repo, from, to, &[])
+    }
+
+    /// `arz check-commits` of `from..to` in `repo` with more arguments.
+    fn check_commits_with(
+        repo: &Path,
+        from: &str,
+        to: &str,
+        more: &[&str],
+    ) -> std::process::Output {
         let mut command: Command = cargo_bin_cmd!("arz");
         command
             .current_dir(repo)
             .args(["check-commits", "--from-ref", from, "--to-ref", to])
+            .args(more)
             .output()
             .unwrap()
     }
@@ -352,6 +363,67 @@ mod tests {
         let output = check_commits(&repo, "v1.1.0", "v1.2.0");
         assert!(
             !stderr(&output).contains("openapi-missing"),
+            "{}",
+            stderr(&output)
+        );
+    }
+
+    // The ARZ-52 reviews: a spec removed earlier and still configured is a warning, so later pull
+    // requests pass; a missing oasdiff joins the other problems, so the usage error decides the
+    // exit code (SPEC §7.1).
+    #[test]
+    fn a_spec_removed_earlier_is_a_warning_and_a_missing_oasdiff_does_not_hide_others() {
+        let (dir, repo) = fixture();
+        git(&repo, &["switch", "-q", "-c", "later", "v1.2.0"]);
+        git(
+            &repo,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "docs: a later change",
+            ],
+        );
+        let output = check_commits(&repo, "v1.2.0", "HEAD");
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains(
+                "warning[openapi-missing]: components.api.openapi names api/openapi.yaml"
+            ),
+            "{}",
+            stderr(&output)
+        );
+
+        std::fs::write(
+            repo.join("arz-52.toml"),
+            "version = 1\n[components.api]\nopenapi = [\"api/partner.yaml\", \"api/nowhere.yaml\"]\n",
+        )
+        .unwrap();
+        let bin = bin_with(dir.path(), &["git"]);
+        let output = check_commits_with(&repo, "v1.2.0", "HEAD", &["--config", "arz-52.toml"]);
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        let mut command: Command = cargo_bin_cmd!("arz");
+        let output = command
+            .current_dir(&repo)
+            .env("PATH", &bin)
+            .args([
+                "check-commits",
+                "--from-ref",
+                "v1.2.0",
+                "--config",
+                "arz-52.toml",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("error[openapi-missing]"),
+            "{}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains("error[tool-missing]"),
             "{}",
             stderr(&output)
         );
@@ -398,15 +470,61 @@ mod tests {
             stderr(&output).lines().next(),
             Some(format!("error[unmarked-breaking-change]: {expected}").as_str())
         );
+        // A breaking title marks the squash commit, and so the change.
+        let output = check_commits_with(
+            &repo,
+            "v1.1.0",
+            "v1.2.0",
+            &[
+                "--message",
+                "chore(api)!: move the contract to its own repository",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
 
-        // v1.0.0..v1.1.0 removes /v1/old in a commit marked with !, so nothing is said (without
-        // api/partner.yaml, which comes only in v1.2.0).
+        // A pull request cannot take the spec out of the check by editing the configuration it
+        // is checked with: the from-commit's configuration still names it (security review).
         std::fs::write(
             repo.join(".arz.toml"),
+            "version = 1\n[components.api]\nopenapi = [\"api/admin.json\", \"api/partner.yaml\"]\n",
+        )
+        .unwrap();
+        let output = check_commits(&repo, "v1.1.0", "v1.2.0");
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        assert!(stderr(&output).contains("\"spec-removed\" in \"openapi\""));
+
+        // v1.0.0..v1.1.0 removes /v1/old in a commit marked with !, so nothing is said (with a
+        // configuration of its own, without api/partner.yaml, which comes only in v1.2.0).
+        std::fs::write(
+            repo.join("arz-52.toml"),
             "version = 1\n[components.api]\nopenapi = [\"api/openapi.yaml\", \"api/admin.json\"]\n",
         )
         .unwrap();
-        let output = check_commits(&repo, "v1.0.0", "v1.1.0");
+        let own = ["--config", "arz-52.toml"];
+        let output = check_commits_with(&repo, "v1.0.0", "v1.1.0", &own);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+
+        // A squash merge commits with the title alone, so the title must be marked too.
+        let unmarked_title = [
+            own.as_slice(),
+            &["--message", "feat(api): rework the items"],
+        ]
+        .concat();
+        let output = check_commits_with(&repo, "v1.0.0", "v1.1.0", &unmarked_title);
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        assert!(
+            stderr(&output).starts_with(
+                "error[unmarked-breaking-change]: the message \"feat(api): rework the items\" is not marked breaking"
+            ),
+            "{}",
+            stderr(&output)
+        );
+        let marked_title = [
+            own.as_slice(),
+            &["--message", "feat(api)!: rework the items"],
+        ]
+        .concat();
+        let output = check_commits_with(&repo, "v1.0.0", "v1.1.0", &marked_title);
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     }
 
@@ -582,6 +700,23 @@ mod tests {
             assert!(message.contains("error[tool-failed]"), "{message}");
             assert!(message.contains("external $ref not allowed"), "{message}");
             assert!(!message.contains("outside-marker"), "{message}");
+            // A spec new in the range is loaded with the same refusal (ARZ-52): v1.2.0 has no
+            // api/openapi.yaml.
+            let output = arz(&repo, "v1.2.0", &format!("external-{n}-a"))
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(3), "{reference}");
+            let message = stderr(&output);
+            assert!(message.contains("external $ref not allowed"), "{message}");
+            assert!(!message.contains("outside-marker"), "{message}");
+            assert_eq!(
+                message
+                    .lines()
+                    .filter(|line| line.starts_with("error["))
+                    .count(),
+                1,
+                "{message}"
+            );
             assert!(!repo.join("release-notes").exists());
         }
     }

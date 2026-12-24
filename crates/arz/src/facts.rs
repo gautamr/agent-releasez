@@ -250,7 +250,11 @@ impl Setup {
             .map(|(args, board)| read_board(args, env, git, &range, board))
             .transpose()?;
         let cliff = Cliff::pinned(env)?;
-        let missing = located.missing(&self.name, Severity::Warning);
+        let missing: Vec<Problem> = located
+            .missing_paths()
+            .into_iter()
+            .map(|path| located.missing_problem(&self.name, path, Severity::Warning))
+            .collect();
         let contract = located.with_tools(env)?;
         let pushed_commits = match &pushed {
             Some(commit) => arz_io::range::pushed_commits(git, &range, commit)?,
@@ -311,7 +315,7 @@ impl Setup {
                 Severity::Warning,
             ))
             .chain(missing)
-            .chain(unmarked_warnings(&facts.kinds))
+            .chain(unmarked_warnings(git, &facts.kinds.contract.items)?)
             .collect();
         Ok(Collected {
             facts,
@@ -322,19 +326,26 @@ impl Setup {
 }
 
 /// A warning for each breaking contract change none of whose commits is marked breaking
-/// (ARZ-52): history is never reworded, so it is said, not refused.
-fn unmarked_warnings(kinds: &Kinds) -> Vec<Problem> {
-    let marked = kinds
-        .commits
-        .items
+/// (ARZ-52): history is never reworded, so it is said, not refused. The commits are those the
+/// items cite, whatever the component's path, as `arz check-commits` reads them.
+///
+/// # Errors
+///
+/// git fails.
+fn unmarked_warnings(
+    git: &Git,
+    items: &[arz_core::facts::ContractItem],
+) -> Result<Vec<Problem>, Problem> {
+    let cited: BTreeSet<arz_core::ObjectId> = items
         .iter()
-        .filter(|commit| commit.breaking)
-        .map(|commit| commit.id.clone())
+        .filter(|item| item.impact == arz_core::contract::Impact::Breaking)
+        .flat_map(|item| item.commits.iter().cloned())
         .collect();
-    arz_core::contract::unmarked(&kinds.contract.items, &marked)
+    let marked = crate::commits::marked_breaking(&git.commit_objects(&cited)?);
+    Ok(arz_core::contract::unmarked(items, &marked)
         .into_iter()
         .map(|item| arz_core::contract::unmarked_problem(item, Severity::Warning))
-        .collect()
+        .collect())
 }
 
 /// One end of the range: the revision git resolves, the name the facts record and how it was
