@@ -10,7 +10,7 @@ use arz_core::contract::OneEnd;
 use arz_core::facts::{ConsumerItem, ContractItem, Kind, MigrationItem, Reason};
 use arz_core::git_output::TreeEntry;
 use arz_core::range::Range;
-use arz_core::{Code, ObjectId, Problem, path_glob};
+use arz_core::{Code, ObjectId, Problem, Severity, path_glob};
 use arz_io::{At, EnvSnapshot, Git, Oasdiff};
 
 use crate::facts::Failed;
@@ -116,8 +116,30 @@ pub(crate) fn locate(
 }
 
 impl Located {
-    /// Checks oasdiff when a file is at both ends; it is never skipped then, and never needed
-    /// otherwise.
+    /// The configured files at neither end, with an `openapi-missing` problem of `severity` for
+    /// each (ARZ-52): an error where it can still be fixed (a pull request), else a warning,
+    /// since an older range can predate a spec listed later.
+    pub(crate) fn missing(&self, component_name: &str, severity: Severity) -> Vec<Problem> {
+        self.files
+            .iter()
+            .filter(|(_, standing)| *standing == Standing::Neither)
+            .map(|(path, _)| {
+                let message = format!(
+                    "components.{component_name}.openapi names {}, which is at neither {} nor {}; commit the OpenAPI file, or fix the path",
+                    arz_core::untrusted_text(path.as_bytes()),
+                    arz_core::untrusted_text(self.from.as_bytes()),
+                    arz_core::untrusted_text(self.to.as_bytes())
+                );
+                match severity {
+                    Severity::Error => Problem::error(Code::OpenapiMissing, message),
+                    Severity::Warning => Problem::warning(Code::OpenapiMissing, message),
+                }
+            })
+            .collect()
+    }
+
+    /// Checks oasdiff when a file is at the to-end: it compares a file at both ends, and loads a
+    /// new one so a broken spec is found (ARZ-52); it is never needed otherwise.
     ///
     /// # Errors
     ///
@@ -135,7 +157,9 @@ impl Located {
             let oasdiff = self
                 .files
                 .iter()
-                .any(|(_, standing)| *standing == Standing::Both)
+                .any(|(_, standing)| {
+                    matches!(standing, Standing::Both | Standing::OneEnd(OneEnd::Added))
+                })
                 .then(|| Oasdiff::pinned(env))
                 .transpose()?;
             ContractPlan::Compare {
@@ -251,6 +275,21 @@ fn compare(
                     },
                 )
                 .map(|reported| arz_core::contract::items(reported, path, changed)),
+            // A new spec is loaded at the to-end, comparing it with itself, so a broken one fails
+            // here as a changed one does (ARZ-52).
+            (Standing::OneEnd(OneEnd::Added), Some(oasdiff)) => {
+                let to = At {
+                    commit: &range.to,
+                    named: &contract.to,
+                };
+                oasdiff.changelog(git, path, to, to).map(|_| {
+                    vec![arz_core::contract::one_end_item(
+                        path,
+                        OneEnd::Added,
+                        changed,
+                    )]
+                })
+            }
             (Standing::OneEnd(end), _) => {
                 Ok(vec![arz_core::contract::one_end_item(path, *end, changed)])
             }

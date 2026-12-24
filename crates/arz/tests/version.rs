@@ -155,12 +155,40 @@ mod tests {
         for (to_ref, expected) in [
             ("case/api-0x-breaking", "0.4.0"),
             ("case/api-0x-compatible", "0.5.1"),
-            ("case/api-1x-warn", "2.0.0"),
             ("case/api-1x-compatible", "2.1.1"),
-            ("case/api-spec-removed", "3.0.0"),
         ] {
             assert_prints(&repo, "api", to_ref, expected);
         }
+        // ARZ-52 AC #3: the commit that removed the spec is not marked breaking either.
+        let output = version(
+            &repo,
+            &["--component", "api", "--to-ref", "case/api-spec-removed"],
+        );
+        assert_eq!(stdout(&output), "3.0.0\n");
+        assert!(
+            stderr(&output).starts_with(
+                "warning[unmarked-breaking-change]: the breaking contract change \"spec-removed\" in \"openapi\""
+            ),
+            "{}",
+            stderr(&output)
+        );
+        // ARZ-52 AC #3: the change that makes 2.0.0 came from a commit not marked breaking, so
+        // arz says so, and still releases what the contract shows.
+        let output = version(
+            &repo,
+            &["--component", "api", "--to-ref", "case/api-1x-warn"],
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(stdout(&output), "2.0.0\n");
+        assert_eq!(
+            stderr(&output),
+            format!(
+                "warning[unmarked-breaking-change]: the breaking contract change \"request-parameter-removed\" (\"GET /v1/items\") in \"openapi\" comes from commit(s) {}, none marked breaking; mark the commit that breaks the contract with ! or a BREAKING CHANGE footer\n",
+                commit_named(&repo, "refactor(api): drop the legacy parameter")
+                    .get(..12)
+                    .unwrap()
+            )
+        );
     }
 
     // AC #2: commits without a contract change release nothing, whatever they say: the exit

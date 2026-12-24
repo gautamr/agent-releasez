@@ -250,6 +250,7 @@ impl Setup {
             .map(|(args, board)| read_board(args, env, git, &range, board))
             .transpose()?;
         let cliff = Cliff::pinned(env)?;
+        let missing = located.missing(&self.name, Severity::Warning);
         let contract = located.with_tools(env)?;
         let pushed_commits = match &pushed {
             Some(commit) => arz_io::range::pushed_commits(git, &range, commit)?,
@@ -309,6 +310,8 @@ impl Setup {
                 &gathered.improper,
                 Severity::Warning,
             ))
+            .chain(missing)
+            .chain(unmarked_warnings(&facts.kinds))
             .collect();
         Ok(Collected {
             facts,
@@ -316,6 +319,22 @@ impl Setup {
             warnings,
         })
     }
+}
+
+/// A warning for each breaking contract change none of whose commits is marked breaking
+/// (ARZ-52): history is never reworded, so it is said, not refused.
+fn unmarked_warnings(kinds: &Kinds) -> Vec<Problem> {
+    let marked = kinds
+        .commits
+        .items
+        .iter()
+        .filter(|commit| commit.breaking)
+        .map(|commit| commit.id.clone())
+        .collect();
+    arz_core::contract::unmarked(&kinds.contract.items, &marked)
+        .into_iter()
+        .map(|item| arz_core::contract::unmarked_problem(item, Severity::Warning))
+        .collect()
 }
 
 /// One end of the range: the revision git resolves, the name the facts record and how it was

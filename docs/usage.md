@@ -23,7 +23,7 @@ You need:
   arz checks it and stops with `tool-version` otherwise, so two machines never classify commits
   differently;
 - [oasdiff](https://github.com/oasdiff/oasdiff) at exactly **1.38.0** on the `PATH`, only when one
-  of a component's `openapi` files is at both ends of the range;
+  of a component's `openapi` files is at the to-end of the range;
 - until 0.1.0 publishes binaries, Rust 1.100 or newer to build arz.
 
 ```sh
@@ -125,7 +125,10 @@ audiences = ["operations"]                    # default: every audience of the c
   read from git. Each change is `breaking` (oasdiff's error or warning level) or `compatible`
   (info), keeps oasdiff's `level`, and names its `spec`: the file stem, so two files of a
   component need different stems. A file at one end only is a `spec-added` (compatible) or
-  `spec-removed` (breaking) change. When no file is at either end, the facts say
+  `spec-removed` (breaking) change; a new file is still loaded, so a broken one fails the run.
+  A configured file at neither end is an `openapi-missing` warning, and a breaking change whose
+  commits are not marked breaking (`!` or a `BREAKING CHANGE` footer) an
+  `unmarked-breaking-change` warning. When no file is at either end, the facts say
   `no-openapi-file` and oasdiff is not needed; otherwise a missing oasdiff stops arz with exit
   3. A file that does not load is named with the ref it failed at; arz still compares the
   others, then exits 3 without writing facts. Endpoints marked `draft` or `alpha` are left
@@ -459,7 +462,7 @@ annotations and hand its outputs to the next step.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | done; warnings may have been printed |
-| 1 | `arz check` rejected a note, `arz check-commits` found a commit or message that is not a Conventional Commit, or `arz version` found nothing to release |
+| 1 | `arz check` rejected a note, `arz check-commits` found a commit or message that is not a Conventional Commit or an unmarked breaking change, or `arz version` found nothing to release |
 | 2 | a usage problem: an unknown flag or ref, an invalid configuration or facts file |
 | 3 | a problem with the surroundings: shallow history, missing tags, git or git-cliff missing, failing or at another version, not inside a git repository, a grafts file, a file that cannot be read or written |
 | 4 | an action a rule forbids: `arz tag` without a confirmation, or a tag that exists |
@@ -557,7 +560,9 @@ commit message; the title, like the tag above, reaches the shell only through an
 variable, and `--message=` keeps a title that starts with `-` from reading as a flag. A merge
 passes only with the subject git or the hosting service writes (`Merge branch '…'`,
 `Merge pull request #…`), and a revert only with git's `Revert "…"` or `Reapply "…"` subject and
-its `This reverts commit …` line. At most 20 commits are named, then the rest are counted. Locally,
+its `This reverts commit …` line. At most 20 commits are named, then the rest are counted. When the configuration names `openapi` files, the job also checks the contract (install
+oasdiff too): each file must be committed (`openapi-missing`), must load at the head, and a
+breaking change must come from a commit marked breaking (`unmarked-breaking-change`). Locally,
 `arz check-commits --from-ref origin/main` checks a branch before you push it. For commits that
 are already history, `arz facts` and `arz version` only warn (`unconventional-commit`): such a
 commit counts as a patch.
@@ -576,7 +581,7 @@ Every problem has a stable code and says what to do. The common ones:
 | `not-a-repository` | arz was not run inside a git repository | run it from the repository you want notes for |
 | `grafts-present` | the repository has a grafts file, which would change how history is read | `git replace --convert-graft-file` |
 | `path-access` | a file arz must read or write cannot be | check the path, from the repository root, and its permissions |
-| `tool-missing`, `tool-version` | git, git-cliff or oasdiff is missing or at another version | install the pinned version: git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`), oasdiff 1.38.0 when an `openapi` file is at both ends (`mise x github:oasdiff/oasdiff@1.38.0 -- arz …`) |
+| `tool-missing`, `tool-version` | git, git-cliff or oasdiff is missing or at another version | install the pinned version: git-cliff 2.14.2 (`mise x git-cliff@2.14.2 -- arz …`), oasdiff 1.38.0 when an `openapi` file is at the to-ref (`mise x github:oasdiff/oasdiff@1.38.0 -- arz …`) |
 | `flag-invalid` | a flag that does not fit, such as `--release` without a `tags` glob | follow the message |
 | `config-invalid`, `config-unsupported` | the configuration has a mistake, or a key for a feature not built yet | fix or remove the key the message names |
 | `tool-failed` | a tool failed, for example oasdiff could not load an OpenAPI file at one end, or the Messages API answered with an error | fix each file the messages name, or compare other refs; for `arz write`, act on the status and error type the message names |
@@ -586,9 +591,11 @@ Every problem has a stable code and says what to do. The common ones:
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |
 | `no-release` | `arz version` found nothing to release since the latest release tag (exit 1) | nothing: skip the tag |
 | `unconventional-commit` | a commit, or the pull request title, is not a Conventional Commit: an error from `arz check-commits` (exit 1), a warning from `arz facts` and `arz version` | reword it before it merges (`git commit --amend`, or rebase the branch), as `type(scope): description` |
+| `openapi-missing` | a configured `openapi` file is at neither end of the range: an error from `arz check-commits` (exit 2), a warning from `arz facts` and `arz version` | commit the OpenAPI file, or fix the path in `components.<name>.openapi` |
+| `unmarked-breaking-change` | the contract has a breaking change, but none of the commits that made it is marked breaking: an error from `arz check-commits` (exit 1), a warning from `arz facts` and `arz version` | mark the commit with `!` (`feat(api)!: …`) or a `BREAKING CHANGE:` footer, or make the change compatible |
 | `tag-exists` | the next tag `arz version` would name already exists, off the main line, or `arz tag` met a deploy tag of the same second (exit 4) | tag releases on the main line, or decide this version by hand; for a deploy, tag again |
 | `deploy-unconfirmed` | `arz tag` was given no `--confirmed-by` (exit 4) | run it from the step that knows the deploy succeeded, with the run's URL |
 
 Warnings (`diverged-range`, `rollback-range`, `task-not-on-board`, `decision-not-on-board`,
-`board-file-unreadable`, `first-release`, `deploy-tag-ignored`, and `unconventional-commit` from
-`arz facts` and `arz version`) do not change the exit code.
+`board-file-unreadable`, `first-release`, `deploy-tag-ignored`, and `unconventional-commit`,
+`openapi-missing` and `unmarked-breaking-change` from `arz facts` and `arz version`) do not change the exit code.

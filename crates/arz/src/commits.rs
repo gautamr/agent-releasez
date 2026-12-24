@@ -1,10 +1,17 @@
 //! `arz check-commits`: every commit of a range, or a message such as a pull request title,
 //! must be a Conventional Commit, so the commits arz reads say what they changed (ARZ-51).
 
+use std::collections::BTreeSet;
+
+use arz_core::config::{Component, Config};
+use arz_core::git_output::CommitObject;
+use arz_core::range::Range;
 use arz_core::{Code, ObjectId, Problem, Severity};
-use arz_io::{EnvSnapshot, Git};
+use arz_io::{EnvSnapshot, Git, Workspace};
 
 use crate::Done;
+use crate::delta::{self, EndNames};
+use crate::facts::Failed;
 use crate::output::OutputArgs;
 
 /// The flags of `arz check-commits`.
@@ -17,6 +24,10 @@ pub(crate) struct CheckCommitsArgs {
     /// The end of the range (included), as any git revision [default: HEAD].
     #[arg(long, requires = "from_ref")]
     to_ref: Option<String>,
+    /// The configuration file, relative to the repository root [default: .arz.toml]; its
+    /// components' `openapi` files are checked too when it names any.
+    #[arg(long)]
+    config: Option<String>,
     /// A message to check as well, such as the pull request title a squash merge commits with;
     /// repeat it for several.
     #[arg(long, value_name = "TEXT")]
@@ -26,8 +37,9 @@ pub(crate) struct CheckCommitsArgs {
     pub(crate) output: OutputArgs,
 }
 
-/// Checks each commit of the range, merges left out, and each message given; every one that is
-/// not a Conventional Commit is an error. It needs no configuration and writes nothing.
+/// Checks each commit of the range and each message given; every one that is not a Conventional
+/// Commit is an error. With a configuration that names `openapi` files, the contract checks of
+/// [`contract_problems`] run too. It writes nothing.
 ///
 /// # Errors
 ///
@@ -38,13 +50,24 @@ pub(crate) fn run(args: &CheckCommitsArgs, env: &EnvSnapshot) -> Result<Done, Pr
             let git = Git::discover(env)?;
             let to = args.to_ref.as_deref().unwrap_or("HEAD");
             let range = arz_io::range::resolve(&git, from, to)?;
+            let objects = git.commit_objects(&range.commits)?;
+            let workspace = Workspace::new(git.root());
+            let (config, _) = crate::facts::load_config(&git, &workspace, args.config.as_deref())?;
             // A rollback or diverged range is said, so an empty check is never silent.
             crate::facts::range_warnings(&range, from, to)
                 .into_iter()
                 .chain(unconventional_all(
-                    &arz_core::conventional::improper(&git.commit_objects(&range.commits)?),
+                    &arz_core::conventional::improper(&objects),
                     Severity::Error,
                 ))
+                .chain(contract_problems(
+                    env,
+                    &git,
+                    &range,
+                    &config,
+                    EndNames { from, to },
+                    &objects,
+                )?)
                 .collect()
         }
         None => Vec::new(),
@@ -70,6 +93,56 @@ pub(crate) fn run(args: &CheckCommitsArgs, env: &EnvSnapshot) -> Result<Done, Pr
         problems: in_range.into_iter().chain(given).collect(),
         instructions: Vec::new(),
     })
+}
+
+/// The contract checks of a pull request (ARZ-52), for each component that names `openapi`
+/// files: each must be at one end at least (`openapi-missing`), a file at the to-end must load,
+/// and a breaking change must come from a commit marked breaking (`unmarked-breaking-change`).
+/// All are errors, since a pull request can still be fixed.
+///
+/// # Errors
+///
+/// git fails, a configured path is not a file, or oasdiff is missing or at another version.
+fn contract_problems(
+    env: &EnvSnapshot,
+    git: &Git,
+    range: &Range,
+    config: &Config,
+    names: EndNames<'_>,
+    objects: &[CommitObject],
+) -> Result<Vec<Problem>, Problem> {
+    let marked: BTreeSet<ObjectId> = objects
+        .iter()
+        .filter(|object| {
+            arz_core::conventional::parse(&String::from_utf8_lossy(&object.message))
+                .is_some_and(|parsed| parsed.breaking)
+        })
+        .map(|object| object.id.clone())
+        .collect();
+    config
+        .components
+        .iter()
+        .filter(|(_, component)| !component.openapi.is_empty())
+        .try_fold(Vec::new(), |mut found, (name, component)| {
+            // Only the contract is read: no migrations or hints.
+            let component = Component {
+                migrations: Vec::new(),
+                hints: Vec::new(),
+                ..component.clone()
+            };
+            let located = delta::locate(git, range, names, name, &component)?;
+            found.extend(located.missing(name, Severity::Error));
+            let contract = located.with_tools(env)?;
+            match delta::gather(&contract, git, range, &component, &BTreeSet::new()) {
+                Ok(kinds) => found.extend(
+                    arz_core::contract::unmarked(&kinds.contract.items, &marked)
+                        .into_iter()
+                        .map(|item| arz_core::contract::unmarked_problem(item, Severity::Error)),
+                ),
+                Err(Failed(failures)) => found.extend(failures),
+            }
+            Ok(found)
+        })
 }
 
 /// The most commits named one by one; the rest are counted in one more problem, so a long
