@@ -29,7 +29,6 @@
     "path": "cliff.toml",
     "blob": "cece5a4282067074ada242ed18955daddbd98927"
   },
-  "contract_changes": null,
   "board": null,
   "tools": {
     "git-cliff": "2.14.2"
