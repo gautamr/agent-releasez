@@ -519,6 +519,41 @@ For a note at any time, run the same steps on `workflow_dispatch` with
 step and pass `--board-checkout`. The job's own token reads only this repository, so a private
 hub needs a token of its own for that checkout (a secret, with `persist-credentials: false`).
 
+### Checking commit messages on every pull request
+
+arz reads what each commit says it is, so commits must be Conventional Commits:
+`type(scope)!: description`, such as `feat(api): add POST /v1/items` or
+`fix!: drop the old field`. A commit on the main line is never reworded, so stop a bad message
+before it merges, with a job on every pull request:
+
+```yaml
+name: commits
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  conventional:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Install arz as in the release-note workflow above.
+      - name: Every commit and the title are Conventional Commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: arz check-commits --from-ref "$BASE" --to-ref HEAD --message "$TITLE" --format github
+```
+
+Make the job a required check on the main branch. `--message` checks the title too, which a
+squash merge uses as the commit message; the title, like the tag above, reaches the shell only
+through an environment variable. Merge commits and git's own `Revert "…"` subjects pass. Locally,
+`arz check-commits --from-ref origin/main` checks a branch before you push it. For commits that
+are already history, `arz facts` and `arz version` only warn (`unconventional-commit`): such a
+commit counts as a patch.
+
 ## When something goes wrong
 
 Every problem has a stable code and says what to do. The common ones:
@@ -542,6 +577,7 @@ Every problem has a stable code and says what to do. The common ones:
 | `pushed-missing` | the configured `pushed` ref is not in this clone | run the fetch command the message shows |
 | `facts-invalid` | a facts file that is damaged or from another schema version | write it again with this arz |
 | `no-release` | `arz version` found nothing to release since the latest release tag (exit 1) | nothing: skip the tag |
+| `unconventional-commit` | a commit, or the pull request title, is not a Conventional Commit: an error from `arz check-commits` (exit 1), a warning from `arz facts` and `arz version` | reword it before it merges (`git commit --amend`, or rebase the branch), as `type(scope): description` |
 | `tag-exists` | the next tag `arz version` would name already exists, off the main line, or `arz tag` met a deploy tag of the same second (exit 4) | tag releases on the main line, or decide this version by hand; for a deploy, tag again |
 | `deploy-unconfirmed` | `arz tag` was given no `--confirmed-by` (exit 4) | run it from the step that knows the deploy succeeded, with the run's URL |
 

@@ -19,6 +19,8 @@ pub struct CommitObject {
     pub committed_at: i64,
     /// The message bytes as stored, untrusted.
     pub message: Vec<u8>,
+    /// The number of parents: 0 for a root commit, more than 1 for a merge (ARZ-51).
+    pub parents: usize,
 }
 
 /// Parses object ids, one per line (`git rev-list`, `git merge-base --all`, the shallow file).
@@ -100,10 +102,15 @@ fn commit_object(id: ObjectId, body: &[u8]) -> Result<CommitObject, Unreadable> 
             std::str::from_utf8(fields.next()?).ok()?.parse().ok()
         })
         .ok_or_else(|| Unreadable(format!("commit {id} has no readable committer time")))?;
+    let parents = headers
+        .split(|&byte| byte == b'\n')
+        .filter(|line| line.starts_with(b"parent "))
+        .count();
     Ok(CommitObject {
         id,
         committed_at,
         message: message.to_vec(),
+        parents,
     })
 }
 
@@ -306,6 +313,25 @@ mod tests {
         assert_eq!(objects[0].id, id(A));
         assert_eq!(objects[0].committed_at, 1_767_225_600);
         assert_eq!(objects[0].message, b"feat: x\n\nbody\n");
+        assert_eq!(objects[0].parents, 1);
+    }
+
+    // ARZ-51: a merge has more than one parent and a root commit none; a parent line inside the
+    // message does not count.
+    #[test]
+    fn counts_the_parents_of_a_commit() {
+        let merge = format!(
+            "tree {B}\nparent {A}\nparent {B}\ncommitter a <a> 5 +0000\n\nMerge x\nparent {A}\n"
+        );
+        let root = format!("tree {B}\ncommitter a <a> 6 +0000\n\nfeat: root");
+        let output = format!(
+            "{A} commit {}\n{merge}\n{B} commit {}\n{root}\n",
+            merge.len(),
+            root.len()
+        );
+        let objects = commit_objects(output.as_bytes()).unwrap();
+        assert_eq!(objects[0].parents, 2);
+        assert_eq!(objects[1].parents, 0);
     }
 
     #[test]

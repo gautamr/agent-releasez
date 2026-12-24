@@ -689,6 +689,7 @@ mod tests {
             id: id(n),
             committed_at: time,
             message: message.as_bytes().to_vec(),
+            parents: 1,
         }
     }
 

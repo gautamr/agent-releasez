@@ -4,6 +4,9 @@
 //! scope, breaking flag and note come from this parser and only the group from git-cliff
 //! (SPEC §4.1).
 
+use crate::ObjectId;
+use crate::git_output::CommitObject;
+
 /// The parts of a Conventional Commit message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conventional {
@@ -63,6 +66,49 @@ pub fn parse(message: &str) -> Option<Conventional> {
         description: description.to_owned(),
         breaking_note,
     })
+}
+
+/// Whether a commit message has a proper subject (ARZ-51): a Conventional Commit header, or the
+/// `Revert "…"` subject `git revert` writes. Merge commits are judged by their parents, not here.
+///
+/// ```
+/// use arz_core::conventional::proper;
+///
+/// assert!(proper("fix(api): handle an empty list\n"));
+/// assert!(proper("Revert \"feat: add x\"\n\nThis reverts commit 1a2b.\n"));
+/// assert!(!proper("update stuff\n"));
+/// assert!(!proper("fixup! feat: add x\n"));
+/// ```
+#[must_use]
+pub fn proper(message: &str) -> bool {
+    parse(message).is_some()
+        || message.lines().next().is_some_and(|subject| {
+            subject.starts_with("Revert \"") && subject.trim_end().ends_with('"')
+        })
+}
+
+/// The commits among `objects` whose messages are not proper (ARZ-51), oldest first, each with its
+/// subject line: merge commits are left out, since git writes their messages.
+#[must_use]
+pub fn improper(objects: &[CommitObject]) -> Vec<(ObjectId, String)> {
+    let mut found: Vec<_> = objects
+        .iter()
+        .filter(|object| object.parents <= 1)
+        .filter_map(|object| {
+            let message = String::from_utf8_lossy(&object.message);
+            (!proper(&message)).then(|| {
+                (
+                    (object.committed_at, object.id.clone()),
+                    message.lines().next().unwrap_or_default().to_owned(),
+                )
+            })
+        })
+        .collect();
+    found.sort();
+    found
+        .into_iter()
+        .map(|((_, id), subject)| (id, subject))
+        .collect()
 }
 
 /// The commit body: the message after the subject line, with each line's trailing whitespace
@@ -188,7 +234,58 @@ fn is_footer(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{body, parse};
+    use super::{body, improper, parse, proper};
+    use crate::ObjectId;
+    use crate::git_output::CommitObject;
+
+    fn object(n: u8, time: i64, parents: usize, message: &str) -> CommitObject {
+        CommitObject {
+            id: ObjectId::parse(&format!("{n:02x}").repeat(20)).unwrap(),
+            committed_at: time,
+            message: message.as_bytes().to_vec(),
+            parents,
+        }
+    }
+
+    // ARZ-51 AC #1: a proper message is a Conventional Commit or git's revert subject; merges are
+    // left out; the improper ones come oldest first with their subject.
+    #[test]
+    fn improper_messages_are_found_and_merges_are_left_out() {
+        for message in [
+            "feat: a",
+            "fix(api)!: b\n\nwhy",
+            "chore(deps): c",
+            "Revert \"feat: a\"",
+        ] {
+            assert!(proper(message), "{message}");
+        }
+        for message in [
+            "update stuff",
+            "",
+            "WIP",
+            "feat:no space",
+            "feat: ",
+            "fixup! feat: a",
+            "squash! feat: a",
+            "Merge branch 'side'",
+            "Revert feat",
+        ] {
+            assert!(!proper(message), "{message:?}");
+        }
+        let found = improper(&[
+            object(3, 30, 1, "later bad\n\nbody"),
+            object(1, 10, 1, "feat: good"),
+            object(2, 20, 2, "Merge branch 'side'"),
+            object(4, 5, 0, "initial"),
+        ]);
+        assert_eq!(
+            found
+                .iter()
+                .map(|(id, subject)| (id.as_str().get(..2).unwrap().to_owned(), subject.as_str()))
+                .collect::<Vec<_>>(),
+            [("04".to_owned(), "initial"), ("03".to_owned(), "later bad")]
+        );
+    }
 
     // ARZ-44 AC #1: the body is the message after the subject, without the trailing footers.
     #[test]

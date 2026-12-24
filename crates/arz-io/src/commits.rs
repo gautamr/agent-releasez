@@ -21,6 +21,9 @@ pub struct Gathered {
     pub decisions_named: BTreeSet<u64>,
     /// Whether git-cliff ran: it does not when no commit belongs to the component.
     pub cliff_ran: bool,
+    /// The component's commits whose messages are not Conventional Commits, merges left out,
+    /// oldest first, with their subject lines (ARZ-51).
+    pub improper: Vec<(ObjectId, String)>,
 }
 
 /// The commit items of `range` that belong to the component with `prefix`, in canonical order,
@@ -57,6 +60,7 @@ pub fn gather(
             items: Vec::new(),
             decisions_named: BTreeSet::new(),
             cliff_ran: false,
+            improper: Vec::new(),
         });
     }
     let objects = git.commit_objects(&kept)?;
@@ -64,11 +68,13 @@ pub fn gather(
         .iter()
         .flat_map(|object| board::decision_numbers_in(&String::from_utf8_lossy(&object.message)))
         .collect();
+    let improper = arz_core::conventional::improper(&objects);
     let groups = cliff.groups(git, &range.from, &range.to, cliff_config)?;
     let items = facts::commit_items(objects, &groups, pushed, board).map_err(internal)?;
     Ok(Gathered {
         items,
         decisions_named,
         cliff_ran: true,
+        improper,
     })
 }

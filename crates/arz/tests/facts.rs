@@ -18,6 +18,8 @@ mod tests {
     use serde_json::Value;
 
     const SINGLE_FACTS: &str = "release-notes/default/c155d56a77b0..3af1708333ef/facts.json";
+    /// The warning about the single fixture's unconventional commit (ARZ-51).
+    const SINGLE_WARNING: &str = "commit 185a7e1ff473 \"random unconventional message\" is not a Conventional Commit, so arz counts it as a patch and cannot tell a feature or a breaking change; check pull requests with arz check-commits to keep new ones out";
     const BOARD_FACTS: &str = "release-notes/default/57e6dcab4169..62e83bf1974a/facts.json";
     const HUB_FACTS: &str = "release-notes/default/636ede67d113..860b786e3b3b/facts.json";
 
@@ -97,12 +99,15 @@ mod tests {
     #[test]
     fn a_single_repository_writes_the_expected_facts() {
         let (_dir, repo) = fixture("single");
+        // The fixture's unconventional commit is a warning, not a failure (ARZ-51).
         arz(&repo)
             .args(["--from-ref", "v1.0.0", "--to-ref", "v1.1.0"])
             .assert()
             .success()
             .stdout(format!("{SINGLE_FACTS}\n"))
-            .stderr("");
+            .stderr(format!(
+                "warning[unconventional-commit]: {SINGLE_WARNING}\n"
+            ));
         assert_eq!(
             std::fs::read(repo.join(SINGLE_FACTS)).unwrap(),
             expected("single-v1.0.0..v1.1.0.json")
@@ -687,7 +692,16 @@ mod tests {
                 { "kind": "contract", "reason": "not-configured" }
             ])
         );
-        assert_eq!(result["problems"], serde_json::json!([]));
+        assert_eq!(
+            result["problems"],
+            serde_json::json!([{
+                "severity": "warning",
+                "code": "unconventional-commit",
+                "file": null,
+                "line": null,
+                "message": SINGLE_WARNING
+            }])
+        );
         // The counts keep the kind order of SPEC §4.2.
         let text = String::from_utf8(output.stdout).unwrap();
         assert!(text.find("\"commits\": 8").unwrap() < text.find("\"tasks\": 0").unwrap());
@@ -769,7 +783,9 @@ mod tests {
             .args(["--format", "github"])
             .assert()
             .success()
-            .stdout("arz facts: success (exit 0)\n")
+            .stdout(format!(
+                "::warning title=arz unconventional-commit::{SINGLE_WARNING}\narz facts: success (exit 0)\n"
+            ))
             .stderr("");
         let output = arz(&repo)
             .args([
@@ -789,7 +805,11 @@ mod tests {
             lines[0].starts_with("::warning title=arz diverged-range::"),
             "{stdout}"
         );
-        assert_eq!(lines[1], "arz facts: success (exit 0)");
+        assert!(
+            lines[1].starts_with("::warning title=arz unconventional-commit::"),
+            "{stdout}"
+        );
+        assert_eq!(lines[2], "arz facts: success (exit 0)");
     }
 
     // ARZ-3: commits the configured pushed ref reaches are `pushed`, the others `committed`.
