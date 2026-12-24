@@ -3,11 +3,11 @@ id: ARZ-50
 title: >-
   Remove contract_changes: contract changes come from committed OpenAPI files
   only
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-24T05:30:00Z'
-updated_date: '2026-12-24T05:35:00Z'
+updated_date: '2026-12-24T05:39:00Z'
 labels:
   - area:contract
 dependencies: []
@@ -39,6 +39,8 @@ Evidence (2026-12-24):
 - AC #3: SPEC 2.4, 3.1, 4.1 and 4.2 and usage.md lost the contract_changes text; SPEC 4.1 and usage now say committed OpenAPI files are the only source of contract changes.
 - ARZ-48 archived (won't do). Follow-ups filed for the owner's yes: ARZ-51 (require Conventional Commit messages), ARZ-52 (require committed, valid OpenAPI files).
 - mise run test exit 0 (316 tests); mise run lint exit 0; mise run rust:ci exit 0.
+
+Landed on main as f01ac9b (PR #16, merged 2026-12-24) after all six required checks passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
