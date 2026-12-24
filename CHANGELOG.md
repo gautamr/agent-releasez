@@ -4,7 +4,7 @@ All notable changes to this project are recorded here, in the format of
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## [Unreleased]
 
 - A user guide, [docs/usage.md](docs/usage.md), and a README for people arriving from GitHub:
   install, quick start, configuration, which changes a note covers, a sample note (ARZ-27).
