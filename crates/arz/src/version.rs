@@ -136,7 +136,16 @@ pub(crate) fn run(args: &VersionArgs, env: &EnvSnapshot) -> Result<Found, Failed
         &facts.kinds,
     )
     .map_err(|invalid| Problem::error(Code::ConfigInvalid, invalid.0))?
-    .ok_or_else(|| nothing_to_release(&setup, &latest, &facts.kinds.contract))?;
+    // The warnings stay with a no-release verdict, so nothing found on the way is lost.
+    .ok_or_else(|| {
+        crate::facts::Failed(
+            warnings
+                .iter()
+                .cloned()
+                .chain([nothing_to_release(&setup, &latest, &facts.kinds.contract)])
+                .collect(),
+        )
+    })?;
     unclaimed(&setup, Found { release, warnings })
 }
 

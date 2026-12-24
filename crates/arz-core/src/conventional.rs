@@ -68,38 +68,80 @@ pub fn parse(message: &str) -> Option<Conventional> {
     })
 }
 
-/// Whether a commit message has a proper subject (ARZ-51): a Conventional Commit header, or the
-/// `Revert "…"` subject `git revert` writes. Merge commits are judged by their parents, not here.
+/// Whether a message has a proper subject (ARZ-51): a Conventional Commit header, or the
+/// `Revert "…"` or `Reapply "…"` subject `git revert` writes, with text inside the quotes. For a
+/// commit, [`improper`] also asks for the body line git writes with a revert.
 ///
 /// ```
 /// use arz_core::conventional::proper;
 ///
 /// assert!(proper("fix(api): handle an empty list\n"));
-/// assert!(proper("Revert \"feat: add x\"\n\nThis reverts commit 1a2b.\n"));
+/// assert!(proper("Revert \"feat: add x\"\n"));
 /// assert!(!proper("update stuff\n"));
+/// assert!(!proper("Revert \"\n"));
 /// assert!(!proper("fixup! feat: add x\n"));
 /// ```
 #[must_use]
 pub fn proper(message: &str) -> bool {
+    parse(message).is_some() || reverted(subject(message)).is_some()
+}
+
+/// The first line of a message.
+fn subject(message: &str) -> &str {
+    message.lines().next().unwrap_or_default().trim_end()
+}
+
+/// The quoted subject of a `Revert "…"` or `Reapply "…"` subject, when it is not empty.
+fn reverted(subject: &str) -> Option<&str> {
+    ["Revert \"", "Reapply \""]
+        .iter()
+        .find_map(|prefix| subject.strip_prefix(prefix))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .filter(|inner| !inner.trim().is_empty())
+}
+
+/// The subject lines git and the hosting services write for a merge.
+const MERGE_SUBJECTS: [&str; 6] = [
+    "Merge branch '",
+    "Merge branches '",
+    "Merge remote-tracking branch '",
+    "Merge tag '",
+    "Merge commit '",
+    "Merge pull request #",
+];
+
+/// Whether a commit's message is proper (ARZ-51): a merge needs the subject git or the hosting
+/// service writes, or a Conventional Commit header; another commit needs a Conventional Commit
+/// header, or a revert subject with the `This reverts commit <id>.` line git writes.
+fn proper_commit(message: &str, parents: usize) -> bool {
+    let reverts = || {
+        reverted(subject(message)).is_some()
+            && message.lines().any(|line| {
+                line.strip_prefix("This reverts commit ")
+                    .and_then(|rest| rest.trim_end().strip_suffix('.'))
+                    .is_some_and(|id| ObjectId::parse(id).is_some())
+            })
+    };
     parse(message).is_some()
-        || message.lines().next().is_some_and(|subject| {
-            subject.starts_with("Revert \"") && subject.trim_end().ends_with('"')
-        })
+        || (parents > 1
+            && MERGE_SUBJECTS
+                .iter()
+                .any(|start| subject(message).starts_with(start)))
+        || (parents <= 1 && reverts())
 }
 
 /// The commits among `objects` whose messages are not proper (ARZ-51), oldest first, each with its
-/// subject line: merge commits are left out, since git writes their messages.
+/// subject line.
 #[must_use]
 pub fn improper(objects: &[CommitObject]) -> Vec<(ObjectId, String)> {
     let mut found: Vec<_> = objects
         .iter()
-        .filter(|object| object.parents <= 1)
         .filter_map(|object| {
             let message = String::from_utf8_lossy(&object.message);
-            (!proper(&message)).then(|| {
+            (!proper_commit(&message, object.parents)).then(|| {
                 (
                     (object.committed_at, object.id.clone()),
-                    message.lines().next().unwrap_or_default().to_owned(),
+                    subject(&message).to_owned(),
                 )
             })
         })
@@ -269,21 +311,36 @@ mod tests {
             "squash! feat: a",
             "Merge branch 'side'",
             "Revert feat",
+            "Revert \"",
+            "Revert \" \"",
         ] {
             assert!(!proper(message), "{message:?}");
         }
+        let reverts = format!(
+            "Revert \"feat: good\"\n\nThis reverts commit {}.\n",
+            "ab".repeat(20)
+        );
         let found = improper(&[
             object(3, 30, 1, "later bad\n\nbody"),
             object(1, 10, 1, "feat: good"),
             object(2, 20, 2, "Merge branch 'side'"),
             object(4, 5, 0, "initial"),
+            object(5, 40, 2, "update stuff"),
+            object(6, 50, 2, "Merge pull request #3 from x/y"),
+            object(7, 60, 1, &reverts),
+            object(8, 70, 1, "Revert \"rewrite billing\""),
         ]);
         assert_eq!(
             found
                 .iter()
                 .map(|(id, subject)| (id.as_str().get(..2).unwrap().to_owned(), subject.as_str()))
                 .collect::<Vec<_>>(),
-            [("04".to_owned(), "initial"), ("03".to_owned(), "later bad")]
+            [
+                ("04".to_owned(), "initial"),
+                ("03".to_owned(), "later bad"),
+                ("05".to_owned(), "update stuff"),
+                ("08".to_owned(), "Revert \"rewrite billing\""),
+            ]
         );
     }
 

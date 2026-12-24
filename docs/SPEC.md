@@ -700,16 +700,22 @@ In build order. ARZ-2 builds the first, `arz facts` with `--from-ref` and `--to-
 
 `arz check-commits --from-ref <base> [--to-ref <head>] [--message <text>]…` (ARZ-51) checks
 every commit of `base..head` (default `HEAD`) and every message given: each must have a
-Conventional Commits 1.0.0 header, `type(scope)!: description`, or the `Revert "…"` subject
-`git revert` writes. Merge commits are left out, since git writes their messages. Each one that
-fails is an error, `unconventional-commit`, naming the commit (twelve hex digits) and its subject,
-cleaned and quoted (exit 1). It needs no configuration, reads no board and runs no tool but
+Conventional Commits 1.0.0 header, `type(scope)!: description`, or the `Revert "…"` or
+`Reapply "…"` subject `git revert` writes, with text in the quotes and, for a commit, git's
+`This reverts commit <id>.` line. A merge commit (more than one parent, counted from the parent
+lines right after the tree line) passes with a Conventional header or the subject git or the
+hosting service writes: `Merge branch '`, `Merge branches '`, `Merge remote-tracking branch '`,
+`Merge tag '`, `Merge commit '` or `Merge pull request #`. Each one that fails is an error,
+`unconventional-commit`, naming the commit (twelve hex digits) and its subject, cleaned, cut to
+100 characters and quoted (exit 1); the first 20 are named and one more problem counts the rest.
+A rollback or diverged range is a warning, as for `arz facts`. It needs no configuration, reads no board and runs no tool but
 git, writes nothing, and takes a range or `--message` or both (neither is a usage error). It is
 the gate a pull request passes before it merges: `--from-ref` is the base, and `--message` the
 title a squash merge commits with. A commit already on the main line is never reworded, so
 `arz facts` and `arz version` only warn about it: each commit of the component whose message is
-not a Conventional Commit, merges left out, is an `unconventional-commit` warning that says it
-counts as a patch (§2.4), and the facts are still written.
+not proper by the same rule is an `unconventional-commit` warning (the first 20, then a count)
+that says the `semver` rule counts it as a patch (§2.4), and the facts are still written;
+`arz version` keeps these warnings when it finds nothing to release.
 
 In the first version a coding agent can already write a `stakeholders` note from the facts and
 pass it through `arz check`; `arz prompt` (§6.3) gives every writer the same instructions.

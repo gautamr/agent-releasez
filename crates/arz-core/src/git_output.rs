@@ -102,9 +102,12 @@ fn commit_object(id: ObjectId, body: &[u8]) -> Result<CommitObject, Unreadable> 
             std::str::from_utf8(fields.next()?).ok()?.parse().ok()
         })
         .ok_or_else(|| Unreadable(format!("commit {id} has no readable committer time")))?;
+    // Only the parent lines right after the tree line are parents, as git reads them; a later
+    // header that looks like one is not.
     let parents = headers
         .split(|&byte| byte == b'\n')
-        .filter(|line| line.starts_with(b"parent "))
+        .skip(1)
+        .take_while(|line| line.starts_with(b"parent "))
         .count();
     Ok(CommitObject {
         id,
@@ -332,6 +335,9 @@ mod tests {
         let objects = commit_objects(output.as_bytes()).unwrap();
         assert_eq!(objects[0].parents, 2);
         assert_eq!(objects[1].parents, 0);
+        let late = format!("tree {B}\nparent {A}\ncommitter a <a> 5 +0000\nparent {B}\n\nupdate");
+        let output = format!("{A} commit {}\n{late}\n", late.len());
+        assert_eq!(commit_objects(output.as_bytes()).unwrap()[0].parents, 1);
     }
 
     #[test]

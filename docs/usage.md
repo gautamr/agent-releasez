@@ -459,7 +459,7 @@ annotations and hand its outputs to the next step.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | done; warnings may have been printed |
-| 1 | `arz check` rejected a note, or `arz version` found nothing to release |
+| 1 | `arz check` rejected a note, `arz check-commits` found a commit or message that is not a Conventional Commit, or `arz version` found nothing to release |
 | 2 | a usage problem: an unknown flag or ref, an invalid configuration or facts file |
 | 3 | a problem with the surroundings: shallow history, missing tags, git or git-cliff missing, failing or at another version, not inside a git repository, a grafts file, a file that cannot be read or written |
 | 4 | an action a rule forbids: `arz tag` without a confirmation, or a tag that exists |
@@ -528,7 +528,10 @@ before it merges, with a job on every pull request:
 
 ```yaml
 name: commits
-on: pull_request
+on:
+  pull_request:
+    # edited too, so a title changed after a green run is checked again before a squash merge.
+    types: [opened, edited, synchronize, reopened]
 permissions:
   contents: read
 jobs:
@@ -544,12 +547,17 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           TITLE: ${{ github.event.pull_request.title }}
-        run: arz check-commits --from-ref "$BASE" --to-ref HEAD --message "$TITLE" --format github
+        run: arz check-commits --from-ref "$BASE" --to-ref HEAD --message="$TITLE" --format github
 ```
 
-Make the job a required check on the main branch. `--message` checks the title too, which a
-squash merge uses as the commit message; the title, like the tag above, reaches the shell only
-through an environment variable. Merge commits and git's own `Revert "…"` subjects pass. Locally,
+Make the job a required check on the main branch, and protect `.github/workflows/` (CODEOWNERS
+review, or a workflow your ruleset requires): a pull request runs its own copy of the workflow
+and could change the step. `--message` checks the title too, which a squash merge uses as the
+commit message; the title, like the tag above, reaches the shell only through an environment
+variable, and `--message=` keeps a title that starts with `-` from reading as a flag. A merge
+passes only with the subject git or the hosting service writes (`Merge branch '…'`,
+`Merge pull request #…`), and a revert only with git's `Revert "…"` or `Reapply "…"` subject and
+its `This reverts commit …` line. At most 20 commits are named, then the rest are counted. Locally,
 `arz check-commits --from-ref origin/main` checks a branch before you push it. For commits that
 are already history, `arz facts` and `arz version` only warn (`unconventional-commit`): such a
 commit counts as a patch.
@@ -582,4 +590,5 @@ Every problem has a stable code and says what to do. The common ones:
 | `deploy-unconfirmed` | `arz tag` was given no `--confirmed-by` (exit 4) | run it from the step that knows the deploy succeeded, with the run's URL |
 
 Warnings (`diverged-range`, `rollback-range`, `task-not-on-board`, `decision-not-on-board`,
-`board-file-unreadable`, `first-release`, `deploy-tag-ignored`) do not change the exit code.
+`board-file-unreadable`, `first-release`, `deploy-tag-ignored`, and `unconventional-commit` from
+`arz facts` and `arz version`) do not change the exit code.

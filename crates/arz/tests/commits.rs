@@ -62,7 +62,7 @@ mod tests {
 
     /// base: v1.0.0; then a proper commit, an improper one with an escape sequence, a side
     /// branch merged with git's message, and git's revert of the proper commit.
-    fn repo() -> (TestDir, PathBuf, String) {
+    fn repo() -> (TestDir, PathBuf, String, String) {
         let dir = TestDir::new();
         let repo = dir.0.join("repo");
         std::fs::create_dir_all(&repo).unwrap();
@@ -76,8 +76,16 @@ mod tests {
         commit(&repo, "d.txt", "docs: side note");
         git(&repo, &["switch", "-q", "main"]);
         git(&repo, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
+        git(&repo, &["switch", "-q", "-c", "other", "v1.0.0"]);
+        commit(&repo, "e.txt", "docs: other note");
+        git(&repo, &["switch", "-q", "main"]);
+        git(
+            &repo,
+            &["merge", "-q", "--no-ff", "-m", "update the merge", "other"],
+        );
+        let merge = git(&repo, &["rev-parse", "HEAD"]);
         git(&repo, &["revert", "--no-edit", &good]);
-        (dir, repo, bad)
+        (dir, repo, bad, merge)
     }
 
     fn arz(repo: &Path, args: &[&str]) -> std::process::Output {
@@ -95,7 +103,7 @@ mod tests {
     // configuration and writes nothing.
     #[test]
     fn check_commits_rejects_each_unconventional_commit() {
-        let (_dir, repo, bad) = repo();
+        let (_dir, repo, bad, merge) = repo();
         std::fs::remove_file(repo.join(".arz.toml")).unwrap();
         let before = git(&repo, &["status", "--porcelain", "--untracked-files=all"]);
         let output = arz(&repo, &["check-commits", "--from-ref", "v1.0.0"]);
@@ -103,11 +111,13 @@ mod tests {
         let text = stderr(&output);
         assert_eq!(
             text.matches("error[unconventional-commit]").count(),
-            1,
+            2,
             "{text}"
         );
         assert!(text.contains(bad.get(..12).unwrap()), "{text}");
         assert!(text.contains("update stuff"), "{text}");
+        // A merge passes only with the message git writes (the ARZ-51 security review).
+        assert!(text.contains(merge.get(..12).unwrap()), "{text}");
         assert!(!text.contains('\u{1b}'), "{text}");
         assert!(text.contains("reword it before it merges"), "{text}");
         assert_eq!(String::from_utf8_lossy(&output.stdout), "");
@@ -130,7 +140,7 @@ mod tests {
     // with neither a range nor a message it is a usage error.
     #[test]
     fn a_message_is_checked_on_its_own() {
-        let (_dir, repo, _) = repo();
+        let (_dir, repo, _, _) = repo();
         let output = arz(
             &repo,
             &["check-commits", "--message", "feat(api): add items"],
@@ -157,7 +167,7 @@ mod tests {
     // written (exit 0), since a commit on the main line is never reworded.
     #[test]
     fn facts_warn_about_an_unconventional_commit_and_are_still_written() {
-        let (_dir, repo, bad) = repo();
+        let (_dir, repo, bad, _) = repo();
         let output = arz(
             &repo,
             &["facts", "--from-ref", "v1.0.0", "--to-ref", "HEAD"],
@@ -166,10 +176,85 @@ mod tests {
         let text = stderr(&output);
         assert_eq!(
             text.matches("warning[unconventional-commit]").count(),
-            1,
+            2,
             "{text}"
         );
         assert!(text.contains(bad.get(..12).unwrap()), "{text}");
         assert!(text.contains("counts it as a patch"), "{text}");
+
+        // arz version warns too.
+        std::fs::write(
+            repo.join(".arz.toml"),
+            "version = 1\n[components.app]\ntags = \"v*\"\n",
+        )
+        .unwrap();
+        let output = arz(&repo, &["version", "--component", "app"]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(
+            stderr(&output)
+                .matches("warning[unconventional-commit]")
+                .count(),
+            2
+        );
+    }
+
+    // The ARZ-51 reviews: a subject or message cannot forge a workflow command, a rollback range
+    // is said, and a long history names 20 commits and counts the rest.
+    #[test]
+    fn hostile_text_stays_on_its_line_and_long_histories_are_counted() {
+        let (_dir, repo, _, _) = repo();
+        commit(&repo, "f.txt", "x\u{202e}y\u{2028}::error::forged");
+        let output = arz(
+            &repo,
+            &[
+                "check-commits",
+                "--from-ref",
+                "HEAD~1",
+                "--message=x\n::error::forged%0A",
+                "--format",
+                "github",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert_eq!(
+            stdout.lines().filter(|line| line.starts_with("::")).count(),
+            2,
+            "{stdout}"
+        );
+        // Workflow commands start a line; the forged one stays inside a quoted subject.
+        assert!(
+            stdout
+                .lines()
+                .all(|line| !line.starts_with("::error::forged")),
+            "{stdout}"
+        );
+        assert_eq!(stdout.lines().count(), 3, "{stdout}");
+        assert!(!stdout.contains(['\u{202e}', '\u{2028}']), "{stdout}");
+
+        let output = arz(
+            &repo,
+            &["check-commits", "--from-ref", "HEAD", "--to-ref", "HEAD~1"],
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("warning[rollback-range]"),
+            "{}",
+            stderr(&output)
+        );
+
+        let base = git(&repo, &["rev-parse", "HEAD"]);
+        for n in 0..25 {
+            commit(&repo, "g.txt", &format!("wip {n}"));
+        }
+        let output = arz(&repo, &["check-commits", "--from-ref", &base]);
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        let text = stderr(&output);
+        assert_eq!(
+            text.matches("error[unconventional-commit]").count(),
+            21,
+            "{text}"
+        );
+        assert!(text.contains("5 more commit(s)"), "{text}");
     }
 }
