@@ -1,11 +1,11 @@
 ---
 id: ARZ-44
 title: Add the commit body to commit items in the facts
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23T20:50:00Z'
-updated_date: '2026-12-23T21:30:00Z'
+updated_date: '2026-12-24T02:15:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -41,6 +41,8 @@ Evidence (2026-12-23):
 - mise run lint exit 0; mise run rust:ci exit 0 (no new dependency).
 - Reviews: architect (no blocker; two SHOULDs) and security (no blocker; trailer e-mails) both fixed: identity trailers and cherry-pick lines are removed wherever they stand, and a last paragraph is dropped only when it is real trailers, so indented code and prose such as "Why: ..." stay. Decision (2) is refined accordingly in SPEC 4.2.
 - Not done here: a size cap on bodies (cost bounds are ARZ-42); @-mentions in quoted text are ARZ-47; URLs in a quoted body are escaped by ARZ-36, which merges first.
+
+Landed on main as 79922b3 (PR #12, merged 2026-12-24) after all six required checks passed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
