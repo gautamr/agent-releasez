@@ -36,11 +36,15 @@ pub(crate) fn run(args: &CheckCommitsArgs, env: &EnvSnapshot) -> Result<Done, Pr
     let in_range = match &args.from_ref {
         Some(from) => {
             let git = Git::discover(env)?;
-            let range =
-                arz_io::range::resolve(&git, from, args.to_ref.as_deref().unwrap_or("HEAD"))?;
-            arz_core::conventional::improper(&git.commit_objects(&range.commits)?)
-                .iter()
-                .map(|(id, subject)| unconventional(id, subject, Severity::Error))
+            let to = args.to_ref.as_deref().unwrap_or("HEAD");
+            let range = arz_io::range::resolve(&git, from, to)?;
+            // A rollback or diverged range is said, so an empty check is never silent.
+            crate::facts::range_warnings(&range, from, to)
+                .into_iter()
+                .chain(unconventional_all(
+                    &arz_core::conventional::improper(&git.commit_objects(&range.commits)?),
+                    Severity::Error,
+                ))
                 .collect()
         }
         None => Vec::new(),
@@ -68,9 +72,37 @@ pub(crate) fn run(args: &CheckCommitsArgs, env: &EnvSnapshot) -> Result<Done, Pr
     })
 }
 
+/// The most commits named one by one; the rest are counted in one more problem, so a long
+/// history does not flood the output or the annotations a runner shows.
+const MAX_NAMED: usize = 20;
+
+/// The problems for `improper` commits: the first [`MAX_NAMED`] by name, then one with the count
+/// of the rest.
+pub(crate) fn unconventional_all(
+    improper: &[(ObjectId, String)],
+    severity: Severity,
+) -> Vec<Problem> {
+    let rest = improper.len().saturating_sub(MAX_NAMED);
+    let more = (rest > 0).then(|| {
+        let message = format!(
+            "{rest} more commit(s) of the range are not Conventional Commits either; only the first {MAX_NAMED} are named"
+        );
+        match severity {
+            Severity::Error => Problem::error(Code::UnconventionalCommit, message),
+            Severity::Warning => Problem::warning(Code::UnconventionalCommit, message),
+        }
+    });
+    improper
+        .iter()
+        .take(MAX_NAMED)
+        .map(|(id, subject)| unconventional(id, subject, severity))
+        .chain(more)
+        .collect()
+}
+
 /// The problem for commit `id` with `subject`, which is not a Conventional Commit: an error where
 /// it can still be reworded (a pull request), a warning once it is history arz reads (ARZ-51).
-pub(crate) fn unconventional(id: &ObjectId, subject: &str, severity: Severity) -> Problem {
+fn unconventional(id: &ObjectId, subject: &str, severity: Severity) -> Problem {
     let what = format!(
         "commit {} {:?} is not a Conventional Commit",
         id.short12(),
@@ -86,7 +118,7 @@ pub(crate) fn unconventional(id: &ObjectId, subject: &str, severity: Severity) -
         Severity::Warning => Problem::warning(
             Code::UnconventionalCommit,
             format!(
-                "{what}, so arz counts it as a patch and cannot tell a feature or a breaking change; check pull requests with arz check-commits to keep new ones out"
+                "{what}, so arz cannot tell from it a feature, a fix or a breaking change (the semver rule counts it as a patch); check pull requests with arz check-commits to keep new ones out"
             ),
         ),
     }

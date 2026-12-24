@@ -301,13 +301,14 @@ impl Setup {
                 consumers: path_kinds.consumers,
             },
         };
-        let warnings = warnings(&range, &from.recorded, &to.recorded)
+        let warnings = range_warnings(&range, &from.recorded, &to.recorded)
             .into_iter()
             .chain(board.into_iter().flat_map(|board| board.warnings))
             .chain(from_board.warnings)
-            .chain(gathered.improper.iter().map(|(id, subject)| {
-                crate::commits::unconventional(id, subject, Severity::Warning)
-            }))
+            .chain(crate::commits::unconventional_all(
+                &gathered.improper,
+                Severity::Warning,
+            ))
             .collect();
         Ok(Collected {
             facts,
@@ -889,7 +890,7 @@ pub(crate) fn load_config(
     }
 }
 
-fn warnings(range: &Range, from_ref: &str, to_ref: &str) -> Vec<Problem> {
+pub(crate) fn range_warnings(range: &Range, from_ref: &str, to_ref: &str) -> Vec<Problem> {
     let (from, to) = (
         arz_core::untrusted_text(from_ref.as_bytes()),
         arz_core::untrusted_text(to_ref.as_bytes()),

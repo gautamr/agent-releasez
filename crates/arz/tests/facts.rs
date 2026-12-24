@@ -19,7 +19,7 @@ mod tests {
 
     const SINGLE_FACTS: &str = "release-notes/default/c155d56a77b0..3af1708333ef/facts.json";
     /// The warning about the single fixture's unconventional commit (ARZ-51).
-    const SINGLE_WARNING: &str = "commit 185a7e1ff473 \"random unconventional message\" is not a Conventional Commit, so arz counts it as a patch and cannot tell a feature or a breaking change; check pull requests with arz check-commits to keep new ones out";
+    const SINGLE_WARNING: &str = "commit 185a7e1ff473 \"random unconventional message\" is not a Conventional Commit, so arz cannot tell from it a feature, a fix or a breaking change (the semver rule counts it as a patch); check pull requests with arz check-commits to keep new ones out";
     const BOARD_FACTS: &str = "release-notes/default/57e6dcab4169..62e83bf1974a/facts.json";
     const HUB_FACTS: &str = "release-notes/default/636ede67d113..860b786e3b3b/facts.json";
 

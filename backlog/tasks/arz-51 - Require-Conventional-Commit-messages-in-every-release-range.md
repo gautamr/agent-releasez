@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-24T05:30:00Z'
-updated_date: '2026-12-24T06:34:00Z'
+updated_date: '2026-12-24T06:45:00Z'
 labels:
   - area:facts
 dependencies: []
@@ -22,8 +22,8 @@ Owner decision 2026-12-24: commits are a source of truth, so arz must check that
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A range with a commit whose message is not Conventional Commits gets the new problem code naming the commit (command test)
-- [ ] #2 CI can check a pull request's commits before merge with one arz command (command test, usage.md example)
+- [x] #1 A range with a commit whose message is not Conventional Commits gets the new problem code naming the commit (command test)
+- [x] #2 CI can check a pull request's commits before merge with one arz command (command test, usage.md example)
 - [ ] #3 SPEC 4.2 and usage.md state the rule and how to lower it (doc check)
 <!-- AC:END -->
 
@@ -37,4 +37,11 @@ Evidence (2026-12-24), tests first:
 - AC #2: a_message_is_checked_on_its_own (--message for a pull request title; neither flag is exit 2); usage.md has the pull-request job, with the title passed through an environment variable.
 - AC #3: SPEC 5 (command row and paragraph), 7.1 (exit table and code list); usage.md section and problem table.
 - mise run test exit 0 (322 tests); mise run lint exit 0; mise run rust:ci exit 0.
+
+Review fixes (2026-12-24):
+- Security SHOULD: a merge passed whatever its message. Now a merge passes only with a Conventional header or the subject git or the hosting service writes (Merge branch '..., Merge pull request #...); command test with git merge -m "update the merge".
+- Security NOTEs: a revert needs text inside the quotes and, for a commit, git's "This reverts commit <id>." line; Reapply "..." is accepted; parents are counted only from the lines right after tree (parser test with a late parent header); hostile subject and --message in github format stay on their lines (command test); at most 20 commits named, then a count (command test with 25).
+- Architect SHOULDs: the pull-request job triggers on edited too; usage's exit-code table lists check-commits; arz version warns (command test) and keeps its warnings on no-release; the warning wording no longer claims a patch under the contract rule. NOTEs: --message="$TITLE"; a rollback or diverged range is a warning in check-commits (command test); the warnings list in usage includes unconventional-commit; workflow files need CODEOWNERS or a required workflow (usage).
+- Open: AC #3 asks for "how to lower it"; with decision (2) there is nothing to lower (history only warns). Waiting for the owner to accept decision (2) and amend AC #3 before Done.
+- mise run test exit 0 (323 tests); mise run lint exit 0; mise run rust:ci exit 0.
 <!-- SECTION:NOTES:END -->
