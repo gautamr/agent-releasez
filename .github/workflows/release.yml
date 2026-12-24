@@ -19,7 +19,8 @@ name: release
 # Where the gates really are: the checks in `validate` run from the release.yml of the tagged
 # commit itself, so they catch mistakes. What stops a wrong release is outside this file and owned
 # by the repository owner (CONTRIBUTING.md, Releases): the tag ruleset on `v*` (who may create the
-# tag; no updates or deletions) and the `release` environment (a required reviewer).
+# tag; no updates or deletions), the `release` environment (a required reviewer, and only `v*`
+# tags may deploy to it), and immutable releases (a published release cannot be changed).
 #
 # Runner images are named, not `-latest`, so a release does not change its build machine when
 # GitHub moves a label:
@@ -283,6 +284,12 @@ jobs:
             exit 1
           fi
           for file in "${expected[@]}"; do
+            # The .sha256 must name exactly this archive, so SHA256SUMS cannot carry another name.
+            read -r sum name < "$file.sha256"
+            if [ "$name" != "$file" ] || [ "${#sum}" -ne 64 ]; then
+              echo "::error::$file.sha256 does not name $file"
+              exit 1
+            fi
             sha256sum --check "$file.sha256"
           done
           cat "${expected[@]/%/.sha256}" | LC_ALL=C sort -k 2 > SHA256SUMS

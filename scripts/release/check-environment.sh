@@ -12,12 +12,14 @@ set -eu
 repo=${1:?usage: check-environment.sh <owner/repo> <environment>}
 environment=${2:?missing environment name}
 
-if ! reviewers=$(gh api "repos/$repo/environments/$environment" \
-  --jq '[.protection_rules[]? | (.reviewers // []) | length] | add // 0' 2>&1); then
+if ! answer=$(gh api "repos/$repo/environments/$environment" \
+  --jq '([.protection_rules[]? | (.reviewers // []) | length] | add // 0 | tostring) + " " + (.deployment_branch_policy.custom_branch_policies // false | tostring)' 2>&1); then
   echo "check-environment: cannot read the environment '$environment' of $repo: $reviewers" >&2
   echo "check-environment: create it with a required reviewer before releasing (CONTRIBUTING.md, Releases)" >&2
   exit 1
 fi
+reviewers=${answer%% *}
+custom=${answer#* }
 case "$reviewers" in
   '' | *[!0-9]*)
     echo "check-environment: unexpected answer from the GitHub API" >&2
@@ -28,4 +30,10 @@ if [ "$reviewers" -lt 1 ]; then
   echo "check-environment: the environment '$environment' has no required reviewers; add one" >&2
   exit 1
 fi
-echo "check-environment: '$environment' has $reviewers required reviewer(s)"
+# Only refs the owner chose (the v* tags) may deploy to it, so a workflow on another branch cannot
+# even ask for the approval (the ARZ-10 security review).
+if [ "$custom" != true ]; then
+  echo "check-environment: the environment '$environment' lets every branch deploy; limit it to the v* tags (Deployment branches and tags)" >&2
+  exit 1
+fi
+echo "check-environment: '$environment' has $reviewers required reviewer(s) and is limited to chosen tags"

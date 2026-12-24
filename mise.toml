@@ -116,6 +116,7 @@ run = """
 actionlint
 actionlint docs/examples/*.yml
 zizmor --pedantic --offline .github/workflows docs/examples/*.yml
+shellcheck -x scripts/*/*.sh
 """
 
 [tasks."alz:build"]

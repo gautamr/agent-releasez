@@ -59,4 +59,4 @@ for entry in "$artifacts"/* "$artifacts"/.[!.]* "$artifacts"/..?*; do
   done
   [ "$known" = true ] || fail "unexpected artifact: ${entry##*/}"
 done
-echo "collect-release-files: the archives of $(printf '%s\n' $targets | wc -l | tr -d ' ') targets in $dist"
+echo "collect-release-files: the archives of every target in $dist"
