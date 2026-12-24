@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-24T17:55:00Z'
+updated_date: '2026-12-24T17:59:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -47,6 +47,8 @@ ARZ-1 review follow-up: 'no C cross-compiler' holds for git-cliff only; the HTTP
 Owner 2026-12-24: end-to-end delivery is wanted now so arz can be used in other projects, which replaces decision-2's wait for real sprints (the plan in the session, item E). Scope by the plan: release.yml adapted from agent-layerz (no crates.io, no .deb/.rpm), targets Linux x86_64 and arm64 static musl and macOS arm64 (AC #4), SHA-256 sums, build provenance attestations, publishing gated by the release environment. AC #5: the rust job of ci.yml already runs the command tests on ubuntu-latest and macos-latest against fixtures/expected byte for byte. The 0.1.0 version bump and CHANGELOG entry (AC #3) come in the release pull request after ARZ-14 and the README; AC #2 is checked after the owner publishes v0.1.0.
 
 Built (2026-12-24): .github/workflows/release.yml (validate, build per target, release gated by the release environment), scripts/release/ (crate-version, check-tag, check-environment, release-targets, release-files, package, collect-release-files, changelog-section, release-notes) with scripts/release/test.sh, mise tasks dist:build and release:test, [profile.dist] in Cargo.toml, CHANGELOG heading [Unreleased], CONTRIBUTING.md Releases. Local: release:test passes; workflows:lint (actionlint, zizmor --pedantic) no findings; TARGET=aarch64-apple-darwin mise run dist:build builds a 2.2 MB arz that prints arz 0.0.0; mise run test, lint, rust:ci exit 0. The pull request's release run proves the three builds and the static check on GitHub.
+
+Security review (no blocker) acted on: check-environment.sh also requires the release environment to limit deployments to chosen refs (custom branch and tag policies); each .sha256 must name exactly its archive before SHA256SUMS is written; the release notes name the Action only when the tagged commit has action.yml, and the verify command adds --deny-self-hosted-runners; CONTRIBUTING lists the three gates (tag ruleset with v* tags made only in the web interface, the release environment, immutable releases). The two SHOULDs that need the owner became tasks: ARZ-54 (owner:human, set up the gates before the first tag) and ARZ-55 (agent deny rules and a pre-push hook for v* tags, needs:owner-approval). shellcheck now runs on scripts/*/*.sh in mise run workflows:lint (exit 0).
 <!-- SECTION:NOTES:END -->
 
 ## Comments

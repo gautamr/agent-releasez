@@ -103,9 +103,14 @@ How a release happens, in `.github/workflows/release.yml`:
 4. On approval it writes `SHA256SUMS`, attests each archive's build provenance, verifies the
    attestations, and publishes the GitHub release with the `CHANGELOG.md` section as its notes.
 
-The gates that stop a wrong release live in the repository settings, not in the workflow: a tag
-ruleset on `v*` (only the maintainer creates such tags; no updates or deletions) and the
-`release` environment with the maintainer as required reviewer. Test the release scripts with
+The gates that stop a wrong release live in the repository settings, not in the workflow, because
+the checks in the workflow come from the tagged commit itself:
+
+- a tag ruleset on `v*`: only the maintainer creates such tags, in the GitHub web interface, never
+  with `git push`; no updates or deletions;
+- the `release` environment: the maintainer as required reviewer, and deployments limited to
+  `v*` tags (the release run checks both before it builds);
+- immutable releases: a published release, its archives and `SHA256SUMS` cannot be changed. Test the release scripts with
 `mise run release:test`, and build one target as the workflow does with
 `TARGET=<triple> mise run dist:build`.
 

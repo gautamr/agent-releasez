@@ -17,6 +17,7 @@ esac
 # check-tag: the crate's own version passes; a wrong version, build metadata, a leading zero, no
 # v, a line break and shell text fail, and none of them is run.
 [ "$("$here/check-tag.sh" "v$version")" = "$version" ] || fail "v$version was refused"
+# shellcheck disable=SC2016 # the single-quoted tag must stay unexpanded: it tests that nothing runs it
 for bad in "v9.9.9" "v$version+build.1" "v01.0.0" "$version" "v$version
 v$version" 'v$(touch '"$work"'/ran).0.0' "v$version; touch $work/ran"; do
   if "$here/check-tag.sh" "$bad" > /dev/null 2>&1; then fail "a bad tag passed"; fi
@@ -55,7 +56,7 @@ make_artifacts() {
 }
 make_artifacts
 "$here/collect-release-files.sh" 1.2.3 "$work/artifacts" "$work/dist" > /dev/null || fail "collect refused good artifacts"
-[ "$(ls "$work/dist" | wc -l | tr -d ' ')" = 6 ] || fail "collect did not take 6 files"
+[ "$(find "$work/dist" -type f | wc -l | tr -d ' ')" = 6 ] || fail "collect did not take 6 files"
 make_artifacts
 touch "$work/artifacts/arz-aarch64-apple-darwin/extra"
 if "$here/collect-release-files.sh" 1.2.3 "$work/artifacts" "$work/dist" > /dev/null 2>&1; then fail "collect took an extra file"; fi
