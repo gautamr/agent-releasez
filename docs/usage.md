@@ -23,17 +23,26 @@ You need:
   arz checks it and stops with `tool-version` otherwise, so two machines never classify commits
   differently;
 - [oasdiff](https://github.com/oasdiff/oasdiff) at exactly **1.38.0** on the `PATH`, only when one
-  of a component's `openapi` files is at the to-end of the range;
-- until 0.1.0 publishes binaries, Rust 1.100 or newer to build arz.
+  of a component's `openapi` files is at the to-end of the range.
+
+With [mise](https://mise.jdx.dev), one line pins all three for the project:
 
 ```sh
-cargo install --git https://github.com/gautamr/agent-releasez --locked arz
+mise use github:gautamr/agent-releasez@0.1.0 git-cliff@2.14.2 github:oasdiff/oasdiff@1.38.0
 arz --version
 ```
 
-From a clone of this repository, `cargo install --path crates/arz --locked` does the same. With
-[mise](https://mise.jdx.dev) you can provide git-cliff per command instead of installing it:
-`mise x git-cliff@2.14.2 -- arz facts …`.
+Release archives for Linux x86_64 and arm64 and macOS arm64 are on the
+[releases page](https://github.com/gautamr/agent-releasez/releases), each with a SHA-256 sum and a
+build provenance attestation (`gh attestation verify`; the README shows the command). In GitHub
+Actions, the [arz Action](github-action.md) installs and verifies them for you. To build from
+source, with Rust 1.100 or newer:
+
+```sh
+cargo install --git https://github.com/gautamr/agent-releasez --tag v0.1.0 --locked arz
+```
+
+From a clone of this repository, `cargo install --path crates/arz --locked` does the same.
 
 ## How arz works
 
@@ -249,7 +258,9 @@ The commits of a `--deploy` range are `deployed`, so a note may say they are liv
 the one before ended. Only tags `arz tag` would write count (annotated, a timestamp that exists, the
 confirmation in the message); any other tag under the prefix is left out with the warning
 `deploy-tag-ignored`. arz cannot tell who pushed a tag, so protect `refs/tags/deploy/**` with a
-tag ruleset that blocks updates and deletions and lets only your deploy workflow create tags.
+tag ruleset that blocks updates and deletions and lets only the actors you choose create tags. A
+ruleset decides by actor, not by workflow: every workflow that may write contents acts as the same
+`github-actions` identity, so give that permission to the deploy tag job alone.
 
 ## Tasks and decisions from a board
 
