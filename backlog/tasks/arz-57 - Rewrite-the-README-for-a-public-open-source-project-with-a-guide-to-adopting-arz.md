@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-25T12:10:00Z'
-updated_date: '2026-12-25T12:13:00Z'
+updated_date: '2026-12-25T13:46:00Z'
 labels:
   - area:docs
 dependencies:
@@ -35,3 +35,9 @@ The owner asked (2026-12-24) for a README that reflects everything built so far,
 <!-- SECTION:NOTES:BEGIN -->
 Written (2026-12-25): README.md rewritten (badges, what and why, how it works with git, git-cliff, oasdiff and the optional model, install by mise, the Action, a verified download or cargo, quick start, ranges, the commit and OpenAPI gate, versions, deploys, model, configuration, a sample note, the Action's inputs and outputs, adopting, a documentation table, contributing, security, licence); docs/adopting.md (eight steps from install to deploy tags and the optional model); docs/usage.md install section now names mise, the releases and the Action, and its deploy ruleset sentence no longer claims a ruleset can single out one workflow (the ARZ-14 security review). Link check: a script that resolves every relative link and #heading (GitHub slugs) of README.md, docs/adopting.md, docs/usage.md and docs/github-action.md: 68 links, none broken; it reports a missing file and a missing heading on a test file. mise run test 0, mise run lint 0. Install commands name 0.1.0, which the release PR publishes next.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+README.md rewritten for a public project (what, why, how it works, four installs, ranges, the commit and OpenAPI gate, versions, deploys, the optional model, configuration, a sample note, the Action, docs, contributing, security, licence) and docs/adopting.md, an eight-step guide from install to deploy tags. 68 relative links checked; mise run test and lint pass. The install lines name 0.1.0, published by the release PR that follows.
+<!-- SECTION:FINAL_SUMMARY:END -->
