@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-25T12:07:00Z'
+updated_date: '2026-12-25T12:16:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -30,7 +30,7 @@ Mode 1 pins a released arz through mise (github:<owner>/agent-releasez@<version>
 <!-- AC:BEGIN -->
 - [ ] #1 A release workflow builds macOS and Linux binaries with checksums and publishes a GitHub release from a tag, in CI only
 - [ ] #2 mise exec github:<owner>/agent-releasez@0.1.0 -- arz --version prints 0.1.0 on a clean machine
-- [ ] #3 CHANGELOG.md has the 0.1.0 entry
+- [x] #3 CHANGELOG.md has the 0.1.0 entry
 - [ ] #4 Release binaries cover Linux x86_64 and arm64 (statically linked) and macOS arm64, each with a SHA-256 checksum and a build provenance attestation
 - [x] #5 CI runs the command tests on ubuntu and macos runners and compares the facts and notes made from the fixtures with the snapshots committed from a local run; any byte difference fails
 <!-- AC:END -->
@@ -51,6 +51,8 @@ Built (2026-12-24): .github/workflows/release.yml (validate, build per target, r
 Security review (no blocker) acted on: check-environment.sh also requires the release environment to limit deployments to chosen refs (custom branch and tag policies); each .sha256 must name exactly its archive before SHA256SUMS is written; the release notes name the Action only when the tagged commit has action.yml, and the verify command adds --deny-self-hosted-runners; CONTRIBUTING lists the three gates (tag ruleset with v* tags made only in the web interface, the release environment, immutable releases). The two SHOULDs that need the owner became tasks: ARZ-54 (owner:human, set up the gates before the first tag) and ARZ-55 (agent deny rules and a pre-push hook for v* tags, needs:owner-approval). shellcheck now runs on scripts/*/*.sh in mise run workflows:lint (exit 0).
 
 Merged through PR #23 (90d6286, b23f7cd). AC #5: the rust job of ci.yml runs every command test on ubuntu-latest and macos-latest and compares the fixture facts and notes byte for byte with fixtures/expected (green on PR #23's last run). The PR run of release.yml also passed: validate, and the three builds (x86_64 and aarch64 linux musl static, aarch64 apple darwin), each printing 'arz 0.0.0'. ACs #1 and #4 (publish, checksums and attestations on the release) are proven only by the first tag; #2 after the owner publishes 0.1.0; #3 in the 0.1.0 release PR. Stays In Progress until then.
+
+Release pull request for 0.1.0 (chore/release-0.1.0): crates at 0.1.0, ARZ_PIN=0.1.0, CHANGELOG.md has '## [0.1.0] - 2026-12-25' with every task since ARZ-1 grouped under Added (the Unreleased list had missed ARZ-5 onwards). scripts/release/test.sh now tests changelog-section and release-notes on a changelog of its own (ARZ_CHANGELOG) and requires the real CHANGELOG to have a section for the crate's version once it is not 0.0.0; before, it required a non-empty Unreleased section, which every release empties. Checks: release:test, action:test, lint, test, workflows:lint all pass; release-notes.sh 0.1.0 prints the section and the install lines.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
