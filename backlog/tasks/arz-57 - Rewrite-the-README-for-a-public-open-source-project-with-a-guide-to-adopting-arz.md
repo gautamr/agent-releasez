@@ -3,11 +3,11 @@ id: ARZ-57
 title: >-
   Rewrite the README for a public open-source project, with a guide to adopting
   arz
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-25T12:10:00Z'
-updated_date: '2026-12-25T13:46:00Z'
+updated_date: '2026-12-25T15:38:00Z'
 labels:
   - area:docs
 dependencies:
@@ -34,6 +34,8 @@ The owner asked (2026-12-24) for a README that reflects everything built so far,
 
 <!-- SECTION:NOTES:BEGIN -->
 Written (2026-12-25): README.md rewritten (badges, what and why, how it works with git, git-cliff, oasdiff and the optional model, install by mise, the Action, a verified download or cargo, quick start, ranges, the commit and OpenAPI gate, versions, deploys, model, configuration, a sample note, the Action's inputs and outputs, adopting, a documentation table, contributing, security, licence); docs/adopting.md (eight steps from install to deploy tags and the optional model); docs/usage.md install section now names mise, the releases and the Action, and its deploy ruleset sentence no longer claims a ruleset can single out one workflow (the ARZ-14 security review). Link check: a script that resolves every relative link and #heading (GitHub slugs) of README.md, docs/adopting.md, docs/usage.md and docs/github-action.md: 68 links, none broken; it reports a missing file and a missing heading on a test file. mise run test 0, mise run lint 0. Install commands name 0.1.0, which the release PR publishes next.
+
+Landed through PR #25 (c03bb2a). Moved to Done on the owner's word (2026-12-25).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
