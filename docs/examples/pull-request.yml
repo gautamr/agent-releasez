@@ -1,0 +1,106 @@
+# An example pull request workflow for a repository that uses arz (ARZ-14). Copy it to
+# .github/workflows/ and replace the component with yours.
+#
+# Two jobs. `commits` rejects a commit or a title that is not a Conventional Commit, and a
+# breaking OpenAPI change that no commit marks breaking: make it a required check on the main
+# branch. `delta` writes the release delta of the pull request (facts, one note per audience),
+# checks that every line cites the facts, shows the notes in the job summary and uploads them.
+#
+# Pin the Action to the full commit of a release you have reviewed, with the version as a comment;
+# `version` is then optional, as the Action installs the release of its own commit, and checks
+# that it was built from that very commit. A pull request runs its own copy of this file and so
+# could weaken the gate for its own run: give .github/workflows/ a code owner and turn on "Require
+# review from Code Owners" for the main branch, or make this a workflow your ruleset requires.
+name: pull-request
+
+on:
+  pull_request:
+    # edited too, so a title changed after a green run is checked again before a squash merge.
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+# A new push to the pull request replaces the run of the one before.
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  commits:
+    name: conventional commits and contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The title goes in as one argument line, never through a shell; a squash merge commits
+      # with it, so it must be a Conventional Commit too.
+      - name: Every commit and the title are Conventional Commits
+        uses: gautamr/agent-releasez@0000000000000000000000000000000000000000 # the release you reviewed, e.g. v0.1.0
+        with:
+          command: check-commits
+          args: |
+            --from-ref
+            ${{ github.event.pull_request.base.sha }}
+            --to-ref
+            HEAD
+            --message=${{ github.event.pull_request.title }}
+
+  delta:
+    name: release delta
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gather the facts of the pull request
+        id: facts
+        uses: gautamr/agent-releasez@0000000000000000000000000000000000000000 # the release you reviewed, e.g. v0.1.0
+        with:
+          command: facts
+          args: |
+            --component
+            api
+            --from-ref
+            ${{ github.event.pull_request.base.sha }}
+            --to-ref
+            HEAD
+
+      - name: Write a note per audience
+        id: render
+        uses: gautamr/agent-releasez@0000000000000000000000000000000000000000 # the release you reviewed, e.g. v0.1.0
+        with:
+          command: render
+          args: |
+            --facts
+            ${{ fromJSON(steps.facts.outputs.written)[0] }}
+
+      # The directory the facts and notes are in, for the upload.
+      - name: Find the notes
+        env:
+          FACTS: ${{ fromJSON(steps.facts.outputs.written)[0] }}
+        run: echo "NOTES=$(dirname "$FACTS")" >> "$GITHUB_ENV"
+
+      - name: Every line of every note cites the facts
+        uses: gautamr/agent-releasez@0000000000000000000000000000000000000000 # the release you reviewed, e.g. v0.1.0
+        with:
+          command: check
+          args: |
+            --facts
+            ${{ fromJSON(steps.facts.outputs.written)[0] }}
+          notes: ${{ steps.render.outputs.written }}
+
+      - name: Keep the facts and notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-delta
+          path: ${{ env.NOTES }}

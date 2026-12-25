@@ -619,7 +619,8 @@ mod tests {
     }
 
     // AC #7 (with actionlint and zizmor in `mise run workflows:lint`): the example tags only
-    // after the deploy job succeeded, with contents: write on the tag job alone.
+    // after the deploy job succeeded, with contents: write on the tag job alone. Since ARZ-14 the
+    // job runs `arz tag` through the arz Action.
     #[test]
     fn the_example_workflow_tags_after_the_deploy_with_write_access_on_that_job_only() {
         let workflow =
@@ -632,7 +633,7 @@ mod tests {
         let tag_job = workflow.split("\n  tag:\n").nth(1).expect("a tag job");
         assert!(tag_job.contains("needs: deploy"), "{tag_job}");
         assert!(tag_job.contains("contents: write"), "{tag_job}");
-        assert!(tag_job.contains("arz tag"), "{tag_job}");
+        assert!(tag_job.contains("command: tag"), "{tag_job}");
         assert!(tag_job.contains("--confirmed-by"), "{tag_job}");
     }
 }
