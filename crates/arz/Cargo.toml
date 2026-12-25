@@ -1,6 +1,6 @@
 [package]
 name = "arz"
-version = "0.0.0"
+version = "0.1.0"
 description = "Release notes you can trust, from a git range, for a repository or a path inside a monorepo"
 readme = "../../README.md"
 keywords = ["release-notes", "changelog", "monorepo", "git", "cli"]

@@ -6,7 +6,7 @@
 # digests GitHub records for the release assets (gh api repos/<owner>/<repo>/releases/tags/<tag>).
 # The versions must equal mise.toml's and the pins compiled into arz (scripts/action/test.sh).
 # shellcheck shell=sh disable=SC2034
-ARZ_PIN=0.0.0
+ARZ_PIN=0.1.0
 GIT_CLIFF_VERSION=2.14.2
 GIT_CLIFF_SHA256_X86_64_UNKNOWN_LINUX_MUSL=fa21e2fc70046fcfd0e43e5e4613873ab799aff3d9dc8559c00d31b270e417d0
 GIT_CLIFF_SHA256_AARCH64_UNKNOWN_LINUX_MUSL=4be21b21ec9699af4d330b224aeba8a41d41d8f5b351ca2da8a9ea2bdc36380f

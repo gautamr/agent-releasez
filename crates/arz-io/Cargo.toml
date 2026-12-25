@@ -1,6 +1,6 @@
 [package]
 name = "arz-io"
-version = "0.0.0"
+version = "0.1.0"
 description = "Every effect of agent-releasez behind capability types: git, files, the board and the pinned tools it runs"
 categories = ["development-tools"]
 edition.workspace = true

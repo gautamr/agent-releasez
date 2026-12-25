@@ -67,14 +67,37 @@ make_artifacts
 rm "$work/artifacts/arz-x86_64-unknown-linux-musl/arz-1.2.3-x86_64-unknown-linux-musl.tar.gz"
 if "$here/collect-release-files.sh" 1.2.3 "$work/artifacts" "$work/dist" > /dev/null 2>&1; then fail "collect passed a missing archive"; fi
 
-# changelog-section and release-notes: the Unreleased section exists; a version without a section
-# gives no notes; a pre-release takes the Unreleased section and the install lines.
-[ -n "$("$here/changelog-section.sh" Unreleased)" ] || fail "CHANGELOG.md has no Unreleased section"
-[ -z "$("$here/release-notes.sh" 99.0.0)" ] || fail "a version without a section got notes"
+# changelog-section and release-notes, on a changelog of their own so that they do not depend on
+# what CHANGELOG.md holds today: a version takes its section; a version without one gives no
+# notes; a pre-release takes the Unreleased section and the install lines.
+cat > "$work/CHANGELOG.md" <<'EOF'
+# Changelog
+
+## [Unreleased]
+
+- Something not released yet.
+
+## [99.0.0] - 2026-01-01
+
+- Something released.
+EOF
+export ARZ_CHANGELOG="$work/CHANGELOG.md"
+[ "$("$here/changelog-section.sh" 99.0.0)" = "- Something released." ] || fail "the section of 99.0.0 is wrong"
+[ -z "$("$here/release-notes.sh" 98.0.0)" ] || fail "a version without a section got notes"
 notes=$("$here/release-notes.sh" 99.0.0-rc.1)
 case "$notes" in
   *"mise use github:gautamr/agent-releasez@99.0.0-rc.1"*"gh attestation verify"*) ;;
   *) fail "the notes of a pre-release lack the install or verify lines" ;;
 esac
+case "$notes" in *"Something not released yet."*) ;; *) fail "the notes of a pre-release lack the Unreleased section" ;; esac
+unset ARZ_CHANGELOG
+
+# The real CHANGELOG.md: an Unreleased heading, and a section for the crate's version once it is
+# released (the release pull request adds it, so a tag never meets a version without notes).
+grep -q '^## \[Unreleased\]' "$root/CHANGELOG.md" || fail "CHANGELOG.md has no Unreleased heading"
+crate=$("$here/crate-version.sh")
+if [ "$crate" != 0.0.0 ]; then
+  [ -n "$("$here/changelog-section.sh" "$crate")" ] || fail "CHANGELOG.md has no section for $crate"
+fi
 [ -f "$root/LICENSE" ] && [ -f "$root/README.md" ] || fail "LICENSE or README.md is missing"
 echo "release test: all cases pass"
