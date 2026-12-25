@@ -12,7 +12,9 @@ auth() {
   if [ -n "${GH_TOKEN:-}" ]; then
     basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
     echo "::add-mask::$basic"
-    git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" "$@"
+    # Through the environment of this one git, not its arguments, which the process list shows.
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+      GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic" git "$@"
   else
     git "$@"
   fi

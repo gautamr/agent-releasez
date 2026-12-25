@@ -50,13 +50,16 @@ if [ -s "$result" ]; then
   version=$(jq -r '.version.version // empty' "$result")
   tag=$(jq -r '.version.tag // empty' "$result")
 fi
+# Each value as a heredoc with a random delimiter, so no value can end its own or add another.
+delimiter="arz-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+put() { printf '%s<<%s\n%s\n%s\n' "$1" "$delimiter" "$2" "$delimiter"; }
 {
-  echo "exit-code=$code"
-  echo "outcome=$outcome"
-  echo "result=$result"
-  echo "written=$written"
-  echo "version=$version"
-  echo "tag=$tag"
+  put exit-code "$code"
+  put outcome "$outcome"
+  put result "$result"
+  put written "$written"
+  put version "$version"
+  put tag "$tag"
 } >> "${GITHUB_OUTPUT:?}"
 
 # The job summary: GitHub shows only ten annotations per severity per step, so every problem is

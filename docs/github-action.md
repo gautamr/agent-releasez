@@ -65,6 +65,10 @@ Nothing it downloads runs before it is verified, and a download that fails a che
   provenance attestation must verify with
   `gh attestation verify --repo gautamr/agent-releasez --signer-workflow gautamr/agent-releasez/.github/workflows/release.yml --source-ref refs/tags/v<version> --deny-self-hosted-runners`:
   it was built by this repository's release workflow from that tag on a GitHub-hosted runner.
+  When you pin the Action to a commit and leave `version` empty, the build must also come from
+  that very commit (`--source-digest`), so a tag put on another commit cannot hand you a build.
+  The release repository and download location are fixed in the Action; no environment variable
+  of your workflow can change them.
   The installed binary must then print `arz <version>`.
 - **git-cliff 2.14.2 and oasdiff 1.38.0**: each archive must match the SHA-256 pinned in
   `scripts/action/versions.sh`, which records the digests GitHub lists for those release assets.
@@ -77,8 +81,8 @@ Runners: Linux x86_64 and arm64, and macOS arm64. Others fail with a message bef
 The Action asks for none of its own. Give the job `contents: read`. Only `tag --push` writes: give
 that job `contents: write`, and set the tagger and the push credential in the repository's git
 configuration in an earlier step, since arz runs git with the repository's own configuration only
-(see the deploy example). A pull request from a fork gets a read-only token, which is all the
-other commands need.
+(see the deploy example), then remove it again right after the tag step. A pull request from a
+fork gets a read-only token, which is all the other commands need.
 
 ## History
 

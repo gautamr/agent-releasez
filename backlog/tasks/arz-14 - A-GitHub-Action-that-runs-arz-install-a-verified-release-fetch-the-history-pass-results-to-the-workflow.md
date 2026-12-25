@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-04T17:24:00Z'
-updated_date: '2026-12-24T18:07:00Z'
+updated_date: '2026-12-25T12:06:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -47,6 +47,8 @@ Plan (owner's 'continue' on the delivery plan, 2026-12-24, with the recommended 
 Criteria 8 and 9 moved to ARZ-56 (choice B of the owner's plan).
 
 Built (2026-12-24): action.yml (composite; inputs command, args one per line, notes, version, binary, working-directory, fetch-history, token; outputs exit-code, outcome, result, written, version, tag) and scripts/action/{versions,install,history,run,test}.sh. The tools go to RUNNER_TEMP/arz-action-bin and only the run step puts them on its PATH, so nothing is written to GITHUB_PATH or GITHUB_ENV (zizmor github-env). git-cliff and oasdiff digests are those GitHub records for the release assets (gh api .../releases/tags/<tag> .assets[].digest). CI's rust job (Linux and macOS) runs mise run action:test and then uses: ./ with the debug build on the contract fixture: facts (compared with the snapshot), render, check of the rendered notes. Docs: docs/github-action.md, README section with inputs and outputs, docs/usage.md, docs/examples/pull-request.yml (new) and deploy.yml (now through the Action). Checks: mise run lint 0, mise run test 0, mise run action:test 'all cases pass', mise run workflows:lint 0 (3 self-repository findings ignored: uses: ./ is the form actionlint knows), mise run alz:check 0. Open for the owner: SPEC §7 rule 5 says the Action maps the event to flags; this Action takes the flags in args, and the example workflows do the mapping. Either the SPEC sentence changes, or a later task adds event mapping.
+
+Security review (no blocker) acted on, all seven findings: (1) pinned to a commit with version empty, the attestation must carry that commit as --source-digest (github.action_ref), tested with a fake gh that records its arguments; (2) ARZ_REPOSITORY and ARZ_RELEASE_BASE are fixed in the install step's env, so an inherited env or GITHUB_ENV cannot redirect the attestation; (3) the deploy example removes the push credential right after the tag step (if: always()) and no longer claims a ruleset can single out one workflow; (4) the pull request example names 'Require review from Code Owners' or a required workflow; (5) history.sh passes the token header through GIT_CONFIG_COUNT/KEY/VALUE, not argv; (6) arz --version runs without GH_TOKEN; (7) every step output is a heredoc with a random delimiter. Checks: mise run action:test 'all cases pass', cargo test -p arz --test deploy 10 passed, mise run workflows:lint 0.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

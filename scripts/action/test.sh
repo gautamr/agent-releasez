@@ -43,6 +43,22 @@ if ARZ_VERSION=9.9.9 ARZ_RELEASE_BASE="file://$work/release" "$here/install.sh" 
 fi
 grep -q "does not match" "$work/install.err" || fail "the tampered release failed for another reason: $(cat "$work/install.err")"
 [ ! -e "$work/installed/arz" ] && [ ! -e "$work/ran" ] || fail "something from the tampered release was installed or run"
+# A release that matches its sums reaches the attestation check, with the Action's commit as the
+# source digest when the Action is pinned to a commit; a failed check installs nothing. A fake gh
+# records its arguments and refuses.
+good=$(sha256sum "$work/release/v9.9.9/arz-9.9.9-$target.tar.gz" 2> /dev/null || shasum -a 256 "$work/release/v9.9.9/arz-9.9.9-$target.tar.gz")
+printf '%s  arz-9.9.9-%s.tar.gz\n' "${good%% *}" "$target" > "$work/release/v9.9.9/SHA256SUMS"
+mkdir "$work/fakegh"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/gh-args"\nexit 1\n' "$work" > "$work/fakegh/gh"
+chmod 755 "$work/fakegh/gh"
+pin=0123456789abcdef0123456789abcdef01234567
+if PATH="$work/fakegh:$PATH" ARZ_PIN_OVERRIDE='' ARZ_VERSION='' ARZ_ACTION_REF=$pin ARZ_RELEASE_BASE="file://$work/release" \
+  bash -c '. "$1/versions.sh"; ARZ_PIN=9.9.9; export ARZ_PIN; sed "s/^\. \"\$here\/versions.sh\"$/:/" "$1/install.sh" > "$2/install-pinned.sh"; cp "$1/versions.sh" "$2/"; bash "$2/install-pinned.sh" "$2/installed"' _ "$here" "$work" 2> "$work/install.err"; then
+  fail "an unattested release was installed"
+fi
+grep -qx -- '--source-digest' "$work/gh-args" && grep -qx "$pin" "$work/gh-args" || fail "the attestation was not bound to the Action's commit: $(cat "$work/gh-args" "$work/install.err")"
+[ ! -e "$work/installed/arz" ] && [ ! -e "$work/ran" ] || fail "something from an unattested release was installed or run"
+
 # A non-https base and a bad version are refused before any download.
 if ARZ_RELEASE_BASE=http://example.invalid "$here/install.sh" "$work/x" 2> /dev/null; then fail "an http base was accepted"; fi
 if ARZ_VERSION='1.0.0;x' "$here/install.sh" "$work/x" 2> /dev/null; then fail "a bad version was accepted"; fi
@@ -59,7 +75,8 @@ run() {
   status=$?
   set -e
 }
-output() { sed -n "s/^$1=//p" "$work/output"; }
+# output <name>: the value of a heredoc output (one line: every value arz gives is).
+output() { awk -v name="$1" 'index($0, name "<<") == 1 { getline; print; exit }' "$work/output"; }
 
 # AC #1, #2, #4: facts, render and check through run.sh; the facts equal the snapshot of a run on
 # a terminal byte for byte; the outputs name the files; the summary shows the note.

@@ -9,8 +9,11 @@
 # Two settings of the repository make the tags trustworthy, since arz counts any tag it would
 # have written (SPEC §3.3):
 # - make production a protected environment with required reviewers, so a deploy is approved;
-# - add a tag ruleset on refs/tags/deploy/** that blocks updates and deletions and lets only
-#   this workflow create tags. That ruleset, not arz, keeps others from writing deploy tags.
+# - add a tag ruleset on refs/tags/deploy/** that blocks updates and deletions and lets only the
+#   actors you choose create such tags. A ruleset decides by actor, not by workflow: every
+#   workflow of the repository that may write contents acts as the same github-actions identity,
+#   so give that permission to this job alone and protect .github/workflows/ with a code owners
+#   review. That ruleset, not arz, keeps others from writing deploy tags.
 name: deploy
 
 on:
@@ -83,6 +86,12 @@ jobs:
             --confirmed-by
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
             --push
+
+      # The write credential leaves .git/config as soon as the tag is pushed, so no later step,
+      # git-cliff included, runs with it on disk; always, so a failed tag step leaves it neither.
+      - name: Remove the push credential
+        if: always()
+        run: git config --unset-all http.https://github.com/.extraheader || true
 
       # The note of what reached production since the previous deploy, from the deploy tags.
       - name: Gather the facts of the deploy

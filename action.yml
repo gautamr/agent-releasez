@@ -77,7 +77,12 @@ runs:
       env:
         ARZ_VERSION: ${{ inputs.version }}
         ARZ_BINARY: ${{ inputs.binary }}
+        ARZ_ACTION_REF: ${{ github.action_ref }}
         GH_TOKEN: ${{ inputs.token }}
+        # Set here so that an env of the workflow or the job, or GITHUB_ENV, cannot change where arz
+        # comes from or whose attestation it must carry.
+        ARZ_REPOSITORY: gautamr/agent-releasez
+        ARZ_RELEASE_BASE: ""
         ACTION_PATH: ${{ github.action_path }}
       run: |
         "$ACTION_PATH/scripts/action/install.sh" "$RUNNER_TEMP/arz-action-bin"

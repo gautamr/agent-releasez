@@ -7,8 +7,10 @@
 # checks that every line cites the facts, shows the notes in the job summary and uploads them.
 #
 # Pin the Action to the full commit of a release you have reviewed, with the version as a comment;
-# `version` is then optional, as the Action installs the release of its own commit. Pull requests
-# run their own copy of this file, so protect .github/workflows/ (CODEOWNERS review).
+# `version` is then optional, as the Action installs the release of its own commit, and checks
+# that it was built from that very commit. A pull request runs its own copy of this file and so
+# could weaken the gate for its own run: give .github/workflows/ a code owner and turn on "Require
+# review from Code Owners" for the main branch, or make this a workflow your ruleset requires.
 name: pull-request
 
 on:

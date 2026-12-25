@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Usage: install.sh <bin-dir>
 # Install arz, git-cliff and oasdiff into <bin-dir> for this machine, each verified before it is
 # put there (ARZ-14). Nothing unverified is ever run: a download that fails its check is deleted
@@ -7,11 +7,13 @@
 # Environment:
 #   ARZ_VERSION      the arz release to install (empty: ARZ_PIN of versions.sh)
 #   ARZ_BINARY       an arz binary to use instead of a release (built by the caller; not verified)
+#   ARZ_ACTION_REF   the ref the workflow pinned the Action to; when it is a full commit and
+#                    ARZ_VERSION is empty, the release must have been built from that commit
 #   ARZ_REPOSITORY   where arz releases come from (default gautamr/agent-releasez)
 #   ARZ_RELEASE_BASE the download base of arz releases (default https://github.com/<repository>/
 #                    releases/download); only https, or file:// for the Action's own tests
 #   GH_TOKEN         for gh attestation verify
-set -eu
+set -euo pipefail
 bin=${1:?usage: install.sh <bin-dir>}
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=scripts/action/versions.sh
@@ -97,14 +99,26 @@ else
   fetch "$arz_proto" "$base/v$version/$archive" "$work/$archive"
   expected=$(awk -v name="$archive" '$2 == name { print $1 }' "$work/SHA256SUMS")
   verify "$work/$archive" "$expected"
+  # The Action pinned to a commit installs the release built from that very commit, so a tag put on
+  # another commit cannot hand it a build (the ARZ-14 security review). With an explicit version,
+  # or the Action pinned to a tag, the tag and the signer workflow are what bind it.
+  digest=()
+  case "${ARZ_ACTION_REF:-}" in
+    [0-9a-f]*)
+      if [ -z "${ARZ_VERSION:-}" ] && [ "${#ARZ_ACTION_REF}" -eq 40 ] && [ -z "$(printf '%s' "$ARZ_ACTION_REF" | tr -d '0-9a-f')" ]; then
+        digest=(--source-digest "$ARZ_ACTION_REF")
+      fi
+      ;;
+  esac
   gh attestation verify "$work/$archive" \
     --repo "$repository" \
     --signer-workflow "$repository/.github/workflows/release.yml" \
     --source-ref "refs/tags/v$version" \
+    "${digest[@]}" \
     --deny-self-hosted-runners > /dev/null \
-    || { rm -f "$work/$archive"; fail "the build provenance attestation of $archive does not verify; nothing was installed from it"; }
+    || { rm -f "$work/$archive"; fail "the build provenance attestation of $archive does not verify (pin the Action to the commit of tag v$version, or set version); nothing was installed from it"; }
   take "$work/$archive" arz "$bin/arz"
-  [ "$("$bin/arz" --version)" = "arz $version" ] || { rm -f "$bin/arz"; fail "the installed arz is not version $version"; }
+  [ "$(env -u GH_TOKEN "$bin/arz" --version)" = "arz $version" ] || { rm -f "$bin/arz"; fail "the installed arz is not version $version"; }
 fi
 
 # git-cliff and oasdiff: pinned digests, so the download host cannot change them.
@@ -123,4 +137,4 @@ fetch '=https' "https://github.com/oasdiff/oasdiff/releases/download/v$OASDIFF_V
 verify "$work/$oasdiff" "$oasdiff_sha"
 take "$work/$oasdiff" oasdiff "$bin/oasdiff"
 
-echo "arz action: installed $("$bin/arz" --version), git-cliff $GIT_CLIFF_VERSION and oasdiff $OASDIFF_VERSION in $bin"
+echo "arz action: installed $(env -u GH_TOKEN "$bin/arz" --version), git-cliff $GIT_CLIFF_VERSION and oasdiff $OASDIFF_VERSION in $bin"
