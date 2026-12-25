@@ -2,6 +2,7 @@
 # Tests of the Action's scripts (ARZ-14), outside a runner: `mise run action:test`, and the rust
 # job of ci.yml on Linux and macOS. ARZ_TEST_BINARY names the arz to test (default: a debug build
 # at target/debug/arz). git-cliff and oasdiff must be on PATH at the pinned versions.
+# shellcheck disable=SC2015 # "[ a ] && [ b ] || fail": fail must run when either test fails
 set -euo pipefail
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../.." && pwd)

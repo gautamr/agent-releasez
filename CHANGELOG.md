@@ -4,7 +4,7 @@ All notable changes to this project are recorded here, in the format of
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## [Unreleased]
 
 - A GitHub Action, `uses: gautamr/agent-releasez@<commit>`: it installs a verified arz release
   and the pinned git-cliff and oasdiff, fetches the history the range needs, runs one command

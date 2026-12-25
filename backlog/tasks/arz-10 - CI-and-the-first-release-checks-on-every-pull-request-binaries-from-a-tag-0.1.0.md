@@ -3,10 +3,11 @@ id: ARZ-10
 title: >-
   CI and the first release: checks on every pull request, binaries from a tag,
   0.1.0
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-04T17:13:00Z'
-updated_date: '2026-12-09T05:00:00Z'
+updated_date: '2026-12-25T12:07:00Z'
 labels: []
 milestone: m-0
 dependencies:
@@ -31,7 +32,7 @@ Mode 1 pins a released arz through mise (github:<owner>/agent-releasez@<version>
 - [ ] #2 mise exec github:<owner>/agent-releasez@0.1.0 -- arz --version prints 0.1.0 on a clean machine
 - [ ] #3 CHANGELOG.md has the 0.1.0 entry
 - [ ] #4 Release binaries cover Linux x86_64 and arm64 (statically linked) and macOS arm64, each with a SHA-256 checksum and a build provenance attestation
-- [ ] #5 CI runs the command tests on ubuntu and macos runners and compares the facts and notes made from the fixtures with the snapshots committed from a local run; any byte difference fails
+- [x] #5 CI runs the command tests on ubuntu and macos runners and compares the facts and notes made from the fixtures with the snapshots committed from a local run; any byte difference fails
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -42,6 +43,14 @@ ARZ-1 plan (docs/SPEC.md, docs/research.md, decision-1 proposed): arz stays pure
 ARZ-1 review follow-up: 'no C cross-compiler' holds for git-cliff only; the HTTPS choice in ARZ-7 and ARZ-13 (ring and aws-lc-rs compile C) may add C code to the musl builds.
 
 2026-12-09: the pull-request CI (former AC #1) moved to ARZ-19 so main is protected from its first push; this task keeps the release workflow, binaries and the snapshot comparison of notes.
+
+Owner 2026-12-24: end-to-end delivery is wanted now so arz can be used in other projects, which replaces decision-2's wait for real sprints (the plan in the session, item E). Scope by the plan: release.yml adapted from agent-layerz (no crates.io, no .deb/.rpm), targets Linux x86_64 and arm64 static musl and macOS arm64 (AC #4), SHA-256 sums, build provenance attestations, publishing gated by the release environment. AC #5: the rust job of ci.yml already runs the command tests on ubuntu-latest and macos-latest against fixtures/expected byte for byte. The 0.1.0 version bump and CHANGELOG entry (AC #3) come in the release pull request after ARZ-14 and the README; AC #2 is checked after the owner publishes v0.1.0.
+
+Built (2026-12-24): .github/workflows/release.yml (validate, build per target, release gated by the release environment), scripts/release/ (crate-version, check-tag, check-environment, release-targets, release-files, package, collect-release-files, changelog-section, release-notes) with scripts/release/test.sh, mise tasks dist:build and release:test, [profile.dist] in Cargo.toml, CHANGELOG heading [Unreleased], CONTRIBUTING.md Releases. Local: release:test passes; workflows:lint (actionlint, zizmor --pedantic) no findings; TARGET=aarch64-apple-darwin mise run dist:build builds a 2.2 MB arz that prints arz 0.0.0; mise run test, lint, rust:ci exit 0. The pull request's release run proves the three builds and the static check on GitHub.
+
+Security review (no blocker) acted on: check-environment.sh also requires the release environment to limit deployments to chosen refs (custom branch and tag policies); each .sha256 must name exactly its archive before SHA256SUMS is written; the release notes name the Action only when the tagged commit has action.yml, and the verify command adds --deny-self-hosted-runners; CONTRIBUTING lists the three gates (tag ruleset with v* tags made only in the web interface, the release environment, immutable releases). The two SHOULDs that need the owner became tasks: ARZ-54 (owner:human, set up the gates before the first tag) and ARZ-55 (agent deny rules and a pre-push hook for v* tags, needs:owner-approval). shellcheck now runs on scripts/*/*.sh in mise run workflows:lint (exit 0).
+
+Merged through PR #23 (90d6286, b23f7cd). AC #5: the rust job of ci.yml runs every command test on ubuntu-latest and macos-latest and compares the fixture facts and notes byte for byte with fixtures/expected (green on PR #23's last run). The PR run of release.yml also passed: validate, and the three builds (x86_64 and aarch64 linux musl static, aarch64 apple darwin), each printing 'arz 0.0.0'. ACs #1 and #4 (publish, checksums and attestations on the release) are proven only by the first tag; #2 after the owner publishes 0.1.0; #3 in the 0.1.0 release PR. Stays In Progress until then.
 <!-- SECTION:NOTES:END -->
 
 ## Comments

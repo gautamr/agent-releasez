@@ -89,6 +89,31 @@ edit the generated files.
 Releases are built and published only by CI, in a workflow the maintainer approves (ARZ-10).
 Nobody publishes, tags or pushes a release from their own machine.
 
+How a release happens, in `.github/workflows/release.yml`:
+
+1. A release pull request sets `version` in `crates/arz/Cargo.toml` and moves the `[Unreleased]`
+   entries of `CHANGELOG.md` under `## [<version>] - <date>`. Its release run builds every target,
+   so the release is proven before any tag exists.
+2. After it merges, the maintainer creates the tag `v<version>` on that commit of `main` in
+   GitHub (Releases, Draft a new release, Choose a tag; or the tags API), never from a laptop.
+3. The release run validates the tag (it must equal the crate's version, name a commit on `main`,
+   and the `release` environment must have a required reviewer), builds Linux x86_64 and arm64
+   (static musl) and macOS arm64, then waits for the maintainer's approval in the `release`
+   environment.
+4. On approval it writes `SHA256SUMS`, attests each archive's build provenance, verifies the
+   attestations, and publishes the GitHub release with the `CHANGELOG.md` section as its notes.
+
+The gates that stop a wrong release live in the repository settings, not in the workflow, because
+the checks in the workflow come from the tagged commit itself:
+
+- a tag ruleset on `v*`: only the maintainer creates such tags, in the GitHub web interface, never
+  with `git push`; no updates or deletions;
+- the `release` environment: the maintainer as required reviewer, and deployments limited to
+  `v*` tags (the release run checks both before it builds);
+- immutable releases: a published release, its archives and `SHA256SUMS` cannot be changed. Test the release scripts with
+`mise run release:test`, and build one target as the workflow does with
+`TARGET=<triple> mise run dist:build`.
+
 ## Code of conduct
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
